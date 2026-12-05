@@ -161,9 +161,12 @@ pub fn check_with(lib: &Library, ch: &Character, sheet: &Sheet) -> Vec<Problem> 
     }
 
     // ---- choices
+    let chosen: std::collections::BTreeMap<String, Vec<String>> = sheet.features.iter().filter(|f| !f.chosen.is_empty()).map(|f| (f.name.clone(), f.chosen.clone())).collect();
     for f in sheet.features.iter().filter(|f| !f.options.is_empty()) {
-        if f.chosen.len() as u32 > f.picks {
-            add(Area::Choice, &f.name, format!("{}: {} picked, {} allowed", f.name, f.chosen.len(), f.picks));
+        // a species' +2 and +1 limit each other: +2 and +1, or three +1s
+        let (allowed, _) = crate::builder::pick_limit(&sheet.features, &chosen, f);
+        if f.chosen.len() as u32 > allowed {
+            add(Area::Choice, &f.name, format!("{}: {} picked, {allowed} allowed", f.name, f.chosen.len()));
         }
         for id in &f.chosen {
             match lib.feats.get(id) {
@@ -211,36 +214,42 @@ pub fn check_with(lib: &Library, ch: &Character, sheet: &Sheet) -> Vec<Problem> 
         }
     }
 
-    // ---- ability score improvements (single class: we know which levels count)
-    if let [cl] = ch.classes.as_slice() {
-        if let Some(class) = lib.classes.get(&cl.class) {
-            let due = crate::builder::improvement_levels(class, cl.level);
-            for a in &ch.advancements {
-                if !due.contains(&a.level) {
-                    add(Area::Advancement, &a.level.to_string(), format!("No ability score improvement is due at level {} (a {} {} gets them at {})", a.level, class.name, cl.level, class.asi_levels.iter().map(|l| l.to_string()).collect::<Vec<_>>().join(", ")));
+    // ---- ability score improvements: each at its class's own levels
+    let classes: Vec<(&crate::model::Class, u32)> = ch.classes.iter().filter_map(|cl| lib.classes.get(&cl.class).map(|c| (c, cl.level))).collect();
+    if !classes.is_empty() {
+        for a in &ch.advancements {
+            // empty: the first class (older characters and single-class ones)
+            let found = if a.class.is_empty() { classes.first() } else { classes.iter().find(|(c, _)| c.id == a.class) };
+            match found {
+                Some((class, lvl)) => {
+                    let due = crate::builder::improvement_levels(class, *lvl);
+                    if !due.contains(&a.level) {
+                        add(Area::Advancement, &a.level.to_string(), format!("No ability score improvement is due at {} level {} (a {} {lvl} gets them at {})", class.name, a.level, class.name, class.asi_levels.iter().map(|l| l.to_string()).collect::<Vec<_>>().join(", ")));
+                    }
                 }
-                if a.feat.is_none() && a.ability_increases.values().sum::<i32>() != 2 {
-                    add(Area::Advancement, &a.level.to_string(), format!("Level {} improvement should add 2 points in total", a.level));
-                }
+                None => add(Area::Advancement, &a.level.to_string(), format!("Improvement at level {} is for '{}', a class this character doesn't have", a.level, a.class)),
+            }
+            if a.feat.is_none() && a.ability_increases.values().sum::<i32>() != 2 {
+                add(Area::Advancement, &a.level.to_string(), format!("Level {} improvement should add 2 points in total", a.level));
             }
         }
     }
 
-    // ---- skills (single class: the class says which and how many)
-    if let [cl] = ch.classes.as_slice() {
-        if let Some(class) = lib.classes.get(&cl.class) {
-            let allowed = crate::builder::skill_options(class, &lib.rules);
-            let from_bg: Vec<String> = lib.backgrounds.get(&ch.background).map(|b| b.skill_proficiencies.clone()).unwrap_or_default();
-            let class_picks: Vec<&String> = ch.skill_proficiencies.iter().filter(|s| !from_bg.contains(s)).collect();
-            for s in &class_picks {
-                if !allowed.contains(s) {
-                    let name = lib.rules.skill(s).map(|x| x.name.clone()).unwrap_or_else(|| s.to_string());
-                    add(Area::Skill, s, format!("{name} isn't on the {} skill list", class.name));
-                }
+    // ---- skills: the first class's choices, plus what multiclassing into each other class gives
+    if !classes.is_empty() {
+        let picks: Vec<(usize, Vec<String>)> = classes.iter().enumerate().map(|(i, (c, _))| crate::builder::class_skill_picks(c, i == 0, &lib.rules)).collect();
+        let from_bg: Vec<String> = lib.backgrounds.get(&ch.background).map(|b| b.skill_proficiencies.clone()).unwrap_or_default();
+        let class_picks: Vec<String> = ch.skill_proficiencies.iter().filter(|s| !from_bg.contains(s)).cloned().collect();
+        let names = classes.iter().map(|(c, _)| c.name.as_str()).collect::<Vec<_>>().join(" / ");
+        for s in &class_picks {
+            if !picks.iter().any(|(_, from)| from.contains(s)) {
+                let name = lib.rules.skill(s).map(|x| x.name.clone()).unwrap_or_else(|| s.to_string());
+                add(Area::Skill, s, format!("{name} isn't on the {names} skill list"));
             }
-            if class_picks.len() as u32 > class.skill_choices.count {
-                add(Area::Skill, "", format!("{} skills picked; a {} chooses {}", class_picks.len(), class.name, class.skill_choices.count));
-            }
+        }
+        if !crate::builder::skills_fit(&class_picks, &picks) {
+            let allowed: usize = picks.iter().map(|(n, _)| *n).sum();
+            add(Area::Skill, "", format!("{} skills picked; {names} choose {allowed}", class_picks.len()));
         }
     }
 
@@ -291,6 +300,54 @@ pub fn check_with(lib: &Library, ch: &Character, sheet: &Sheet) -> Vec<Problem> 
 }
 
 /// The problems for one thing, joined for a tooltip.
+/// What this character has from content packs the campaign leaves out
+/// (`settings.excluded_packs`), one line each: "Feat: Lucky (Xanathar's
+/// Guide)". Only the DM app shows these; players may still build with them.
+pub fn from_excluded_packs(lib: &Library, ch: &Character, off: &[String]) -> Vec<String> {
+    if off.is_empty() {
+        return Vec::new();
+    }
+    let mut out: Vec<String> = Vec::new();
+    let mut add = |what: &str, kind: Kind, id: &str| {
+        if id.is_empty() {
+            return;
+        }
+        if let Some(p) = lib.excluded_pack(kind, id, off) {
+            let name = lib.get(kind, id).map(|e| e.name().to_string()).unwrap_or_else(|| id.to_string());
+            let line = format!("{what}: {name} ({})", p.name);
+            if !out.contains(&line) {
+                out.push(line);
+            }
+        }
+    };
+    add("Race", Kind::Species, &ch.species);
+    add("Background", Kind::Background, &ch.background);
+    for c in &ch.classes {
+        add("Class", Kind::Class, &c.class);
+        if let Some(s) = &c.subclass {
+            add("Subclass", Kind::Subclass, s);
+        }
+    }
+    for f in ch.feats.iter().chain(ch.advancements.iter().filter_map(|a| a.feat.as_ref())) {
+        add("Feat", Kind::Feat, f);
+    }
+    // a feature's picks: feats (an origin feat...), spells or other options
+    for id in ch.choices.values().flatten() {
+        if lib.feats.contains_key(id) {
+            add("Feat", Kind::Feat, id);
+        } else if lib.spells.contains_key(id) {
+            add("Spell", Kind::Spell, id);
+        }
+    }
+    for s in ch.spells.known.iter().chain(&ch.spells.prepared) {
+        add("Spell", Kind::Spell, s);
+    }
+    for it in ch.inventory.iter().filter(|i| !i.custom) {
+        add("Item", Kind::Item, &it.item);
+    }
+    out
+}
+
 pub fn reasons(problems: &[Problem], area: Area, key: &str) -> Option<String> {
     let v: Vec<&str> = problems.iter().filter(|p| p.area == area && p.key == key).map(|p| p.message.as_str()).collect();
     if v.is_empty() {

@@ -49,6 +49,101 @@ fn starting_equipment_comes_equipped() {
 }
 
 #[test]
+fn a_character_exports_as_a_5e_sheet_a_cheat_sheet_and_a_stat_block() {
+    let lib = Library::load_packs(&[content_dir()]);
+    let mut ch = Character::new("vex", "Vex");
+    ch.species = "elf".into();
+    ch.classes = vec![ClassLevel { class: "wizard".into(), subclass: Some("evocation".into()), level: 3, ..Default::default() }];
+    ch.base_abilities = Abilities { str: 10, dex: 14, con: 13, int: 15, wis: 12, cha: 8 };
+    ch.spells.known = vec!["fire_bolt".into(), "magic_missile".into(), "shield".into()];
+    ch.spells.prepared = vec!["magic_missile".into()];
+    ch.inventory = vec![InventoryItem { item: "dagger".into(), qty: 1, equipped: true, ..Default::default() }];
+    let s = derive(&ch, &lib);
+    let sheet = dnd_core::classic_sheet::classic_sheet_html(&s, Some(&ch), None, &lib);
+    let cheat = dnd_core::classic_sheet::classic_sheet_with_cheat_sheet_html(&s, Some(&ch), None, &lib);
+    let block = dnd_core::export::stat_block_html(&s, &lib);
+    // the cheat sheet is the sheet and more: features and spells in full
+    assert!(cheat.len() > sheet.len() && cheat.contains("cheat sheet") && cheat.contains("1st level spells"));
+    assert!(cheat.contains(&lib.spells["magic_missile"].description[..40]), "a spell's description");
+    // the stat block reads like a monster's
+    for part in ["Armor Class", "Hit Points", "Saving Throws", "Senses", "passive Perception", "Spellcasting.", "Cantrips (at will)", "1st level (", "<h3>Actions</h3>", "Melee or Ranged Weapon Attack:", "to hit, reach 5 ft."] {
+        assert!(block.contains(part), "missing {part:?}");
+    }
+    assert!(block.contains("(3d6"), "hit points with their dice: {}", &block[block.find("Hit Points").unwrap()..][..80]);
+    if let Ok(dir) = std::env::var("DND_EXPORT_SAMPLES") {
+        let dir = std::path::PathBuf::from(dir);
+        std::fs::write(dir.join("sheet.html"), &sheet).unwrap();
+        std::fs::write(dir.join("cheat.html"), &cheat).unwrap();
+        std::fs::write(dir.join("stat_block.html"), &block).unwrap();
+    }
+}
+
+#[test]
+fn a_player_can_multiclass_by_the_srd_rules() {
+    use dnd_core::builder::{multiclass_failure, prepare_player_character, UploadContext};
+    let lib = Library::load_packs(&[content_dir()]);
+    let camp = Campaign::new("T");
+    let base = |classes: Vec<ClassLevel>, scores: Abilities, skills: &[&str]| {
+        let mut up = Character::new("", "Vex");
+        up.species = "human".into(); // +1 to every score
+        up.classes = classes;
+        up.base_abilities = scores;
+        up.ability_method = "standard_array".into();
+        up.skill_proficiencies = skills.iter().map(|s| s.to_string()).collect();
+        up
+    };
+    let cl = |class: &str, level: u32, sub: Option<&str>| ClassLevel { class: class.into(), level, subclass: sub.map(String::from), ..Default::default() };
+    let fighter_rogue = |skills: &[&str]| base(vec![cl("fighter", 3, Some("champion")), cl("rogue", 2, None)], Abilities { str: 15, dex: 14, con: 13, int: 12, wis: 10, cha: 8 }, skills);
+    let cx = UploadContext { start_level: 1, ..Default::default() };
+
+    // Fighter 3 / Rogue 2: the levels add up, each class keeps its own
+    let ch = prepare_player_character(&lib, &camp, "Sam", &fighter_rogue(&["athletics", "perception", "stealth"]), &cx).unwrap();
+    assert_eq!(ch.classes.iter().map(|c| (c.class.as_str(), c.level)).collect::<Vec<_>>(), vec![("fighter", 3), ("rogue", 2)]);
+    let s = derive(&ch, &lib);
+    assert_eq!(s.level, 5);
+    // hit points: d10 whole, two fighter averages (6), two rogue averages (5); Con 14 (+2) each level
+    assert_eq!(s.hp_max, (10 + 2) + 2 * (6 + 2) + 2 * (5 + 2));
+    // the rogue adds only light armor and thieves' tools; saving throws stay the fighter's
+    assert!(s.proficiencies.tools.iter().any(|t| t.contains("thieves")), "{:?}", s.proficiencies.tools);
+    assert!(s.saves.iter().filter(|x| x.proficient).map(|x| x.key.as_str()).eq(["str", "con"]));
+    // skills: two from the fighter, one from the rogue; not two from the rogue
+    assert!(prepare_player_character(&lib, &camp, "Sam", &fighter_rogue(&["athletics", "stealth", "deception"]), &cx).is_err(), "the rogue gives one skill");
+
+    // Wizard 1 / Fighter 1: multiclassing into fighter gives no heavy armor
+    let wf = base(vec![cl("wizard", 1, None), cl("fighter", 1, None)], Abilities { str: 13, dex: 14, con: 13, int: 15, wis: 10, cha: 8 }, &["arcana", "history"]);
+    let ch = prepare_player_character(&lib, &camp, "Sam", &wf, &cx).unwrap();
+    let armor = derive(&ch, &lib).proficiencies.armor;
+    assert!(armor.contains(&"medium".to_string()) && armor.contains(&"shields".to_string()) && !armor.contains(&"heavy".to_string()), "{armor:?}");
+
+    // prerequisites: both classes' (a fighter with Int 9 can't take wizard levels)
+    let low = base(vec![cl("fighter", 1, None), cl("wizard", 1, None)], Abilities { str: 15, dex: 14, con: 13, int: 8, wis: 10, cha: 12 }, &["athletics", "perception"]);
+    let err = prepare_player_character(&lib, &camp, "Sam", &low, &cx).unwrap_err();
+    assert!(err.contains("Wizard needs Intelligence 13"), "{err}");
+    assert!(multiclass_failure(&lib.classes["monk"], &Abilities { str: 10, dex: 13, con: 10, int: 10, wis: 12, cha: 10 }).is_some(), "monk needs Dex and Wis");
+    assert!(multiclass_failure(&lib.classes["fighter"], &Abilities { str: 9, dex: 13, con: 10, int: 10, wis: 10, cha: 10 }).is_none(), "fighter needs Str or Dex");
+    // the DM may let the rules be broken
+    let mut lenient = Campaign::new("T");
+    lenient.settings.allow_rule_breaks = true;
+    assert!(prepare_player_character(&lib, &lenient, "Sam", &low, &cx).is_ok());
+
+    // improvements come from each class at its own levels: Fighter 4 and Rogue 4 both have one
+    let mut eight = base(vec![cl("fighter", 4, Some("champion")), cl("rogue", 4, Some("thief"))], Abilities { str: 15, dex: 14, con: 13, int: 12, wis: 10, cha: 8 }, &["athletics", "perception", "stealth"]);
+    let plus = |k: &str| [(k.to_string(), 2)].into_iter().collect();
+    eight.advancements = vec![
+        Advancement { level: 4, ability_increases: plus("str"), ..Default::default() },
+        Advancement { level: 4, class: "rogue".into(), ability_increases: plus("dex"), ..Default::default() },
+    ];
+    let ch = prepare_player_character(&lib, &camp, "Sam", &eight, &cx).unwrap();
+    assert_eq!(ch.advancements.len(), 2);
+    assert_eq!(derive(&ch, &lib).abilities.dex, 14 + 1 + 2);
+    // a second class's hit points: from the average up, its 1st level too
+    let mut rolled = fighter_rogue(&["athletics", "perception", "stealth"]);
+    rolled.classes[1].hp_rolls = vec![8, 3];
+    let ch = prepare_player_character(&lib, &camp, "Sam", &rolled, &cx).unwrap();
+    assert_eq!(ch.classes[1].hp_rolls, vec![8, 5], "a 3 on a d8 counts as the average");
+}
+
+#[test]
 fn the_player_picks_the_weapon_for_a_martial_weapon() {
     use dnd_core::builder::{prepare_player_character, weapon_slots, gear_lines, item_names, UploadContext};
     let lib = Library::load_packs(&[content_dir()]);
@@ -250,7 +345,7 @@ fn dwarf_fighter_sheet() {
     ch.choices.insert("Fighting Style".into(), vec!["style_defense".into()]);
     ch.base_abilities = Abilities { str: 16, dex: 12, con: 14, int: 8, wis: 10, cha: 10 };
     ch.skill_proficiencies = vec!["perception".into(), "survival".into()];
-    ch.advancements = vec![Advancement { level: 4, ability_increases: [("str".to_string(), 2)].into_iter().collect(), feat: None }];
+    ch.advancements = vec![Advancement { level: 4, ability_increases: [("str".to_string(), 2)].into_iter().collect(), feat: None, ..Default::default() }];
     ch.inventory = vec![
         InventoryItem { item: "chain_mail".into(), equipped: true, qty: 1, ..Default::default() },
         InventoryItem { item: "shield".into(), equipped: true, qty: 1, ..Default::default() },
@@ -526,4 +621,60 @@ fn the_dead_stay_dead_until_magic_brings_them_back() {
     let bo = w.campaign.character("bo").unwrap();
     assert!(!bo.is_dead() && bo.hp.current == 1);
     assert!(w.rest("bo", true).is_ok(), "alive again, so resting works");
+}
+
+#[test]
+fn a_campaign_can_leave_out_a_pack_inside_a_pack() {
+    // homebrew/ with a book inside it that has its own pack.toml
+    let root = std::env::temp_dir().join(format!("dnd-packs-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let hb = root.join("homebrew");
+    std::fs::create_dir_all(hb.join("BOOK/feats")).unwrap();
+    std::fs::create_dir_all(hb.join("feats")).unwrap();
+    std::fs::write(hb.join("pack.toml"), "name = \"Homebrew\"\n").unwrap();
+    std::fs::write(hb.join("BOOK/pack.toml"), "name = \"A Book\"\n").unwrap();
+    std::fs::write(hb.join("BOOK/feats/lucky_star.toml"), "id = \"lucky_star\"\nname = \"Lucky Star\"\ndescription = \"x\"\n").unwrap();
+    std::fs::write(hb.join("feats/own_feat.toml"), "id = \"own_feat\"\nname = \"Own Feat\"\ndescription = \"x\"\n").unwrap();
+    let lib = Library::load_packs(&[content_dir(), hb.clone()]);
+    let _ = std::fs::remove_dir_all(&root);
+
+    let ids: Vec<&str> = lib.packs.iter().map(|p| p.id.as_str()).collect();
+    assert_eq!(ids, ["content", "homebrew", "homebrew/BOOK"]);
+    assert!(lib.packs[2].nested && !lib.packs[1].nested);
+    assert_eq!(lib.pack_of(Kind::Feat, "lucky_star").map(|p| p.name.as_str()), Some("A Book"));
+    assert_eq!(lib.pack_of(Kind::Feat, "own_feat").map(|p| p.id.as_str()), Some("homebrew"));
+
+    let mut ch = Character::new("a", "A");
+    ch.species = "human".into();
+    ch.feats = vec!["lucky_star".into(), "own_feat".into()];
+    let flag = |off: &[&str]| dnd_core::requirements::from_excluded_packs(&lib, &ch, &off.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+    assert!(flag(&[]).is_empty());
+    assert_eq!(flag(&["homebrew/BOOK"]), ["Feat: Lucky Star (A Book)"]);
+    // leaving out the outer pack leaves out the book inside it too
+    assert_eq!(flag(&["homebrew"]).len(), 2);
+    assert_eq!(flag(&["content"]), [format!("Race: Human ({})", lib.packs[0].name)]);
+}
+
+#[test]
+fn a_packs_setting_reaches_the_player_app_with_its_entries() {
+    let root = std::env::temp_dir().join(format!("dnd-settings-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let hb = root.join("homebrew");
+    std::fs::create_dir_all(hb.join("SPACE/species")).unwrap();
+    std::fs::create_dir_all(hb.join("SPACE/feats")).unwrap();
+    std::fs::write(hb.join("SPACE/pack.toml"), "name = \"Space book\"\nsetting = \"Spelljammer\"\n").unwrap();
+    std::fs::write(hb.join("SPACE/species/giff.toml"), "id = \"giff\"\nname = \"Giff\"\n").unwrap();
+    std::fs::write(hb.join("SPACE/feats/secret.toml"), "id = \"secret\"\nname = \"Secret\"\nhidden = true\n").unwrap();
+    let lib = Library::load_packs(&[content_dir(), hb.clone()]);
+    let _ = std::fs::remove_dir_all(&root);
+
+    assert_eq!(lib.setting_of(Kind::Species, "giff"), "Spelljammer");
+    assert_eq!(lib.setting_of(Kind::Species, "human"), "");
+    let opts = dnd_core::builder::builder_options(&lib, 1);
+    assert_eq!(opts.setting(Kind::Species, "giff"), "Spelljammer");
+    // a hidden entry's id never goes to players
+    assert!(!opts.settings.keys().any(|k| k.contains("secret")), "{:?}", opts.settings);
+    // the phone rebuilds a library from the options it was sent, settings and all
+    let back = dnd_core::builder::library_from_options(&opts);
+    assert_eq!(back.setting_of(Kind::Species, "giff"), "Spelljammer");
 }

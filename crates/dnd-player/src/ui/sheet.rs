@@ -3,7 +3,7 @@
 use crate::app::{PlayerApp, Screen, Tab};
 use crate::client::Cmd;
 use crate::theme::{self, section, tile};
-use crate::ui::bonus;
+use crate::ui::{bonus, portrait_card};
 use dnd_core::{Character, Sheet};
 
 pub fn show(app: &mut PlayerApp, ctx: &egui::Context) {
@@ -29,17 +29,18 @@ pub fn show(app: &mut PlayerApp, ctx: &egui::Context) {
             _ => None,
         };
         ui.horizontal(|ui| {
+            // back to the main page (browse, your characters, your games)
+            if ui.button("‹").on_hover_text("Main menu").clicked() {
+                app.go_home();
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if let Some((hp, max, temp, ac)) = vitals {
                     if vitals_button(ui, hp, max, temp, ac, app.ui_state.hp_open).clicked() && !down && !offline {
                         app.ui_state.hp_open = !app.ui_state.hp_open;
                     }
                 }
-                let dot = if app.online { ("⏺", theme::GOOD, "connected") } else { ("○", theme::MUTED, "offline (cached)") };
-                ui.label(egui::RichText::new(dot.0).color(dot.1)).on_hover_text(dot.2);
-                if app.busy {
-                    ui.spinner();
-                }
+                // no connection dot or spinner here: they crowded the name (being
+                // offline shows as the banner under this row)
                 if app.last_edit.is_some() {
                     ui.label(theme::accent("⏺").small());
                 }
@@ -52,16 +53,14 @@ pub fn show(app: &mut PlayerApp, ctx: &egui::Context) {
                     if ui.add(egui::Label::new(egui::RichText::new(shown).strong().size(20.0).color(theme::ORANGE)).truncate().sense(egui::Sense::click())).clicked() {
                         app.show_my_characters();
                     }
-                    // "Saved to DM", "Connected to ..." show here for a moment, in the line under the name
+                    // "Saved to DM", "Connected to ..." show here for a moment, in the line
+                    // under the name; the race, class and level are on the Sheet tab
                     let note = (!app.status_error && !app.status.is_empty() && app.status_at.elapsed().as_secs() < 3).then(|| app.status.clone());
-                    match note {
-                        Some(n) => {
-                            ui.add(egui::Label::new(egui::RichText::new(n).small().color(theme::GOOD)).truncate());
-                            ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
-                        }
-                        None => {
-                            ui.add(egui::Label::new(theme::muted(sub).small()).truncate());
-                        }
+                    if let Some(n) = note {
+                        ui.add(egui::Label::new(egui::RichText::new(n).small().color(theme::GOOD)).truncate());
+                        ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
+                    } else if app.sheet.is_none() {
+                        ui.add(egui::Label::new(theme::muted(sub).small()).truncate());
                     }
                 });
             });
@@ -120,7 +119,7 @@ pub fn show(app: &mut PlayerApp, ctx: &egui::Context) {
             nav.push((Tab::Spells, Tab::Spells.icon(), "Spells"));
         }
         nav.push((Tab::Items, Tab::Items.icon(), "Items"));
-        nav.push((Tab::Party, Tab::Party.icon(), "Map"));
+        nav.push((Tab::Persona, Tab::Persona.icon(), "Persona"));
         nav.push((Tab::Settings, "☰", "More"));
         let w = ui.available_width() / nav.len() as f32;
         ui.horizontal(|ui| {
@@ -165,11 +164,24 @@ pub fn show(app: &mut PlayerApp, ctx: &egui::Context) {
                 if app.can_choose() && ui.button("Pick a different character").clicked() {
                     app.screen = Screen::Pick;
                 }
-                if ui.button("Switch game / change name").clicked() {
-                    app.screen = Screen::Connect;
+                if ui.button("‹ Main menu").clicked() {
+                    app.go_home();
                 }
             });
             return;
+        }
+        if app.tab.in_more() {
+            app.ui_state.more_tab = Some(app.tab);
+            let pages = [Tab::Dice, Tab::Party, Tab::Notes, Tab::Settings];
+            let at = pages.iter().position(|t| *t == app.tab).unwrap_or(0);
+            ui.horizontal(|ui| {
+                // a scrolling page has no right margin of its own (see above); the map does
+                ui.set_width(ui.available_width() - if scrolls { 12.0 } else { 0.0 });
+                if let Some(i) = theme::segmented(ui, &["Dice", "Map", "Notes", "Settings"], at) {
+                    app.tab = pages[i];
+                }
+            });
+            ui.add_space(2.0);
         }
         if app.tab == Tab::Party {
             if offline {
@@ -181,18 +193,6 @@ pub fn show(app: &mut PlayerApp, ctx: &egui::Context) {
             crate::ui::map::show(app, ui);
             return;
         }
-        if app.tab.in_more() {
-            app.ui_state.more_tab = Some(app.tab);
-            let pages = [Tab::Dice, Tab::Notes, Tab::Settings];
-            let at = pages.iter().position(|t| *t == app.tab).unwrap_or(0);
-            ui.horizontal(|ui| {
-                ui.set_width(ui.available_width() - 12.0);
-                if let Some(i) = theme::segmented(ui, &["Dice", "Features", "Settings"], at) {
-                    app.tab = pages[i];
-                }
-            });
-            ui.add_space(2.0);
-        }
         // DND_PLAYER_SCROLL=<points> starts scrolled down (screenshots)
         let mut area = egui::ScrollArea::vertical().auto_shrink([false, false]);
         if let Some(y) = std::env::var("DND_PLAYER_SCROLL").ok().and_then(|v| v.parse::<f32>().ok()) {
@@ -201,7 +201,7 @@ pub fn show(app: &mut PlayerApp, ctx: &egui::Context) {
         theme::page_scroll(ui, area, 12, |ui| {
             // offline: everything on the page can be read and scrolled, nothing can be pressed.
             // Settings stay usable (switch game, text size); the Features page handles its own text boxes.
-            if offline && !matches!(app.tab, Tab::Settings | Tab::Notes) {
+            if offline && !matches!(app.tab, Tab::Settings | Tab::Persona | Tab::Notes) {
                 ui.disable();
             }
             match app.tab {
@@ -210,6 +210,7 @@ pub fn show(app: &mut PlayerApp, ctx: &egui::Context) {
             Tab::Spells => crate::ui::spells::tab(app, ui),
             Tab::Items => items_tab(app, ui),
             Tab::Notes => notes_tab(app, ui),
+            Tab::Persona => persona_tab(app, ui),
             Tab::Party => {}
             Tab::Dice => dice_tab(app, ui),
             Tab::Settings => settings_tab(app, ui),
@@ -330,6 +331,19 @@ fn stats_tab(app: &mut PlayerApp, ui: &mut egui::Ui) {
     for w in &s.warnings {
         ui.colored_label(theme::ORANGE, format!("⚠ {w}"));
     }
+    // who the character is, in full (the header only has room for the name)
+    theme::card().show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.add(egui::Label::new(egui::RichText::new(format!("{} · {}", s.species, s.class_line)).size(16.0)).wrap());
+        let mut more = vec![format!("Level {}", s.level)];
+        if !s.background.is_empty() {
+            more.push(s.background.clone());
+        }
+        if !s.alignment.is_empty() {
+            more.push(s.alignment.clone());
+        }
+        ui.add(egui::Label::new(theme::muted(more.join(" · "))).wrap());
+    });
     // the numbers a fight needs, apart from the abilities
     section(ui, "Combat stats");
     let combat = [
@@ -461,9 +475,14 @@ fn feature_card(ui: &mut egui::Ui, f: &dnd_core::sheet::FeatureLine) {
             ui.add(egui::Label::new(text).wrap());
         }
     });
+    // just opened: show all of it, even at the bottom of the page
+    crate::ui::reveal_if_asked(ui, id, r.response.rect);
     let card = ui.interact(r.response.rect, id.with("tap"), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
     if dnd_mapview::help::tapped(ui, &card) {
         ui.data_mut(|d| d.insert_temp(id, !open));
+        if !open {
+            crate::ui::reveal_next(ui, id);
+        }
     }
 }
 
@@ -862,29 +881,67 @@ fn items_tab(app: &mut PlayerApp, ui: &mut egui::Ui) {
     });
 }
 
-// ------------------------------------------------------------------ Notes & features
+// ------------------------------------------------------------------ Campaign notes
 
+/// The player's own notes on the campaign. They go to the DM's server with
+/// the rest of the sheet, so the DM can read them.
 fn notes_tab(app: &mut PlayerApp, ui: &mut egui::Ui) {
-    let s = sheet(app);
-    section(ui, "Features & traits");
-    for f in &s.features {
-        let title = format!("{}  {}", f.name, theme_sub(&f.source, f.uses, &f.recharge));
-        egui::CollapsingHeader::new(egui::RichText::new(title)).id_salt(("feat", &f.name, &f.source)).show(ui, |ui| {
-            ui.label(&f.description);
-        });
-    }
+    let local = app.viewing_local.is_some();
     let online = app.online;
     let Some(ch) = app.character.as_mut() else { return };
-    if !online {
-        // features above can still be opened and read; the text below can be read, not changed
+    section(ui, "Campaign notes");
+    let who = if local {
+        "Kept on this phone with the character. Your DM can read them once it plays in their game."
+    } else if online {
+        "Your DM can read these notes."
+    } else {
+        "Not connected to the DM: your notes can be read, and written again once you are back."
+    };
+    ui.label(theme::muted(who).small());
+    ui.add_space(4.0);
+    if !online && !local {
         ui.disable();
     }
-    section(ui, "Notes");
-    ui.add(egui::TextEdit::multiline(&mut ch.notes).desired_rows(5).desired_width(f32::INFINITY).hint_text("Session notes, loot to split, NPC names…"));
-    section(ui, "Roleplay");
-    for (l, v) in [("Appearance", &mut ch.appearance), ("Personality", &mut ch.personality), ("Ideals", &mut ch.ideals), ("Bonds", &mut ch.bonds), ("Flaws", &mut ch.flaws)] {
+    let rows = ((ui.available_height() - 20.0) / 20.0).clamp(12.0, 40.0) as usize;
+    ui.add(
+        egui::TextEdit::multiline(&mut ch.notes)
+            .desired_rows(rows)
+            .desired_width(f32::INFINITY)
+            .hint_text("Session notes, people you met, places, quests, loot to split, things to ask the DM…"),
+    );
+}
+
+// ------------------------------------------------------------------ Persona
+
+/// Who the character is: their picture, alignment, the characteristics from
+/// their background, how they look and where they come from.
+fn persona_tab(app: &mut PlayerApp, ui: &mut egui::Ui) {
+    // the picture lives on this phone, so it can be changed even when the DM is away
+    if let Some(who) = app.sheet_portrait_owner() {
+        portrait_card(app, ui, &who, true);
+    }
+    let alignment = sheet(app).alignment.clone();
+    let editable = app.online || app.viewing_local.is_some();
+    let Some(ch) = app.character.as_mut() else { return };
+    ui.add_space(6.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.label(theme::muted("Alignment"));
+        dnd_mapview::help::term(ui, "alignment");
+        ui.label(egui::RichText::new(if alignment.is_empty() { "not chosen" } else { alignment.as_str() }).strong());
+    });
+    if !editable {
+        // read, not changed, while the DM's server is away (a character only on this phone can always be written)
+        ui.disable();
+    }
+    theme::section_help(ui, "Suggested characteristics", "suggested_characteristics");
+    for (l, hint, v) in [
+        ("Personality traits", "How do you act?", &mut ch.personality),
+        ("Ideals", "What do you believe in?", &mut ch.ideals),
+        ("Bonds", "Who or what do you care about most?", &mut ch.bonds),
+        ("Flaws", "What gets you into trouble?", &mut ch.flaws),
+    ] {
         ui.label(theme::muted(l));
-        ui.add(egui::TextEdit::multiline(v).desired_rows(2).desired_width(f32::INFINITY));
+        ui.add(egui::TextEdit::multiline(v).desired_rows(2).desired_width(f32::INFINITY).hint_text(hint));
     }
     // picks from the background's own lists (a criminal's specialty), kept apart from the backstory
     for (name, v) in ch.background_picks.iter().filter(|(_, v)| !v.trim().is_empty()) {
@@ -893,17 +950,10 @@ fn notes_tab(app: &mut PlayerApp, ui: &mut egui::Ui) {
             ui.label(egui::RichText::new(v).strong());
         });
     }
-    ui.label(theme::muted("Backstory"));
-    ui.add(egui::TextEdit::multiline(&mut ch.backstory).desired_rows(5).desired_width(f32::INFINITY));
-}
-
-fn theme_sub(source: &str, uses: Option<i64>, recharge: &str) -> String {
-    let mut s = format!("({source}");
-    if let Some(u) = uses {
-        s.push_str(&format!(", {u}× / {}", if recharge.is_empty() { "rest" } else { recharge }));
-    }
-    s.push(')');
-    s
+    section(ui, "Appearance");
+    ui.add(egui::TextEdit::multiline(&mut ch.appearance).desired_rows(3).desired_width(f32::INFINITY).hint_text("What do people see?"));
+    section(ui, "Backstory");
+    ui.add(egui::TextEdit::multiline(&mut ch.backstory).desired_rows(6).desired_width(f32::INFINITY).hint_text("Where do you come from?"));
 }
 
 // ------------------------------------------------------------------ Dice
@@ -986,8 +1036,8 @@ fn settings_tab(app: &mut PlayerApp, ui: &mut egui::Ui) {
         if can_choose { "you picked this character" } else { "character assigned by the DM" }
     )));
     ui.horizontal(|ui| {
-        if ui.button("Switch game / change name").clicked() {
-            app.screen = Screen::Connect;
+        if ui.button("‹ Main menu").on_hover_text("Make a character, your characters, browse, switch game or change name").clicked() {
+            app.go_home();
         }
         let n = app.my_characters().len();
         let label = if n > 1 { format!("Your characters ({n})") } else { "Your characters".to_string() };
@@ -1023,19 +1073,14 @@ fn settings_tab(app: &mut PlayerApp, ui: &mut egui::Ui) {
         }
     });
     section(ui, "Sheet");
-    if ui.button("Export printable sheet (HTML)").clicked() {
+    // print this character: the sheet, the sheet with a cheat sheet, or a stat block
+    if ui.button("Export…").clicked() {
         if let Some(s) = &app.sheet {
-            let lib = dnd_core::Library::new();
-            let html = dnd_core::export::character_sheet_html(s, &lib);
-            let path = app.store.export_path(&s.character_id);
-            match std::fs::write(&path, html) {
-                Ok(()) => {
-                    #[cfg(not(target_os = "android"))]
-                    let _ = open::that(&path);
-                    app.set_status(format!("Saved {}", path.display()), false);
-                }
-                Err(e) => app.set_status(e.to_string(), true),
-            }
+            let what = match &app.viewing_local {
+                Some(key) => crate::app::ExportWhat::Local(key.clone()),
+                None => crate::app::ExportWhat::Dm(s.character_id.clone()),
+            };
+            app.ui_state.export_pick = Some((what, s.name.clone()));
         }
     }
     ui.label(theme::muted(format!("Data folder: {}", app.store.dir.display())).small());

@@ -33,6 +33,24 @@ You rarely need to touch these files by hand: the **Content** tab edits every
 field with forms and writes the TOML for you. Edits to base content are saved
 as overrides in `homebrew/`; base files are never changed.
 
+## Packs
+
+A pack is a folder of content (`content/`, `homebrew/`). A `pack.toml` in it
+names it, and a folder inside a pack with its own `pack.toml`
+(`homebrew/XGE/pack.toml`) is a pack too, which a campaign can switch off on
+the Campaign screen:
+
+```toml
+name = "Strixhaven: A Curriculum of Chaos"
+description = "Options for a game at the magic university."
+setting = "Strixhaven"   # optional: only for one world
+```
+
+`setting` marks everything in the pack as belonging to one world. The apps
+list those options after the general ones, under a "Setting-specific" heading
+and grouped by setting, so they don't crowd the everyday choices. Leave it
+out for content that fits any game.
+
 ## Formulas
 
 Any `value`, `condition`, `uses`, `prepared`, `damage` or `hp_formula` string
@@ -77,6 +95,7 @@ set → add → mul → max → min.
 | target | effect |
 |--------|--------|
 | `ability.str` … `ability.cha` | ability score (applied first; conditions here may only use base scores and level) |
+| `ability_max.str` … `ability_max.cha` | the highest the character's own bonuses raise that score (20 to start; Primal Champion adds 4). The DM's own modifiers and magic items go past it |
 | `proficiency_bonus` | PB |
 | `save.str` … `save.cha`, `save.all` | saving throw bonus |
 | `skill.<key>`, `skill.all` | skill bonus (`expertise` op doubles PB) |
@@ -194,6 +213,12 @@ starting_equipment = ["…"]                # free text
 [skill_choices]
 count = 2
 from = ["acrobatics", "athletics"]        # empty = any
+multiclass_prerequisite = "Strength 13 or Dexterity 13"   # also "Dexterity 13 and Wisdom 13"
+[multiclass]                              # what multiclassing into it gives (SRD table)
+armor = ["light", "medium", "shields"]
+weapons = ["simple", "martial"]
+tools = ["thieves' tools"]              # read like tool_proficiencies
+skills = 1                                # to choose from its skill list
 [spellcasting]                            # optional; may also sit on a subclass
 ability = "int"
 progression = "full"                      # full | half | half_up (half caster from 1st level) | third | pact
@@ -210,6 +235,16 @@ list = ["mending", "fly"]                 # spells on this class's own list (see
 
 Slots come from `rules.toml` (`spell_slots`, `pact_slots`) using the usual
 multiclass caster-level maths.
+
+**Multiclassing.** A character's first class gives everything above; a class
+taken later gives only its `[multiclass]` proficiencies (a class without one,
+like the wizard, gives none). Saving throws come from the first class, and
+starting equipment too. The scores (with race bonuses and improvements) must
+meet the `multiclass_prerequisite` of every class the character has. Hit
+points: the first class's 1st level takes the whole die, every other level
+the average or a roll. Each class has its own improvements, at its own
+levels (`level` plus `class` on the advancement; an empty `class` is the
+first one). Players pick a second class on the builder's Class tab.
 
 Which spells a player may choose follows from these: with `spells_known` the
 character knows that many; with `spellbook_start` it has a book of that size;

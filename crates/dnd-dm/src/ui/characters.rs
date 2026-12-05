@@ -16,6 +16,7 @@ pub enum Tab {
     Spells,
     Modifiers,
     Notes,
+    PlayerNotes,
 }
 
 #[derive(Default)]
@@ -43,12 +44,15 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
         ui.label(egui::RichText::new("Characters").strong());
         let list: Vec<(String, String, String)> = {
             let w = app.world.read().unwrap();
+            let off = &w.campaign.settings.excluded_packs;
             w.campaign
                 .characters
                 .iter()
                 .map(|c| {
                     let s = derive(c, &w.library);
-                    (c.id.clone(), c.name.clone(), format!("{} · L{}", s.class_line, s.level))
+                    // a mark for a character using content this campaign leaves out
+                    let mark = if requirements::from_excluded_packs(&w.library, c, off).is_empty() { "" } else { "  ⚠" };
+                    (c.id.clone(), format!("{}{mark}", c.name), format!("{} · L{}", s.class_line, s.level))
                 })
                 .collect()
         };
@@ -105,6 +109,7 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
                 (Tab::Spells, "Spells"),
                 (Tab::Modifiers, "Modifiers"),
                 (Tab::Notes, "Notes & State"),
+                (Tab::PlayerNotes, "Player's notes"),
             ] {
                 crate::ui::theme::choice(ui, &mut app.characters.tab, t, l);
             }
@@ -129,13 +134,29 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
                 } else if ui.button("🗑 Delete").clicked() {
                     app.characters.confirm_delete = true;
                 }
-                if ui.button("🖨 Export / print sheet").clicked() {
+                // the character laid out like the usual three-page 5E sheet,
+                // alone or with every feature and spell in full after it, and
+                // the one page of what it can do in a fight
+                let classic = [
+                    ("📄 Character sheet", "The character on the classic three-page 5E sheet layout, to print or save as a PDF", "5e_sheet", 0),
+                    ("📄 Character sheet + cheat sheet", "The character sheet, then every feature and spell in full (with every spell a cleric or druid can prepare)", "5e_sheet_and_cheat_sheet", 1),
+                    ("⚔ Action economy", "One page for a fight: AC, speed and spellcasting on top, then actions (with weapons), bonus actions, reactions, free actions and combat features", "action_economy", 2),
+                ];
+                for (label, hover, suffix, kind) in classic {
+                    if !ui.button(label).on_hover_text(hover).clicked() {
+                        continue;
+                    }
                     let html = {
                         let w = app.world.read().unwrap();
-                        w.sheet(&id).map(|s| dnd_core::export::character_sheet_html(&s, &w.library))
+                        let ch = w.campaign.character(&id);
+                        w.sheet(&id).map(|s| match kind {
+                            0 => dnd_core::classic_sheet::classic_sheet_html(&s, ch, None, &w.library),
+                            1 => dnd_core::classic_sheet::classic_sheet_with_cheat_sheet_html(&s, ch, None, &w.library),
+                            _ => dnd_core::action_economy::action_economy_html(&s, &w.library),
+                        })
                     };
                     if let Some(html) = html {
-                        let path = app.paths.exports_dir.join(format!("{id}_sheet.html"));
+                        let path = app.paths.exports_dir.join(format!("{id}_{suffix}.html"));
                         match std::fs::write(&path, html) {
                             Ok(()) => {
                                 let _ = open::that(&path);
@@ -170,18 +191,20 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
         let mut w = world.write().unwrap();
         let w = &mut *w;
         let lib = &w.library;
+        let off = w.campaign.settings.excluded_packs.clone();
         let Some(ch) = w.campaign.characters.iter_mut().find(|c| c.id == id) else {
             app.characters.selected = None;
             return;
         };
         let before = ch.clone();
         crate::ui::theme::edge_scroll(ui, egui::ScrollArea::vertical(), |ui| match app.characters.tab {
-            Tab::Build => build_tab(ui, ch, lib, &mut app.characters),
+            Tab::Build => build_tab(ui, ch, lib, &off, &mut app.characters),
             Tab::Sheet => sheet_tab(ui, ch, lib, &mut app.characters),
             Tab::Inventory => inventory_tab(ui, ch, lib, &mut app.characters),
             Tab::Spells => spells_tab(ui, ch, lib, &mut app.characters),
             Tab::Modifiers => modifiers_tab(ui, ch),
             Tab::Notes => notes_tab(ui, ch, lib),
+            Tab::PlayerNotes => player_notes_tab(ui, ch),
         });
         if *ch != before {
             w.revision += 1;
@@ -189,7 +212,7 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
     });
 }
 
-fn build_tab(ui: &mut egui::Ui, ch: &mut Character, lib: &Library, st: &mut CharState) {
+fn build_tab(ui: &mut egui::Ui, ch: &mut Character, lib: &Library, off: &[String], st: &mut CharState) {
     // rule checks: the DM may give anything, but sees what breaks the rules
     let rules_sheet = derive(ch, lib);
     let problems = requirements::check_with(lib, ch, &rules_sheet);
@@ -209,6 +232,19 @@ fn build_tab(ui: &mut egui::Ui, ch: &mut Character, lib: &Library, st: &mut Char
             for p in &problems {
                 ui.label(egui::RichText::new(format!("- {}", p.message)).color(BAD));
             }
+        });
+    }
+    // content from packs this campaign leaves out (players may still build with them)
+    let outside = requirements::from_excluded_packs(lib, ch, off);
+    if !outside.is_empty() {
+        let orange = crate::ui::theme::ORANGE;
+        egui::Frame::new().stroke(egui::Stroke::new(1.5_f32, orange)).corner_radius(crate::ui::theme::R_CTRL).inner_margin(8.0).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(egui::RichText::new(format!("⚠ {} thing(s) come from packs this campaign leaves out:", outside.len())).color(orange).strong());
+            for line in &outside {
+                ui.label(egui::RichText::new(format!("- {line}")).color(orange));
+            }
+            ui.label(egui::RichText::new("Turn packs on or off on the Campaign screen.").weak().small());
         });
     }
     heading(ui, "Identity");
@@ -406,9 +442,16 @@ fn build_tab(ui: &mut egui::Ui, ch: &mut Character, lib: &Library, st: &mut Char
     // class options (tag `option`) are picked above, not as general feats
     let feats: Vec<(String, String)> = lib.list(Kind::Feat).into_iter().filter(|(id, _)| lib.feats.get(id).map(|f| !dnd_core::builder::is_option_feat(f)).unwrap_or(true)).collect();
     let mut remove: Option<usize> = None;
+    // a multiclassed character's improvements each belong to one class (empty id: the first)
+    let class_opts: Vec<(String, String)> = ch.classes.iter().enumerate().filter_map(|(i, cl)| lib.classes.get(&cl.class).map(|c| (if i == 0 { String::new() } else { c.id.clone() }, c.name.clone()))).collect();
     for (i, adv) in ch.advancements.iter_mut().enumerate() {
         let adv_why = reasons(&problems, Area::Advancement, &adv.level.to_string());
         let row = ui.horizontal_wrapped(|ui| {
+            if class_opts.len() > 1 {
+                let first = class_opts[0].1.clone();
+                let rest: Vec<(String, String)> = class_opts[1..].to_vec();
+                crate::ui::id_combo(ui, ("advclass", i), &mut adv.class, &rest, &first);
+            }
             ui.label("Level");
             ui.add(egui::DragValue::new(&mut adv.level).range(1..=20));
             for k in ABILITY_KEYS {
@@ -521,6 +564,8 @@ fn build_tab(ui: &mut egui::Ui, ch: &mut Character, lib: &Library, st: &mut Char
     let species = lib.species.get(&ch.species);
     let background = lib.backgrounds.get(&ch.background);
     let class = ch.classes.first().and_then(|c| lib.classes.get(&c.class));
+    // a second class (multiclassing) adds only the tools multiclassing into it gives
+    let second = ch.classes.get(1).and_then(|c| lib.classes.get(&c.class));
 
     // ---- languages: the race and background's, then a pick for each free choice
     heading(ui, "Languages");
@@ -546,7 +591,7 @@ fn build_tab(ui: &mut egui::Ui, ch: &mut Character, lib: &Library, st: &mut Char
     // ---- tools: the race, class and background's, then a pick for each choice
     heading(ui, "Tools");
     {
-        let (fixed, slots) = dnd_core::builder::tool_grants(&lib.rules, species, class, background);
+        let (fixed, slots) = dnd_core::builder::tool_grants_with(&lib.rules, species, class, second, background);
         let given = |t: &str| fixed.iter().any(|(x, _)| x.eq_ignore_ascii_case(t));
         let picks: Vec<String> = ch.tool_proficiencies.iter().filter(|t| !given(t)).cloned().collect();
         let as_opts = |v: Vec<String>, chosen: &[String]| -> Vec<(String, String)> {
@@ -1261,8 +1306,32 @@ fn notes_tab(ui: &mut egui::Ui, ch: &mut Character, lib: &Library) {
             });
         }
     }
-    ui.label("Notes (player can see)");
-    ui.add(egui::TextEdit::multiline(&mut ch.notes).desired_rows(6).desired_width(f32::INFINITY));
     ui.label(egui::RichText::new("DM notes (never sent to the player app)").color(crate::ui::theme::ORANGE));
     ui.add(egui::TextEdit::multiline(&mut ch.dm_notes).desired_rows(4).desired_width(f32::INFINITY));
+}
+
+/// The campaign notes the player keeps on their phone (the Notes page of the
+/// player app). They come in as the player writes them; the DM reads them
+/// here and leaves them alone, so nothing the player writes is overwritten.
+/// A character without a player (one the DM runs) has notes the DM writes.
+fn player_notes_tab(ui: &mut egui::Ui, ch: &mut Character) {
+    if ch.player.trim().is_empty() {
+        heading(ui, "Notes");
+        ui.label(egui::RichText::new("No player has this character; these notes are yours. A player who takes it over sees them on their Notes page.").weak());
+        ui.add(egui::TextEdit::multiline(&mut ch.notes).desired_rows(16).desired_width(f32::INFINITY));
+        return;
+    }
+    heading(ui, &format!("{}'s campaign notes", ch.player.trim()));
+    let words = ch.notes.split_whitespace().count();
+    ui.label(egui::RichText::new(format!("Written by the player in the player app, and updated as they write ({words} words). Read only here; your own notes are under Notes & State.")).weak());
+    ui.add_space(6.0);
+    egui::Frame::group(ui.style()).inner_margin(10.0).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        if ch.notes.trim().is_empty() {
+            ui.label(egui::RichText::new("Nothing written yet.").weak().italics());
+        } else {
+            // selectable, so the DM can copy a line out
+            ui.add(egui::Label::new(egui::RichText::new(&ch.notes).size(15.0)).selectable(true).wrap());
+        }
+    });
 }

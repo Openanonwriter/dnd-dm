@@ -132,6 +132,7 @@ impl DmApp {
                 "spells" => Tab::Spells,
                 "modifiers" => Tab::Modifiers,
                 "notes" => Tab::Notes,
+                "player_notes" => Tab::PlayerNotes,
                 _ => Tab::Build,
             };
         }
@@ -229,6 +230,9 @@ impl DmApp {
                     (w.campaign.name.clone(), w.revision, w.campaign.characters.len())
                 };
                 ui.label(egui::RichText::new(&name).strong().size(16.0));
+                if let Some(day) = ui::setting::today(self) {
+                    ui.label(theme::accent(day));
+                }
                 ui.label(theme::muted(format!("{pcs} PCs")));
                 let unsaved = rev != self.saved_revision;
                 if unsaved {
@@ -331,6 +335,7 @@ impl eframe::App for DmApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         ctx.request_repaint_after(Duration::from_millis(400));
         self.shot.tick(ctx);
+        ui::setting::sync(self);
         self.maybe_autosave(false);
         self.top_bar(ctx);
         self.nav(ctx);

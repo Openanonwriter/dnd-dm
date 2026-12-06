@@ -33,6 +33,24 @@ You rarely need to touch these files by hand: the **Content** tab edits every
 field with forms and writes the TOML for you. Edits to base content are saved
 as overrides in `homebrew/`; base files are never changed.
 
+## Packs
+
+A pack is a folder of content (`content/`, `homebrew/`). A `pack.toml` in it
+names it, and a folder inside a pack with its own `pack.toml`
+(`homebrew/XGE/pack.toml`) is a pack too, which a campaign can switch off on
+the Campaign screen:
+
+```toml
+name = "Strixhaven: A Curriculum of Chaos"
+description = "Options for a game at the magic university."
+setting = "Strixhaven"   # optional: only for one world
+```
+
+`setting` marks everything in the pack as belonging to one world. The apps
+list those options after the general ones, under a "Setting-specific" heading
+and grouped by setting, so they don't crowd the everyday choices. Leave it
+out for content that fits any game.
+
 ## Formulas
 
 Any `value`, `condition`, `uses`, `prepared`, `damage` or `hp_formula` string
@@ -51,6 +69,7 @@ and functions `floor ceil round abs max min clamp if mod`:
 | `armor_light/medium/heavy`| 1 if wearing that armor category         |
 | `ac`, `hp.max`, `save.<k>`, `skill.<k>`, `caster_level` | available to *later* targets (attacks, features, uses) |
 | `xp`                      | experience points                        |
+| `chose.<id>`              | 1 if the character picked the option `<id>` under any choice, 0 if not (`chose.ancestry_red`) |
 
 Dice in a sheet value are averaged (`1d4` → 2.5); dice in rolls are rolled.
 
@@ -77,6 +96,7 @@ set → add → mul → max → min.
 | target | effect |
 |--------|--------|
 | `ability.str` … `ability.cha` | ability score (applied first; conditions here may only use base scores and level) |
+| `ability_max.str` … `ability_max.cha` | the highest the character's own bonuses raise that score (20 to start; Primal Champion adds 4). The DM's own modifiers and magic items go past it |
 | `proficiency_bonus` | PB |
 | `save.str` … `save.cha`, `save.all` | saving throw bonus |
 | `skill.<key>`, `skill.all` | skill bonus (`expertise` op doubles PB) |
@@ -92,6 +112,7 @@ set → add → mul → max → min.
 | `attack.range` | weapon range in percent (base 100): `mul 2` or `set 200` doubles normal and long range |
 | `spell.range` | spell range in percent (base 100), for ranges given in feet |
 | `proficiency.save.<k>`, `proficiency.skill.<k>`, `proficiency.armor.<x>`, `proficiency.weapon.<item id or category>`, `proficiency.tool.<x>`, `proficiency.language.<x>` | with `op = "grant"` |
+| `resistance.<type>`, `immunity.<type>`, `vulnerability.<type>` | damage defenses, with `op = "grant"`: a damage type (`fire`), `all` or `spells`. A `note` says when it holds (`note = "while raging"` shows "Bludgeoning (while raging)"); a `condition` on `chose.<id>` ties it to a pick (a dragonborn resists their ancestry's type) |
 | `carrying_capacity` | |
 | anything else | collected under "Other" on the sheet — invent your own |
 
@@ -116,6 +137,7 @@ choose = "1"                    # how many picks (formula), e.g. "if(class.warlo
 spells = ["bless", "cure_wounds"]   # granted spells: always prepared, never counted
 spell_choice = { count = 1, list = "wizard", level = 0 }   # spells the player picks, granted the same way
 expertise = "if(class.rogue.level >= 6, 4, 2)"   # skills to pick for expertise (formula)
+spellcasting_ability = "cha"    # its spells cast with this ability ("choice": the one picked under it)
 ```
 
 **Choices.** A feature with `options` lets the character pick that many
@@ -130,6 +152,20 @@ improvements. The DM picks on the Characters tab; players pick in the
 builder, and the server checks every pick. The built-in options live in
 `content/feats/class_options.toml`.
 
+A choice can also give a real feat: `options = "feat"` offers any feat that
+isn't a class option (the variant human), and `options = "feat:lucky,skilled"`
+offers only the feats named (a background's "one feat of your choice: Lucky
+or Skilled"). Prerequisites are checked as for any feat. The pick shows as
+"Fortune's Favor: Skilled", and the builder asks for it on the tab of what
+gives it: Background, Race or Class.
+
+`options` may name several tags, `"skill_choice,tool_choice"`. Besides the
+options in the packs, the app makes a +1 for each ability (see Feats), one for each tool and language in
+`rules.toml` and each simple or martial weapon among the items: tags
+`tool_choice` (or `tool_artisan`, `tool_instrument`, `tool_gaming`,
+`tool_other`), `language_choice` and `weapon_choice` (or `weapon_simple`,
+`weapon_martial`). Picking one grants that proficiency. An option that would only give skills, tools or languages the character already has shows in red in the builder, marked "already have", and can't be picked; so does a class skill the background, race or a feat's pick already gives (the DM's Build tab marks it the same way).
+
 **Granted spells.** Spells in a feature's (or feat's) `spells` are always
 prepared and don't count against known or prepared limits. Each unlocks
 once the character can cast spells of its level (domain spells at cleric
@@ -138,12 +174,27 @@ Species traits take a `level` (character level), so racial magic can arrive
 later: the tiefling gets hellish rebuke at 3rd and darkness at 5th.
 
 **Spell picks.** A feature with `spell_choice` lets the player pick `count`
-spells of that `level` (0 = cantrip) from one class's `list` (leave it out
-for any list): the high elf's wizard cantrip, the Land druid's bonus
-cantrip. The picks are stored in `choices` under the feature's name, are
+spells of that `level` (0 = cantrip) from a class's `list` (leave it out
+for any list; `"cleric,wizard"` for either): the high elf's wizard cantrip,
+the Land druid's bonus cantrip. It can narrow the pick further with
+`school = "divination,enchantment"`, `ritual = true`, `attack = true` (spells
+that need an attack roll) or `from = ["light", "sacred_flame"]` (only those). The picks are stored in `choices` under the feature's name, are
 granted like `spells`, and the server checks them. Players pick in the
 builder, under "Spells from your race and features", even when their class
 casts no spells.
+
+**Casting ability.** A feature or feat whose spells are cast with an ability
+of their own sets `spellcasting_ability`: a key (`"cha"` for a tiefling's
+Infernal Legacy, `"int"` for Magic Initiate's wizard), `"choice"` for the
+ability picked under it (Fey Touched's +1, picked as `ability_int` …, or a
+`casting_int` … `casting_cha` option for a feat that only asks which ability
+casts: `options = "casting_int,casting_wis,casting_cha"`), `"choice:<feature
+name>"` for the pick of another feature (a fairy's later spells use Fairy
+Magic's), or `"as:<feat id>"` for what another feat casts with (Adept of the
+Black Robes uses Initiate of High Sorcery's). Its spells, granted or picked,
+and those of options picked under it, then show with their own save DC and
+attack bonus on the sheet, the exports and the player's Spells tab, and are
+rolled with them. Leave it out for spells cast as the character's class.
 
 **In a fight.** `action = "action"`, `"bonus_action"`, `"reaction"`,
 `"free"` or `"passive"` on a feature or feat lists it under Actions, Bonus
@@ -194,6 +245,12 @@ starting_equipment = ["…"]                # free text
 [skill_choices]
 count = 2
 from = ["acrobatics", "athletics"]        # empty = any
+multiclass_prerequisite = "Strength 13 or Dexterity 13"   # also "Dexterity 13 and Wisdom 13"
+[multiclass]                              # what multiclassing into it gives (SRD table)
+armor = ["light", "medium", "shields"]
+weapons = ["simple", "martial"]
+tools = ["thieves' tools"]              # read like tool_proficiencies
+skills = 1                                # to choose from its skill list
 [spellcasting]                            # optional; may also sit on a subclass
 ability = "int"
 progression = "full"                      # full | half | half_up (half caster from 1st level) | third | pact
@@ -210,6 +267,16 @@ list = ["mending", "fly"]                 # spells on this class's own list (see
 
 Slots come from `rules.toml` (`spell_slots`, `pact_slots`) using the usual
 multiclass caster-level maths.
+
+**Multiclassing.** A character's first class gives everything above; a class
+taken later gives only its `[multiclass]` proficiencies (a class without one,
+like the wizard, gives none). Saving throws come from the first class, and
+starting equipment too. The scores (with race bonuses and improvements) must
+meet the `multiclass_prerequisite` of every class the character has. Hit
+points: the first class's 1st level takes the whole die, every other level
+the average or a roll. Each class has its own improvements, at its own
+levels (`level` plus `class` on the advancement; an empty `class` is the
+first one). Players pick a second class on the builder's Class tab.
 
 Which spells a player may choose follows from these: with `spells_known` the
 character knows that many; with `spellbook_start` it has a book of that size;
@@ -304,7 +371,24 @@ description = "…"
 tags = []                 # "option" + a word makes it a class option (see Choices)
 spells = []               # granted spells while the character has it
 [[modifiers]] …
+
+[[features]]               # what the feat asks the player to choose
+name = "Skilled"
+description = "Three skills or tools, in any combination."
+options = "skill_choice,tool_choice"
+choose = "3"
 ```
+
+**Picks.** A feat's `[[features]]` take `options`/`choose`, `spell_choice`
+and `expertise` as described under Features. They apply wherever the feat
+comes from (an ability score improvement, a background's or race's feat),
+and the builder asks for them on that tab, Spells for spell picks. Name each
+one so it reads well before its pick: a feature called "Athlete" with the
+pick "+1 Strength" shows as "Athlete: +1 Strength". A pick that is itself an
+option feat can have features of its own: Magic Initiate offers a class, and
+the class (`tags = ["option", "magic_initiate_class"]`) offers that class's
+cantrips and spell. The app also makes a +1 option for each ability, tagged `ability_choice` and
+`ability_str` … `ability_cha`, for half-feats: `options = "ability_str,ability_dex"`.
 
 **Requirements.** `requires` is a formula. Besides the usual variables it
 can use `feat.<id>` (any feat or class option the character has),

@@ -202,8 +202,23 @@ screenshot switches (see [docs/DEVELOPING.md](docs/DEVELOPING.md)).
 **Saving and printing**
 - The campaign (characters, encounter, maps, log) autosaves to
   `saves/<campaign>/` about a second after every change and reopens on start.
-- One click exports an HTML character sheet or stat block to print or save
-  as PDF.
+- **Settings**: a campaign can be played in a setting, a world kept in
+  `campaigns/<setting>/` with its own calendar (weekdays, months, festival
+  days, eras), words for things, NPCs, places, factions, maps and timeline.
+  Several campaigns share one setting and its history, each at its own date.
+  The Campaign tab picks, makes, copies and edits settings and moves the
+  campaign's date along; see [docs/SETTINGS_FORMAT.md](docs/SETTINGS_FORMAT.md).
+  Git ignores `campaigns/`.
+- One click exports a character sheet or stat block to print or save as
+  PDF. "Character sheet" lays the character out like the usual
+  three-page 5E sheet (abilities and skills, combat, personality, features,
+  then the picture, looks and story, and a spell page), with nothing to download. Features are
+  one line each there; "Character sheet and cheat sheet" adds every
+  feature in level order and every spell in full after it, with every
+  spell a cleric or druid can prepare. "Action Economy" is one page for a
+  fight: armor class, speed and spellcasting (ability, modifier, save DC)
+  on top, then actions (weapon attacks first), bonus actions, reactions,
+  free actions and the combat features that are always on.
 
 ## Get started
 
@@ -327,6 +342,7 @@ condition = "armored"    # optional formula; applies only when true
 content/            base pack (SRD only): species/ classes/ items/ ... rules.toml
 homebrew/           your pack; same layout; overrides content/ by id; git ignores it
 saves/<campaign>/   campaign.toml + characters/*.toml + maps/*.toml
+campaigns/<setting>/ setting.toml + entities.toml + timeline.toml + maps/; git ignores it
 exports/            printable HTML sheets and TOML character exports
 crates/dnd-core     rules engine, data model, TOML loader, grid, export
 crates/dnd-server   axum HTTP + WebSocket LAN server

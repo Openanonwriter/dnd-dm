@@ -99,6 +99,27 @@ fn thirty() -> u32 {
 
 // ------------------------------------------------------------------ classes
 
+/// The proficiencies a class gives a character who multiclasses into it.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct MulticlassGrant {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub armor: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub weapons: Vec<String>,
+    /// Read like the class's own tool lines ("one musical instrument of your choice").
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tools: Vec<String>,
+    /// Skills to choose, from the class's own skill list.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub skills: u32,
+}
+
+impl MulticlassGrant {
+    pub fn is_empty(&self) -> bool {
+        self.armor.is_empty() && self.weapons.is_empty() && self.tools.is_empty() && self.skills == 0
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct SkillChoice {
     #[serde(default)]
@@ -184,7 +205,12 @@ pub struct Class {
     pub asi_levels: Vec<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spellcasting: Option<Spellcasting>,
-    /// Multiclass prerequisite note, free text.
+    /// What a character gets when this is not their first class
+    /// (multiclassing): fewer proficiencies than the class gives at 1st level.
+    #[serde(default, skip_serializing_if = "MulticlassGrant::is_empty")]
+    pub multiclass: MulticlassGrant,
+    /// Multiclass prerequisite, e.g. "Strength 13 or Dexterity 13" or
+    /// "Dexterity 13 and Wisdom 13"; checked against the character's scores.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub multiclass_prerequisite: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -397,6 +423,18 @@ pub struct Feat {
     /// Hidden from player apps (DM-only content).
     #[serde(default, skip_serializing_if = "is_false")]
     pub hidden: bool,
+    /// What the feat asks the player to choose, as features of its own:
+    /// `[[features]]` with `options`, `spell_choice` or `expertise`, e.g.
+    /// Skilled's `options = "skill_choice,tool_choice"`, `choose = "3"`. They
+    /// apply wherever the feat is taken, and so do the features of an option
+    /// picked through them (Magic Initiate's class, then that class's spells).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub features: Vec<Feature>,
+    /// The ability the feat's spells are cast with, as for a feature: a key
+    /// (`"int"`), or `"choice"` for the ability picked under its features
+    /// (Fey Touched's +1, Strixhaven Initiate's `casting_choice`).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub spellcasting_ability: String,
 }
 
 // ------------------------------------------------------------------ spells

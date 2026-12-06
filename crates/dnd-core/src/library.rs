@@ -23,6 +23,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+/// The tag of the options [`Library`] makes from the rules and items
+/// (tools, languages, weapons) rather than reads from a pack.
+pub const GENERATED: &str = "generated";
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PackInfo {
     #[serde(default)]
@@ -33,8 +37,21 @@ pub struct PackInfo {
     pub description: String,
     #[serde(default)]
     pub license: String,
+    /// The world its entries belong to ("Spelljammer", "Ravnica"...). The
+    /// apps list setting-specific options after the general ones, grouped by
+    /// setting. Empty for general content.
+    #[serde(default)]
+    pub setting: String,
     #[serde(skip)]
     pub path: PathBuf,
+    /// Stable key, as campaigns name it: the top folder's name ("homebrew"),
+    /// or that and the path below it ("homebrew/XGE") for a pack inside a pack.
+    #[serde(skip)]
+    pub id: String,
+    /// A folder with its own `pack.toml` inside another pack: loaded as part
+    /// of that pack, and listed so a campaign can leave it out.
+    #[serde(skip)]
+    pub nested: bool,
 }
 
 #[derive(Debug, Default, Clone)]
@@ -52,6 +69,8 @@ pub struct Library {
     pub sources: BTreeMap<(Kind, String), PathBuf>,
     pub packs: Vec<PackInfo>,
     pub warnings: Vec<String>,
+    /// The setting of each setting-specific entry (see [`PackInfo::setting`]).
+    pub settings: BTreeMap<(Kind, String), String>,
 }
 
 #[derive(Deserialize)]
@@ -89,6 +108,8 @@ impl Library {
             info.name = dir.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "pack".into());
         }
         info.path = dir.to_path_buf();
+        info.id = dir.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "pack".into());
+        let root_id = info.id.clone();
         let rules_file = dir.join("rules.toml");
         if rules_file.is_file() {
             let text = std::fs::read_to_string(&rules_file)?;
@@ -96,8 +117,92 @@ impl Library {
         }
         self.walk(dir, None)?;
         self.packs.push(info);
+        self.find_nested(&root_id, dir, dir);
+        self.note_settings(dir);
         self.link_class_lists();
         Ok(())
+    }
+
+    /// Content loaded from files under `dir` with [`Library::load_file`]
+    /// (the player app's own homebrew): note the setting each entry's
+    /// `pack.toml` gives it, like [`Library::load_pack`] does.
+    pub fn settings_from_folder(&mut self, dir: &Path) {
+        let mut info = PackInfo::default();
+        if let Ok(t) = std::fs::read_to_string(dir.join("pack.toml")) {
+            info = toml::from_str(&t).unwrap_or_default();
+        }
+        info.id = "local".into();
+        info.path = dir.to_path_buf();
+        self.packs.push(info);
+        self.find_nested("local", dir, dir);
+        self.note_settings(dir);
+    }
+
+    /// Set (or clear) the setting of every entry whose file is under `dir`.
+    fn note_settings(&mut self, dir: &Path) {
+        let under: Vec<((Kind, String), PathBuf)> = self.sources.iter().filter(|(_, p)| p.starts_with(dir)).map(|(k, p)| (k.clone(), p.clone())).collect();
+        for (key, src) in under {
+            // the innermost pack holding the file that names a setting
+            let setting = self.packs.iter().filter(|p| !p.setting.trim().is_empty() && src.starts_with(&p.path)).max_by_key(|p| p.path.components().count()).map(|p| p.setting.trim().to_string());
+            match setting {
+                Some(s) => self.settings.insert(key, s),
+                None => self.settings.remove(&key),
+            };
+        }
+    }
+
+    /// The setting an entry belongs to, or "" for general content.
+    pub fn setting_of(&self, kind: Kind, id: &str) -> &str {
+        self.settings.get(&(kind, id.to_string())).map(String::as_str).unwrap_or("")
+    }
+
+    /// List the folders inside a pack that have a `pack.toml` of their own
+    /// (homebrew/XGE...). Their entries were loaded with the pack already.
+    fn find_nested(&mut self, root_id: &str, root: &Path, dir: &Path) {
+        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        let mut subs: Vec<PathBuf> = rd.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.is_dir()).collect();
+        subs.sort();
+        for sub in subs {
+            let name = sub.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+            if name.starts_with('.') || name.starts_with('_') {
+                continue;
+            }
+            let file = sub.join("pack.toml");
+            if file.is_file() {
+                let mut info: PackInfo = match std::fs::read_to_string(&file).map_err(anyhow::Error::from).and_then(|t| toml::from_str(&t).map_err(anyhow::Error::from)) {
+                    Ok(i) => i,
+                    Err(e) => {
+                        self.warnings.push(format!("{}: {e:#}", file.display()));
+                        PackInfo::default()
+                    }
+                };
+                if info.name.is_empty() {
+                    info.name = name.clone();
+                }
+                let rel: Vec<String> = sub.strip_prefix(root).unwrap_or(&sub).components().map(|c| c.as_os_str().to_string_lossy().to_string()).collect();
+                info.id = format!("{root_id}/{}", rel.join("/"));
+                info.path = sub.clone();
+                info.nested = true;
+                self.packs.push(info);
+            }
+            self.find_nested(root_id, root, &sub);
+        }
+    }
+
+    /// The pack an entry came from: the innermost one holding its file.
+    pub fn pack_of(&self, kind: Kind, id: &str) -> Option<&PackInfo> {
+        let src = self.sources.get(&(kind, id.to_string()))?;
+        self.packs.iter().filter(|p| src.starts_with(&p.path)).max_by_key(|p| p.path.components().count())
+    }
+
+    /// Is this entry from one of the packs named in `off` (a pack inside an
+    /// excluded pack is excluded with it)? Returns that pack.
+    pub fn excluded_pack(&self, kind: Kind, id: &str, off: &[String]) -> Option<&PackInfo> {
+        if off.is_empty() {
+            return None;
+        }
+        let p = self.pack_of(kind, id)?;
+        off.iter().any(|o| p.id == *o || p.id.starts_with(&format!("{o}/"))).then_some(p)
     }
 
     /// Put every class (or subclass) with a `[spellcasting] list` on the
@@ -126,6 +231,78 @@ impl Library {
                     }
                 }
             }
+        }
+        self.add_choice_options();
+    }
+
+    /// The tools, languages and weapons of the rules and items as options a
+    /// feature can offer (Skilled, Linguist, Weapon Master): feats tagged
+    /// `tool_choice` (and `tool_artisan`, `tool_instrument`, `tool_gaming`,
+    /// `tool_other` by group), `language_choice` and `weapon_choice` (and
+    /// `weapon_simple`, `weapon_martial`). Made again on every run, so they
+    /// follow the rules a later pack brings; a feat a pack writes with the
+    /// same id wins.
+    fn add_choice_options(&mut self) {
+        self.feats.retain(|_, f| !f.tags.iter().any(|t| t == GENERATED));
+        let key = |s: &str| s.trim().to_lowercase().replace([' ', '-'], "_");
+        let id_part = |s: &str| key(s).chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').collect::<String>();
+        let mut made: Vec<Feat> = Vec::new();
+        for (k, name) in ABILITY_KEYS.iter().zip(["Strength", "Dexterity", "Constitution", "Intelligence", "Wisdom", "Charisma"]) {
+            made.push(Feat {
+                id: format!("ability_increase_{k}"),
+                name: format!("+1 {name}"),
+                description: format!("Your {name} score increases by 1 (max 20)."),
+                modifiers: vec![Modifier::new(format!("ability.{k}"), ModOp::Add, "1")],
+                tags: vec!["option".into(), GENERATED.into(), "ability_choice".into(), format!("ability_{k}")],
+                ..Default::default()
+            });
+            // the ability a feat's spells are cast with, when the feat lets the player choose
+            made.push(Feat {
+                id: format!("casting_{k}"),
+                name: name.to_string(),
+                description: format!("You cast this feat's spells with {name}."),
+                tags: vec!["option".into(), GENERATED.into(), "casting_choice".into(), format!("casting_{k}")],
+                ..Default::default()
+            });
+        }
+        for t in &self.rules.tools {
+            let group = if t.group.is_empty() { "other" } else { t.group.as_str() };
+            made.push(Feat {
+                id: format!("tool_{}", id_part(&t.name)),
+                name: t.name.clone(),
+                description: format!("You gain proficiency with {}.", t.name),
+                modifiers: vec![Modifier::new(format!("proficiency.tool.{}", key(&t.name)), ModOp::Grant, "")],
+                tags: vec!["option".into(), GENERATED.into(), "tool_choice".into(), format!("tool_{group}")],
+                ..Default::default()
+            });
+        }
+        for l in &self.rules.languages {
+            made.push(Feat {
+                id: format!("language_{}", id_part(l)),
+                name: l.clone(),
+                description: format!("You can speak, read and write {l}."),
+                modifiers: vec![Modifier::new(format!("proficiency.language.{}", key(l)), ModOp::Grant, "")],
+                tags: vec!["option".into(), GENERATED.into(), "language_choice".into()],
+                ..Default::default()
+            });
+        }
+        for item in self.items.values().filter(|i| !i.hidden && (i.rarity.is_empty() || i.rarity.eq_ignore_ascii_case("common") || i.rarity.eq_ignore_ascii_case("mundane"))) {
+            let Some(w) = &item.weapon else { continue };
+            let cat = w.category.to_lowercase();
+            if cat != "simple" && cat != "martial" {
+                continue;
+            }
+            made.push(Feat {
+                id: format!("weapon_{}", item.id),
+                name: item.name.clone(),
+                description: format!("You are proficient with the {}.", item.name.to_lowercase()),
+                modifiers: vec![Modifier::new(format!("proficiency.weapon.{}", item.id), ModOp::Grant, "")],
+                tags: vec!["option".into(), GENERATED.into(), "weapon_choice".into(), format!("weapon_{cat}")],
+                ..Default::default()
+            });
+        }
+        for f in made {
+            self.feats.entry(f.id.clone()).or_insert(f);
         }
     }
 

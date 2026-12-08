@@ -4,13 +4,19 @@
 //! revision N" so clients re-fetch. Reads are open on the LAN; writes need the
 //! campaign's join code (header `X-Join-Code` or `?code=`), if one is set.
 //! See `docs/API.md` for the route list.
+//!
+//! Only the apps and this server's own pages may call it: there are no CORS
+//! headers, a request whose `Origin` is another site is refused, and so is
+//! one addressed to a public domain name (DNS rebinding).
 
 use axum::{
+    body::Body,
     extract::{
         ws::{Message, WebSocket, WebSocketUpgrade},
         Path, Query, State,
     },
-    http::{HeaderMap, StatusCode},
+    http::{HeaderMap, Request, StatusCode},
+    middleware::{self, Next},
     response::{Html, IntoResponse, Response},
     routing::{get, post},
     Json, Router,
@@ -23,7 +29,6 @@ use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::{Arc, RwLock};
 use tokio::sync::oneshot;
-use tower_http::cors::CorsLayer;
 
 pub type SharedWorld = Arc<RwLock<World>>;
 
@@ -166,8 +171,54 @@ fn router(world: SharedWorld) -> Router {
         .route("/api/dm/characters/{id}/inventory", post(dm_inventory_add))
         .route("/api/dm/characters/{id}/inventory/{index}", axum::routing::delete(dm_inventory_remove).patch(dm_inventory_patch))
         .route("/ws", get(ws_upgrade))
-        .layer(CorsLayer::permissive())
+        .layer(middleware::from_fn(local_only))
         .with_state(state)
+}
+
+/// Keep web pages out. The player apps are not browsers: they send no
+/// `Origin` and address the server by its LAN address. A web page somewhere
+/// else that tries to reach the server either sends its own `Origin`, or (DNS
+/// rebinding) points a public domain name at the LAN address so it looks
+/// same-origin; both are refused here.
+async fn local_only(req: Request<Body>, next: Next) -> Response {
+    let host = req.headers().get(axum::http::header::HOST).and_then(|v| v.to_str().ok()).map(str::to_string);
+    if let Some(h) = &host {
+        if !local_host(h) {
+            return err(StatusCode::FORBIDDEN, "address the server by its LAN address or this machine's name");
+        }
+    }
+    if let Some(origin) = req.headers().get(axum::http::header::ORIGIN) {
+        // a page this server served may call it back; nothing else may
+        let same = origin.to_str().ok().and_then(|o| o.strip_prefix("http://")).map(|o| Some(o.to_ascii_lowercase()) == host.as_ref().map(|h| h.to_ascii_lowercase())).unwrap_or(false);
+        if !same {
+            return err(StatusCode::FORBIDDEN, "requests from other web sites are not accepted");
+        }
+    }
+    next.run(req).await
+}
+
+/// A `Host` header that names this machine on the LAN: an IP address,
+/// `localhost`, a bare machine name, or a name under a local-only suffix.
+fn local_host(host: &str) -> bool {
+    let name = if let Some(rest) = host.strip_prefix('[') {
+        // [v6]:port
+        return rest.split(']').next().map(|ip| ip.parse::<std::net::Ipv6Addr>().is_ok()).unwrap_or(false);
+    } else {
+        host.rsplit_once(':').map(|(n, port)| if port.chars().all(|c| c.is_ascii_digit()) { n } else { host }).unwrap_or(host)
+    };
+    let name = name.trim_end_matches('.').to_ascii_lowercase();
+    if name.parse::<std::net::Ipv4Addr>().is_ok() || name == "localhost" {
+        return true;
+    }
+    if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.') {
+        return false;
+    }
+    !name.contains('.') || [".local", ".lan", ".home.arpa", ".internal", ".localhost"].iter().any(|s| name.ends_with(s))
+}
+
+/// Text for HTML: names come from players and must not become markup.
+fn esc(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&#39;")
 }
 
 // ------------------------------------------------------------------ helpers
@@ -216,7 +267,7 @@ async fn index(State(st): State<AppState>) -> Html<String> {
         .campaign
         .characters
         .iter()
-        .map(|c| format!("<li><a href=\"/api/characters/{0}/sheet.html\">{1}</a> (<a href=\"/api/characters/{0}/sheet\">json</a>)</li>", c.id, c.name))
+        .map(|c| format!("<li><a href=\"/api/characters/{0}/sheet.html\">{1}</a> (<a href=\"/api/characters/{0}/sheet\">json</a>)</li>", esc(&c.id), esc(&c.name)))
         .collect();
     Html(format!(
         "<!doctype html><html><head><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\"><title>dnd-dm</title>\
@@ -226,7 +277,7 @@ async fn index(State(st): State<AppState>) -> Html<String> {
          <h2>API</h2><ul><li><a href=/api/info>/api/info</a></li><li><a href=/api/content>/api/content</a></li><li><a href=/api/characters>/api/characters</a></li><li><a href=/api/encounter>/api/encounter</a></li><li><a href=/api/rules>/api/rules</a></li></ul>\
          <p>WebSocket at <code>/ws</code> pushes <code>{{\"type\":\"revision\",\"revision\":N}}</code> whenever the DM changes something.</p>\
          </body></html>",
-        w.campaign.name,
+        esc(&w.campaign.name),
         w.revision,
         if w.campaign.settings.join_code.is_empty() { "not required".to_string() } else { "required".to_string() },
         chars.join("")
@@ -339,9 +390,8 @@ async fn character_create(
     if !dm_authorized(&w, &headers, &q) {
         return err(StatusCode::UNAUTHORIZED, "dm code required; players upload through /api/player/characters");
     }
-    if ch.id.is_empty() {
-        ch.id = Character::slug(&ch.name);
-    }
+    // the id names the character's save file: never take it as sent
+    ch.id = Character::slug(if ch.id.is_empty() { &ch.name } else { &ch.id });
     if ch.id.is_empty() {
         return err(StatusCode::BAD_REQUEST, "name required");
     }
@@ -413,6 +463,9 @@ async fn encounter(State(st): State<AppState>) -> Json<PlayerEncounter> {
 }
 
 async fn roll(State(st): State<AppState>, Json(req): Json<RollReq>) -> Response {
+    if req.formula.len() > 200 {
+        return err(StatusCode::BAD_REQUEST, "that roll is too long");
+    }
     let mut w = st.world.write().unwrap();
     match w.roll(&req.formula) {
         Ok(r) => Json(RollResp { formula: req.formula, total: r.int(), rolls: r.rolls.iter().map(|d| d.to_string()).collect() }).into_response(),

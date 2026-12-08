@@ -12,6 +12,17 @@ use crate::setting::Setting;
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 
+/// `<dir>/<id>.toml`, refusing an id that would leave `dir` (a separator,
+/// `..`, a drive letter). Ids are made by `Character::slug` and the like, but
+/// a save file or an API call could still carry anything.
+fn id_file(dir: &Path, id: &str) -> Result<PathBuf> {
+    let bad = id.is_empty() || id == "." || id == ".." || id.chars().any(|c| matches!(c, '/' | '\\' | ':' | '\0') || c.is_control());
+    if bad {
+        anyhow::bail!("not saving '{id}': that id cannot be a file name");
+    }
+    Ok(dir.join(format!("{id}.toml")))
+}
+
 pub fn save_character(ch: &Character, path: &Path) -> Result<()> {
     let text = toml::to_string_pretty(ch)?;
     if let Some(parent) = path.parent() {
@@ -51,7 +62,7 @@ pub fn save_campaign(camp: &mut Campaign, dir: &Path) -> Result<()> {
         }
     }
     for ch in &camp.characters {
-        save_character(ch, &chars_dir.join(format!("{}.toml", ch.id)))?;
+        save_character(ch, &id_file(&chars_dir, &ch.id)?)?;
     }
     let maps_dir = dir.join("maps");
     if !camp.maps.is_empty() || maps_dir.is_dir() {
@@ -66,7 +77,7 @@ pub fn save_campaign(camp: &mut Campaign, dir: &Path) -> Result<()> {
             }
         }
         for m in &camp.maps {
-            save_map(m, &maps_dir.join(format!("{}.toml", m.id)))?;
+            save_map(m, &id_file(&maps_dir, &m.id)?)?;
         }
     }
     Ok(())
@@ -200,7 +211,7 @@ pub fn save_setting(s: &Setting, dir: &Path) -> Result<()> {
             }
         }
         for m in &s.maps {
-            write_if_changed(&maps_dir.join(format!("{}.toml", m.id)), &toml::to_string_pretty(m)?)?;
+            write_if_changed(&id_file(&maps_dir, &m.id)?, &toml::to_string_pretty(m)?)?;
         }
     }
     Ok(())
@@ -278,6 +289,21 @@ pub fn copy_setting(from: &Path, to: &Path) -> Result<()> {
 mod tests {
     use super::*;
     use crate::model::*;
+
+    #[test]
+    fn an_id_that_would_leave_the_save_folder_is_not_written() {
+        let dir = std::env::temp_dir().join(format!("dnd-dm-test-escape-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let camp_dir = dir.join("camp");
+        for bad in ["../escaped", "../../escaped", "/tmp/escaped", "a/b", "a\\b", "c:escaped", "..", ""] {
+            let mut camp = Campaign::new("Test");
+            camp.characters.push(Character::new(bad, "Bad"));
+            assert!(save_campaign(&mut camp, &camp_dir).is_err(), "{bad:?}");
+        }
+        assert!(!dir.join("escaped.toml").exists() && !camp_dir.join("escaped.toml").exists());
+        assert_eq!(id_file(&camp_dir, "thia_moonwhisper").unwrap(), camp_dir.join("thia_moonwhisper.toml"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn roundtrip() {

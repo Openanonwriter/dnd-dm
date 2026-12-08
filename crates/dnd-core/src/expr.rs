@@ -30,7 +30,16 @@ pub enum ExprError {
     Arity(String, usize),
     #[error("division by zero")]
     DivZero,
+    #[error("too many dice: at most {MAX_DICE} in one roll, with at most {MAX_SIDES} sides each")]
+    TooManyDice,
 }
+
+/// The most dice one formula may roll, all groups together. Formulas can come
+/// from the network (`/api/roll`, players' table rolls), and each die costs
+/// memory and time while the world is locked.
+pub const MAX_DICE: u32 = 1000;
+/// The most sides one die may have.
+pub const MAX_SIDES: u32 = 10_000;
 
 /// How dice terms are resolved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,6 +107,16 @@ fn lex(src: &str) -> Result<Vec<(Tok, usize)>, ExprError> {
     let chars: Vec<char> = src.chars().collect();
     let mut i = 0;
     let mut out = Vec::new();
+    let mut dice_total: u32 = 0;
+    let mut count_dice = |tok: &Tok| -> Result<(), ExprError> {
+        if let Tok::Dice { count, sides, .. } = tok {
+            dice_total = dice_total.saturating_add(*count);
+            if dice_total > MAX_DICE || *sides > MAX_SIDES {
+                return Err(ExprError::TooManyDice);
+            }
+        }
+        Ok(())
+    };
     while i < chars.len() {
         let c = chars[i];
         if c.is_whitespace() {
@@ -113,8 +132,12 @@ fn lex(src: &str) -> Result<Vec<(Tok, usize)>, ExprError> {
             }
             let text: String = chars[i..j].iter().collect();
             if j < chars.len() && (chars[j] == 'd' || chars[j] == 'D') && j + 1 < chars.len() && chars[j + 1].is_ascii_digit() {
-                let count: u32 = text.parse::<f64>().map_err(|_| ExprError::BadChar(c, start))? as u32;
-                let (tok, nj) = lex_dice_tail(&chars, j + 1, count)?;
+                let count = text.parse::<f64>().map_err(|_| ExprError::BadChar(c, start))?;
+                if count > MAX_DICE as f64 {
+                    return Err(ExprError::TooManyDice);
+                }
+                let (tok, nj) = lex_dice_tail(&chars, j + 1, count as u32)?;
+                count_dice(&tok)?;
                 out.push((tok, start));
                 i = nj;
             } else {
@@ -127,6 +150,7 @@ fn lex(src: &str) -> Result<Vec<(Tok, usize)>, ExprError> {
         if (c == 'd' || c == 'D') && i + 1 < chars.len() && chars[i + 1].is_ascii_digit() {
             // bare "d20"
             let (tok, nj) = lex_dice_tail(&chars, i + 1, 1)?;
+            count_dice(&tok)?;
             out.push((tok, start));
             i = nj;
             continue;
@@ -170,7 +194,12 @@ fn lex_dice_tail(chars: &[char], mut j: usize, count: u32) -> Result<(Tok, usize
     while j < chars.len() && chars[j].is_ascii_digit() {
         j += 1;
     }
-    let sides: u32 = chars[s0..j].iter().collect::<String>().parse().map_err(|_| ExprError::UnexpectedEnd)?;
+    let digits: String = chars[s0..j].iter().collect();
+    let sides: u32 = match digits.parse() {
+        Ok(n) => n,
+        Err(_) if !digits.is_empty() => return Err(ExprError::TooManyDice),
+        Err(_) => return Err(ExprError::UnexpectedEnd),
+    };
     let mut keep = None;
     if j + 1 < chars.len() && (chars[j] == 'k' || chars[j] == 'K') && (chars[j + 1] == 'h' || chars[j + 1] == 'l' || chars[j + 1].is_ascii_digit()) {
         let mut k = j + 1;
@@ -578,5 +607,17 @@ mod tests {
         let mut env = Env::new();
         env.set("class.fighter.level", 3.0);
         assert_eq!(eval_int("class.fighter.level * 2", &env).unwrap(), 6);
+    }
+
+    #[test]
+    fn huge_rolls_are_refused_before_any_die_is_rolled() {
+        let env = Env::default();
+        let mut rng = Rng::seeded(1);
+        for f in ["4294967295d6", "99999999999d6", "1001d6", "600d6+600d6", "d10001", "2d99999999999", "d6+999d6+d6"] {
+            assert_eq!(roll(f, &env, &mut rng).unwrap_err(), ExprError::TooManyDice, "{f}");
+        }
+        for f in ["1000d6", "500d6+500d6", "d10000", "4d6kh3", "d20+5"] {
+            assert!(roll(f, &env, &mut rng).is_ok(), "{f}");
+        }
     }
 }

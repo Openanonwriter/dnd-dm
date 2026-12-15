@@ -4,6 +4,14 @@ The DM app serves plain JSON on `http://<dm-ip>:8420` (port configurable).
 Reads are open to anyone on the network. Writes require the campaign's join
 code when one is set: header `X-Join-Code: 1234` or `?code=1234`.
 
+The API is for the apps, not for web pages on other sites. It sends no CORS
+headers and refuses (403) any request that carries an `Origin` other than the
+server itself, and any request whose `Host` is a public domain name rather than
+an IP address, `localhost`, a bare machine name or a name ending in `.local`,
+`.lan`, `.home.arpa`, `.internal` or `.localhost`. That keeps a web page a
+player happens to have open from reaching the server, directly or by pointing
+its own domain at the DM's address (DNS rebinding).
+
 | method | path | notes |
 |--------|------|-------|
 | GET | `/` | human status page |
@@ -15,11 +23,11 @@ code when one is set: header `X-Join-Code: 1234` or `?code=1234`.
 | GET | `/api/characters` | `[{id, name, player, level, class_line}]` |
 | GET | `/api/characters/{id}` | the character's choices (same shape as the TOML) |
 | PUT | `/api/characters/{id}` | replace it wholesale. DM only: needs the `dm_code`. |
-| POST | `/api/characters` | create; body is a character, `id` optional. DM only: needs the `dm_code`. |
+| POST | `/api/characters` | create; body is a character, `id` optional (made file-safe like a name: `"Thia Moon"` → `thia_moon`). DM only: needs the `dm_code`. |
 | GET | `/api/characters/{id}/sheet` | every derived number: abilities, saves, skills, AC, HP, attacks, spellcasting, features, inventory, trace |
 | GET | `/api/characters/{id}/sheet.html` | printable 5E sheet |
 | GET | `/api/encounter` | player-safe view: visible combatants, positions, conditions, current turn; monster HP only if the DM allows |
-| POST | `/api/roll` | `{"formula": "1d20+5"}` → `{total, rolls}` |
+| POST | `/api/roll` | `{"formula": "1d20+5"}` → `{total, rolls}`. At most 200 characters, 1000 dice in all and 10000 sides a die (400 otherwise; the same dice limits apply to every roll). |
 | GET | `/ws` | WebSocket; sends `{"type":"revision","revision":N}` whenever anything changes — then re-fetch what you need |
 
 ## Player-safe views (use these in the player app)

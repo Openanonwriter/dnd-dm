@@ -40,6 +40,11 @@ pub struct Config {
     /// was the last sheet looked at ("Previous character").
     #[serde(default)]
     pub last_local: String,
+    /// The optional books (a pack.toml with `optional = true`: a Kickstarter
+    /// supplement, a friend's homebrew) the player turned on, by name. The
+    /// builder and Browse leave out every other optional book's entries.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub books_on: Vec<String>,
 }
 
 /// One game the player has joined: a campaign on a DM's server. The same
@@ -120,6 +125,7 @@ impl Default for Config {
             games: Vec::new(),
             draft_key: String::new(),
             last_local: String::new(),
+            books_on: Vec::new(),
         }
     }
 }

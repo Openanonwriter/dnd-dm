@@ -21,6 +21,11 @@ pub struct MapUi {
     /// were worked out for.
     pub reach_cells: Vec<(i32, i32)>,
     pub reach_key: String,
+    /// The map's picture: the one asked for, its bytes as they came, then
+    /// ready to draw (by its name).
+    pub picture_asked: String,
+    pub picture_bytes: Option<(String, Vec<u8>)>,
+    pub picture: Option<(String, egui::TextureHandle)>,
 }
 
 /// Squares the token can walk to with `feet` of movement, going round
@@ -90,6 +95,17 @@ pub fn show(app: &mut PlayerApp, ui: &mut egui::Ui) {
     let my_turn = app.my_turn();
     app.targets.retain(|t| view.tokens.iter().any(|k| &k.id == t));
     let target = app.targets.first().cloned();
+    // token pictures, asked of the server once each, ready when they come
+    let mut token_pictures = std::collections::HashMap::new();
+    for key in view.tokens.iter().map(|t| t.picture.clone()).filter(|k| !k.is_empty()) {
+        if token_pictures.contains_key(&key) {
+            continue;
+        }
+        let ask = key.clone();
+        if let Some(tex) = crate::ui::sheet::picture(app, ui.ctx(), &format!("{}{key}", crate::client::TOKEN_PREFIX), || crate::client::Cmd::TokenPicture(ask)) {
+            token_pictures.insert(key, tex.id());
+        }
+    }
     let st = &mut app.map_ui;
     let hint_h = if my_turn || target.is_some() { 48.0 } else { 22.0 };
     let size = egui::vec2(ui.available_width(), (ui.available_height() - hint_h).max(120.0));
@@ -174,7 +190,16 @@ pub fn show(app: &mut PlayerApp, ui: &mut egui::Ui) {
         st.reach_key = key;
     }
     let held = st.held.as_ref().map(|(id, at)| (id.as_str(), *at));
-    let opts = DrawOpts { grid: true, selected: target.as_deref(), held, highlight: &st.reach_cells, highlight_color: Some(egui::Color32::from_rgba_unmultiplied(255, 150, 20, 16)), solid_fog: true };
+    if let Some((name, bytes)) = st.picture_bytes.take() {
+        if let Ok(img) = image::load_from_memory(&bytes) {
+            let rgba = img.to_rgba8();
+            let size = [rgba.width() as usize, rgba.height() as usize];
+            let tex = ui.ctx().load_texture(format!("map-{name}"), egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw()), egui::TextureOptions::LINEAR);
+            st.picture = Some((name, tex));
+        }
+    }
+    let picture = st.picture.as_ref().filter(|(name, _)| !view.picture.is_empty() && *name == view.picture).map(|(_, t)| t.id());
+    let opts = DrawOpts { grid: true, selected: target.as_deref(), held, highlight: &st.reach_cells, highlight_color: Some(egui::Color32::from_rgba_unmultiplied(255, 150, 20, 16)), solid_fog: true, picture, token_pictures: Some(&token_pictures) };
     dnd_mapview::draw(&painter, rect, &cam, &view, &mut st.anim, time, &opts);
 
     // "find me" button, top right of the map

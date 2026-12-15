@@ -98,7 +98,16 @@ DM app (`target/release/dnd-dm.exe`):
 |----------|--------|
 | `DND_DM_SHOT=<file.bmp>` | save a picture after ~45 frames, then exit; never saves the campaign; doesn't start the server |
 | `DND_DM_CAMPAIGN=<dir>` | open that campaign folder (and save back to it) |
-| `DND_DM_VIEW=dashboard\|content\|characters\|encounter\|map\|campaign` | which tab |
+| `DND_DM_VIEW=dashboard\|content\|characters\|encounter\|map\|setting\|campaign\|tarot\|soundboard` | which tab |
+| `DND_DM_ADD_SETTING=1` | open the Add setting window |
+| `DND_DM_SETTING_TAB=overview\|calendar\|files\|timeline\|graph\|maps\|content` | which tab of the Setting screen (with `DND_DM_SELECT`, the entry or map open) |
+| `DND_DM_CAMPAIGN_TAB=game\|notes\|sheets` | which tab of the Campaign screen |
+| `DND_DM_CONTENT_KIND=<folder>` | on the Content tab, the kind shown (`creatures`, `items`...; `tokens` for the Tokens tab); with `DND_DM_SELECT`, the entry open |
+| `DND_DM_DROP=<file>;<file>` | with `DND_DM_SHOT`: these files are dropped on the window once, as if dragged there (they are really copied) |
+| `DND_DM_PLAY=<name>` | with `DND_DM_DROP`: the frame after the drop, play the track or soundboard pad of that name (it is heard) |
+| `DND_DM_DROP_CHOICE=new\|under` | with `DND_DM_DROP` on the Map tab: answers the dropped picture's question (a new map, or under the map open) |
+| `DND_DM_TAROT_TAB=deck\|encounters\|fate` | which tab of the Tarot screen (`fate`: Fateweaving) |
+| `DND_DM_EXTRA_PICK=<n>` | an extra open on the Content screen shows its nth entry (from 0) as come up |
 | `DND_DM_SELECT=<id>` | the selected character (Characters tab) or combatant (Encounter tab) |
 | `DND_DM_CHAR_TAB=build\|sheet\|inventory\|spells\|modifiers\|notes` | which character sub-tab |
 | `DND_DM_SHOT_SIZE=1366x768` | window size in points |
@@ -111,9 +120,12 @@ cellar with two goblins, server on 127.0.0.1 only):
 | variable | effect |
 |----------|--------|
 | `DND_PLAYER_SHOT=<file.bmp>` | save a picture and exit |
-| `DND_PLAYER_TAB=stats\|combat\|spells\|items\|notes\|map\|dice` | which tab |
+| `DND_PLAYER_TAB=stats\|combat\|spells\|items\|persona\|notes\|map\|dice` | which tab |
 | `DND_PLAYER_CREATE="species,class,background"` | open the character builder with those picks |
-| `DND_PLAYER_SCROLL=<points>` | start the builder scrolled down |
+| `DND_PLAYER_SCROLL=<points>` | start the builder or the sheet scrolled down |
+| `DND_PLAYER_DEMO_FATE=<folder>` | give Thia a Thread of Fate from a book's `fateweaving/` folder (demo only) |
+| `DND_PLAYER_DEMO_PACK=<folder>` | add a book's extras and tokens to the demo game (a `tokens/circle/C_Goblin_Small.png` gives its goblins a picture) |
+| `DND_PLAYER_DEMO_HEIGHT=<points>` | the demo window's height |
 
 Convert BMP to PNG with PowerShell:
 

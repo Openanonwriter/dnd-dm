@@ -51,6 +51,69 @@ list those options after the general ones, under a "Setting-specific" heading
 and grouped by setting, so they don't crowd the everyday choices. Leave it
 out for content that fits any game.
 
+```toml
+name = "Kickstarter Book"
+optional = true          # off on the phone until the player turns it on
+```
+
+`optional = true` makes a book players turn on themselves: the player app
+keeps its races, classes, feats, spells and items out of the builder and
+Browse until the player ticks the book under Homebrew → Optional books. A
+pack inside an optional pack is optional too, so a `homebrew/Optional/`
+folder whose `pack.toml` says `optional = true` makes every book put in it
+optional. An entry that replaces one from another pack (the same id) is
+never left out, since the entry it replaced is gone. Characters who already
+use something from a book that is off keep it on their sheet and exports.
+This is the player's choice of what to see; which books a campaign accepts
+is the DM's, on the Campaign screen.
+
+The DM app's Content tab puts every new entry in a book of that folder:
+pick one under **Book**, or type a name and press **New book** to make
+`homebrew/Optional/<name>/` with its `pack.toml`. A spell of the book goes in
+its `spells/` folder, a feat in `feats/`, and so on.
+
+A setting's homebrew has a book of its own: on the Setting screen's
+**Content** tab, **Make the <setting> book** makes `homebrew/Optional/<setting id>/`
+with `setting = "<setting name>"` in its `pack.toml`, and new races, spells
+and the rest made there go in it and open on the Content screen.
+
+## Setting entries (`campaigns/<setting>/entities.toml`)
+
+The Setting screen's **Files** tab keeps the DM's entries about the world:
+NPCs, items, locations, factions, organizations, notes, or any type typed in.
+An entry can name others it is connected to; the **Web Graph** tab draws them:
+
+```toml
+[[entities]]
+id = "npc-varra"
+type = "npc"
+name = "Captain Varra Holt"
+visibility = "lore"      # or "dm": only the DM knows it
+links = [{ to = "fac-holt", label = "member of" }]
+```
+
+An entry can have a picture: `image = "pictures/npc-varra.jpg"`, a PNG, JPEG
+or WebP file relative to the setting's folder. The Files tab shows it with a
+**Show to players** button: every player's app pops the picture up (with
+the entry's name, nothing else) until they close it, and **Stop showing**
+takes it away.
+
+Timeline events (`timeline.toml`) list the entries they involve in
+`entities = [...]`; an entry's **Add an event** on the Files tab adds one
+already linked to it, and the **Timeline** tab lists them all by date.
+
+Text links work as in Obsidian. In an entry's description or DM notes, or an
+event's description, `[[Cinderholm]]` links to the entry of that name (case
+doesn't matter), `[[House Holt|the Holts]]` shows other words, and
+`[[House Holt#History]]` names a part of it. Typing `[[` offers the names of
+entries. These links count as connections on the Web Graph, each entry lists
+what links to it ("Linked from") and where its name is said without a link,
+and renaming an entry rewrites the links to it. A link that names no entry
+but reads as a date of the setting's calendar, such as `[[30 Deepdark 1038]]`,
+`[[Deepdark 30, 1038 AE]]` or `[[1038-12-30]]`, is a date: it shows on the
+Timeline at that day, with a button to make it an event. A link to a name
+with no entry yet is drawn faded; clicking it makes the entry.
+
 ## Formulas
 
 Any `value`, `condition`, `uses`, `prepared`, `damage` or `hp_formula` string
@@ -110,6 +173,7 @@ set → add → mul → max → min.
 | `spell.attack`, `spell.dc` | |
 | `attack.reach` | melee reach in feet (base 5, or 10 with the reach property): `add 5` for long arms |
 | `attack.range` | weapon range in percent (base 100): `mul 2` or `set 200` doubles normal and long range |
+| `attack.martial_arts` | the martial arts die (base 0, none): with `max 6`, unarmed strikes and monk weapons (a shortsword, or a simple melee weapon that isn't two-handed or heavy) use the better of Str and Dex and roll at least a d6 |
 | `spell.range` | spell range in percent (base 100), for ranges given in feet |
 | `proficiency.save.<k>`, `proficiency.skill.<k>`, `proficiency.armor.<x>`, `proficiency.weapon.<item id or category>`, `proficiency.tool.<x>`, `proficiency.language.<x>` | with `op = "grant"` |
 | `resistance.<type>`, `immunity.<type>`, `vulnerability.<type>` | damage defenses, with `op = "grant"`: a damage type (`fire`), `all` or `spells`. A `note` says when it holds (`note = "while raging"` shows "Bludgeoning (while raging)"); a `condition` on `chose.<id>` ties it to a pick (a dragonborn resists their ancestry's type) |
@@ -178,7 +242,11 @@ spells of that `level` (0 = cantrip) from a class's `list` (leave it out
 for any list; `"cleric,wizard"` for either): the high elf's wizard cantrip,
 the Land druid's bonus cantrip. It can narrow the pick further with
 `school = "divination,enchantment"`, `ritual = true`, `attack = true` (spells
-that need an attack roll) or `from = ["light", "sacred_flame"]` (only those). The picks are stored in `choices` under the feature's name, are
+that need an attack roll) or `from = ["light", "sacred_flame"]` (only those). `up_to = true` makes `level` a
+ceiling: any level from cantrips up to it (Magical Secrets' "two spells of a level
+you can cast" is `{ count = 2, level = 5, up_to = true }` at 10th level). A
+feature can't hold a spell pick and an `options` pick together (both would be
+stored under its name): put the spell pick in a feature of its own. The picks are stored in `choices` under the feature's name, are
 granted like `spells`, and the server checks them. Players pick in the
 builder, under "Spells from your race and features", even when their class
 casts no spells.
@@ -304,7 +372,9 @@ class = "fighter"
 id = "acolyte"
 name = "Acolyte"
 skill_proficiencies = ["insight", "religion"]
+skill_choices = { count = 1, from = ["arcana", "history"] }  # optional: more skills the player picks (no `from` = any skill)
 tool_proficiencies = []      # e.g. ["gaming set"]
+tool_choices = { count = 1 }  # optional: more tools the player picks, `from = ["Herbalism kit", …]` to limit them
 languages = []               # fixed languages, e.g. ["Dwarvish"]
 language_choices = 2
 starting_equipment = ["…"]
@@ -324,6 +394,13 @@ options = ["…", "…"]
 Players tap a suggestion in the builder to add it to that field (tap again
 to remove it) or roll for a random one; the DM gets the same ideas from
 menus on the Notes & State tab.
+
+A background's `skill_choices` show up in the builder as a pick named
+"<Background> Skill" (for example "Night Stalker Skill"), choosing from the
+`skill_<key>` option feats in `content/feats/class_options.toml`. A skill the
+character already has from somewhere else is shown in red and can't be taken.
+`tool_choices` work the same way, as a pick named "<Background> Tool" from
+the tools in the rules (or only those named in `from`).
 
 ## Items
 
@@ -433,6 +510,121 @@ damage_type = "fire"
 area = { shape = "sphere", size = 20, width = 5 }   # sphere cube cone line cylinder
 description = "…"
 higher_levels = "…"
+picture = "fireball.jpg"  # a picture beside this file (see Pictures below)
+```
+
+## Pictures
+
+Every kind of entry can have a picture: a PNG, JPEG or WebP file beside the
+entry's own file, named in `picture`. A creature can have more (another
+form, a variant) in `alt_pictures`. The DM app's Content screen shows the
+picture above the entry, and "Show to players" puts it on every player's
+app. Players also see it when they read the entry in their app's Browse
+(never a creature's, nor a hidden entry's).
+
+To give an entry a picture in the DM app, open it on the Content screen and
+drop the file on the window. It is copied beside the entry's file, named
+after the entry and made at most 1200 pixels across (PNG when it has
+see-through parts, JPEG otherwise); a file already there is never
+overwritten. "Picture for another form" adds a creature's next picture the
+same way, and "Remove picture" only clears the entry's field: the file
+stays. The same works for a setting entry on the Setting screen's Files tab
+(copied into the setting's `pictures/` folder).
+
+```toml
+id = "crimson_abbot"
+name = "The Crimson Abbot"
+picture = "crimson_abbot.png"
+alt_pictures = ["crimson_abbot_transformed.png"]
+```
+
+## Sound (`audio`)
+
+Any entry (species, class, subclass, background, item, feat, spell,
+creature, setting feature, extra) can keep sound tracks to play in the DM
+app: music, a creature's roar, ambience. The files sit beside the entry's
+TOML file. Drop an MP3, OGG, WAV or FLAC file on the DM app's window while
+the entry is open on the Content screen and it's copied there and added.
+
+```toml
+[[audio]]
+file = "crimson_abbot_theme.ogg"
+name = "The Abbot's Hymn"   # shown name; leave out to use the file's name
+loop = true                 # start again when it ends (default false)
+volume = 70                 # percent, 0-200 (default 100)
+```
+
+Tracks are never sent to the player app.
+
+## The soundboard (`soundboard/`)
+
+The DM app's Soundboard screen is one board for every campaign, kept in the
+home folder (beside `content/`): `soundboard/soundboard.toml`, and the sound
+files dropped on it in `soundboard/audio/`. It stays off git. Everything on
+it can be set up on the screen: drop files on a section, drag sounds from
+the All sounds list, right-click a pad to change it.
+
+```toml
+master = 80                # how loud the whole board plays, percent (default 100)
+
+[[section]]
+name = "Music"
+one_at_a_time = true       # a pad started here fades out the one playing here
+
+[[section.pad]]
+file = "audio/tavern.ogg"  # in soundboard/
+name = "Tavern Fiddles"    # leave out to use the file's name
+loop = true
+volume = 70
+colour = "orange"          # grey, red, orange, yellow, green, teal, blue or purple
+
+[[section.pad]]
+file = "audio/harbour.ogg"
+from = "setting:ashen-reach"   # a file in that setting's folder
+```
+
+`from` says where the file is: left out for the board's own folder,
+`setting:<id>` for a setting's folder, `campaign` for the open campaign's
+save folder, `path` when `file` is a full path (sound kept with a content
+entry). A pad whose file isn't there shows as missing. When a setting is
+open, its entries' and events' sounds also show on the board by themselves.
+
+## Extras (`extras/`)
+
+Anything else a book has that the app has no special place for: a madness
+table, rumours, an omens deck, a list of festival games. Make one on the
+DM app's Content screen (the Extras tab), or write a `.toml` file in a
+book's `extras/` folder. Each is used one of three ways:
+
+- `list`: entries to read and pick from;
+- `deck`: draw one at random; drawn ones stay out until shuffled back;
+- `table`: roll the dice; each entry covers the rolls in its `roll`.
+
+On the Content screen the DM draws, rolls or picks, reads what came up and
+can show its picture to the players. A new extra is DM only; set `hidden =
+false` ("Players too" in the form) and players read it in their app's
+Browse, once its book is turned on. DM notes never reach them.
+
+```toml
+id = "madness"
+name = "Madness Table"
+description = "Roll when a character sees the Hollow King."
+mode = "table"          # list | deck | table
+die = "1d6"             # a table's dice; left out, a die as big as the highest roll
+hidden = true           # DM only
+picture = "madness.png" # a file beside this one
+
+[[rows]]                # the entries ("rows", since `entries` holds several entries of a kind)
+name = "Whispers"
+roll = "1-3"            # "4" or "1-3"
+text = "You hear the moths."
+picture = "madness_whispers.jpg"
+dm_notes = "The moths are real."   # never sent to players
+
+[[rows]]
+name = "Laughter"
+roll = "4-6"
+text = "You can't stop laughing."
 ```
 
 ## Explaining content to players
@@ -487,6 +679,203 @@ stealth = 6
 
 Proficiency bonus is derived from CR. Omitted `hp` is averaged from `hp_formula`.
 
+## Setting features (`setting_features/*.toml`)
+
+A setting's own rules for characters that fit no other kind: The Crooked
+Moon's dark bargains and chaotic curses, a tarot card's blessing, a mark of
+fate. Only the DM gives one, on the Characters screen; it then works like a
+feat (its modifiers, spells and picks apply) and shows on the sheet and in
+the player app under its category. A player's own upload can't add one, and
+rebuilding a character keeps the ones the DM gave.
+
+```toml
+id = "bargain_of_the_eye"
+name = "Bargain of the Eye"
+category = "Dark Bargain"     # how the book groups it; shown as the source
+prerequisite = ""             # text only
+description = "You see what others cannot."
+cost = "Your reflection no longer shows in mirrors."   # shown after the description
+spells = ["detect_magic"]     # granted, as for a feat
+spellcasting_ability = "wis"  # as for a feat
+action = ""                   # as for a feat
+hidden = false                # hidden from player apps until given
+
+[[modifiers]]                 # applied while the character has it
+target = "save.wis"
+op = "add"
+value = "2"
+
+[[features]]                  # picks, limited uses, attacks: as for a feat
+name = "Eye's Boon"
+options = "skill_choice"
+choose = "1"
+```
+
+A character lists the ones it has as `setting_features = ["bargain_of_the_eye"]`.
+
+## Tokens (`tokens/`)
+
+A pack (a book) keeps token pictures for the map in a `tokens/` folder, in
+sub-folders if it likes (`tokens/creatures/`, `tokens/players/`). Every PNG,
+WebP or JPEG file in there is a token; nothing in it is read as content. A
+token's key is its file name in lower case (`C_Dingpot_Tiny.png` is
+`c_dingpot_tiny`), and a size in the name (Tiny, Small, Medium, Large, Huge,
+Gargantuan) is read as the token's size: at the end (`C_Dingpot_Tiny`) or
+before a creature type (`TD_Ketgrinn_medium_fey`); a part naming two sizes
+(`smallmedium`) gives the first. Keep the two kinds of token apart:
+`tokens/circle/` for portraits in a round frame, `tokens/top_down/` for
+creatures seen from above. A later pack's token
+with the same key replaces an earlier one. The DM app's Content screen lists
+them on its Tokens tab and makes and opens each book's folder; the map
+uses them (see [MAPS.md](MAPS.md#tokens)): a creature is drawn with the token
+named like it, so `C_Bat Hound_Medium` and `TD_Bat_Hound_medium_monstrosity`
+are both the Bat Hound's (the `C_` or `TD_` start, the size and the creature
+type after it, upper or lower case and apostrophes don't matter).
+
+To add tokens without opening a folder, drop the pictures (several at once
+is fine) on the DM app's window while the Tokens tab is open. Under *Add
+tokens* choose the book they go *Into*, a *sub-folder* (type one, or pick one
+the book has already), and a *Size*: *From the file name*, or a size put on
+the end of every name that doesn't give one (`Ember Imp` dropped as Tiny
+becomes `Ember Imp_Tiny.png`). The files are copied as they are, keeping
+see-through edges, and a file already there is never written over: a second
+`Ember Imp_Tiny.png` comes in as `Ember Imp_Tiny_2.png`.
+
+## Tarot deck (`tarot/`)
+
+A pack (a book) may bring a tarot deck: `.toml` files in a `tarot/` folder,
+with the card pictures they name (PNG, WebP or JPEG, relative to the file).
+Nothing in it is read as content. A later pack's card with the same id
+replaces an earlier one. The DM app's Tarot screen shows the deck and draws
+from it.
+
+```toml
+name = "Crooked Moon Tarot"
+description = "Every card holds a little fate."
+
+[[suits]]
+name = "Cups"
+description = "Vessels of emotion and intuition."
+
+[[cards]]
+id = "the_fool"                 # optional: made from the name
+name = "The Fool"
+arcana = "major"                # or "minor"
+number = 0                      # 0-21, or 1-14 (Ace to King) in a suit
+figure = "The Wanderer"          # who the card shows
+image = "cards/major_00.jpg"
+meaning = "A fresh start."
+upright = "Take the first step."
+reversed = "Look before you leap."
+# a Fated Tarot Reading (the DM gives the card to a character)
+fated_roll = 17                 # its number on the reading's table
+fated_reading = "“Ah, the Fool! A good card to start with.”"   # on the player's sheet
+fated_reward = "If The Fool is drawn, ..."               # the DM's only
+fated_item = "tin_flute"
+# a quick reading (a d12 table)
+short_roll = 1
+short_meaning = "A fresh start"
+
+[[cards]]
+name = "Ace of Cups"
+arcana = "minor"
+suit = "Cups"
+number = 1
+upright = "New love."
+reversed = "Blocked emotions."
+```
+
+A character's `fated_tarot` lists the cards drawn for them; their sheet
+shows each card with its `fated_reading` (or its upright meaning), never
+the reward, and the player app shows the card's picture. Only the DM gives
+them. When a book has setting features named `curse_<card id>_upright` and
+`curse_<card id>_reverse`, the Tarot screen can draw a curse with the deck.
+
+## Encounter cards (`encounter_cards/`)
+
+A book can bring a deck of chance encounters, for when the party travels,
+rests or explores: `.toml` files in an `encounter_cards/` folder. They show
+on the Tarot screen's **Encounter Cards** tab, where the DM draws one at
+random (cards drawn stay out until shuffled back) or picks one, and puts its
+creatures for the party's level into the fight.
+
+```toml
+name = "Road Encounters"
+description = "How to use them (shown before a card is open)."
+
+[[cards]]
+name = "Toll Bridge"               # id made from the name when left out
+difficulty = "Hard"                # Trivial, Easy, Medium, Hard, Deadly
+setup = "Someone has built a gate across the bridge."
+development = "Left alone, they wave the party over and name a price."
+outcome = "Refusing to pay starts a fight."
+foes = [
+  { level = 1,  name = "Bandit", creature = "bandit", count = "4" },
+  { level = 6,  name = "Toll Keeper", count = "4" },       # no stat block: shown, not added
+  { level = 12, name = "Bandit Captain", creature = "bandit_captain", count = "party" },
+]
+creatures = ["mastiff"]            # others it names, linked
+items = ["toll_ledger"]
+```
+
+A party gets the foes of the highest `level` it has reached (the campaign's
+highest character level, or one the DM sets). A tier that adds to the one
+below lists the lower tier's foes again. `count` is a number, dice (`1d4`),
+`party` (one per character) or `level` (the party's level).
+
+## Threads of Fate (`fateweaving/`)
+
+A book can bring personal story arcs that run through its adventure:
+`.toml` files in a `fateweaving/` folder, with each thread's symbol picture
+beside them. They show on the Tarot screen's **Fateweaving** tab, where the
+DM gives each character a thread, reads where and how their next
+touchpoint happens, and marks it done, which gives its reward. In the
+player app a character picks a free thread (one per character), writes
+their answers and sees how far along it they are on the Persona page. From
+an optional book, all of this stays out of the player app until the player
+turns the book on.
+
+```toml
+name = "Fateweaving"
+description = "How it works, for the DM."
+
+[[stages]]                         # every arc goes through these, in order
+id = "incitement"
+name = "Incitement"
+description = "What happens at this stage."
+placement = "Where in the adventure (DM only)."
+reward_text = "The reward in the book's words."
+reward = "inspiration"             # none, inspiration, bless, twist, ability_increase, feat
+
+[[threads]]
+id = "lantern"                     # made from the name when left out
+name = "Thread of the Lantern"
+symbol = "symbols/lantern.png"
+background = "lamplighter"         # the background it goes with
+summary = "What it is about."
+goal = "What the character must do."
+personalization = "Questions the player answers to make it theirs."
+call_to_adventure = "How it starts."
+
+[[threads.touchpoints]]            # DM only: never sent to players
+stage = "incitement"
+page = "page 177"
+text = "Where and how it happens."
+```
+
+What the app gives when the DM marks a stage done: `inspiration`;
+`bless` (the Bless spell's effect, until the DM ends it); `twist` (a Twist
+of Fate the player spends); `ability_increase` (+2 to an ability the DM
+picks, which may go up to 24); `feat` (a feat the DM picks, added to the
+sheet). Right-clicking a done stage takes it back with its reward.
+
+## Maps (`maps/`)
+
+A pack's `maps/` folder holds battle maps ready to play: one map file per
+map (written like a campaign's maps) with its picture beside it. The Map
+tab's **From a book** list puts a copy on a campaign's shelf. See
+[MAPS.md](MAPS.md#maps-from-a-book).
+
 ## rules.toml
 
 Skills, proficiency bonus table, XP thresholds, point-buy costs, standard
@@ -494,7 +883,14 @@ array, distance rule, feet per square, HP mode, spell slot tables, size
 categories, condition and damage type lists. Any key you omit keeps the 5e
 default. See `content/rules.toml`.
 
-## Characters (`saves/<campaign>/characters/<id>.toml`)
+## Characters (`characters/<id>.toml`)
+
+Every character is one file in the roster folder beside `saves/`, whether
+or not a campaign uses it. A campaign lists its characters by id
+(`roster = ["bruenor", ...]` in `campaign.toml`). Saves from before the
+roster kept them in `saves/<campaign>/characters/`; the DM app moves them
+into the roster the first time it starts, and keeps the old folder as
+`characters-before-roster/`.
 
 Only *choices* are stored; every derived number is recomputed on load:
 

@@ -184,6 +184,8 @@ screenshot switches (see [docs/DEVELOPING.md](docs/DEVELOPING.md)).
   sends it to players with the rest.
 - Form-based editing on the Content tab: the app writes the TOML for you.
   Base content is never touched; edits become overrides in `homebrew/`.
+  New entries go in a book you pick or make there: a folder in
+  `homebrew/Optional/`, which players turn on themselves in the player app.
 - Later packs override earlier ones by id, so homebrew can replace anything.
   A homebrew class can bring its own spell list without touching the base
   pack's spells.
@@ -200,8 +202,17 @@ screenshot switches (see [docs/DEVELOPING.md](docs/DEVELOPING.md)).
   other. A button never sits on top of text.
 
 **Saving and printing**
-- The campaign (characters, encounter, maps, log) autosaves to
-  `saves/<campaign>/` about a second after every change and reopens on start.
+- **Characters** are kept in one roster, `characters/<id>.toml`, whether or
+  not a campaign uses them. The DM can make one outside any campaign, and a
+  character in two campaigns is the same character in both. The Characters
+  tab lists the campaign's characters and the rest; the dashboard's **Add
+  Character to Campaign** brings one in.
+- The campaign (which characters, encounter, maps, log) autosaves to
+  `saves/<campaign>/` about a second after every change. The dashboard's
+  **Running** drop-down picks the campaign (remembered in `saves/current.txt`
+  and reopened on start), or **None**: then nothing is saved but characters
+  and settings; the Campaign, Encounters and Map pages wait for a campaign,
+  and the Setting page opens any setting to work on.
 - **Settings**: a campaign can be played in a setting, a world kept in
   `campaigns/<setting>/` with its own calendar (weekdays, months, festival
   days, eras), words for things, NPCs, places, factions, maps and timeline.
@@ -267,6 +278,10 @@ On first start the app creates `homebrew/`, `saves/`, `exports/` and a
   same APK with `cargo-ndk` and Gradle.
 - Both need the Android SDK and NDK; the setup for each is in
   [docs/PLAYER_APP.md](docs/PLAYER_APP.md).
+- **Homebrew for the phone**: `.\build-homebrew.ps1` (Windows) or
+  `./build-homebrew.sh` (Linux) packs `homebrew/` into `dist/homebrew.zip`;
+  import it on the phone's homebrew shelf. Run it again after editing
+  homebrew, or the phone keeps the old files.
 - **Desktop** (a phone-sized window, handy for testing):
   `cargo run --release -p dnd-player`
 
@@ -341,7 +356,8 @@ condition = "armored"    # optional formula; applies only when true
 ```
 content/            base pack (SRD only): species/ classes/ items/ ... rules.toml
 homebrew/           your pack; same layout; overrides content/ by id; git ignores it
-saves/<campaign>/   campaign.toml + characters/*.toml + maps/*.toml
+saves/<campaign>/   campaign.toml (with the ids of its characters) + maps/*.toml
+characters/         every character, one file each, in a campaign or not; git ignores it
 campaigns/<setting>/ setting.toml + entities.toml + timeline.toml + maps/; git ignores it
 exports/            printable HTML sheets and TOML character exports
 crates/dnd-core     rules engine, data model, TOML loader, grid, export
@@ -353,6 +369,7 @@ crates/dnd-player   egui player app: Android (NativeActivity) + desktop;
 build-linux.sh      Linux build of both apps
 build-android.sh    the player APK on Linux, without Gradle
 build-android.ps1   the player APK on Windows: cargo-ndk + Gradle
+build-homebrew.*    homebrew/ as dist/homebrew.zip, to import on the phone
 ```
 
 ## Docs

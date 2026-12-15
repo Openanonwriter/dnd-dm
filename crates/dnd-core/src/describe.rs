@@ -17,6 +17,8 @@ pub fn describe(lib: &Library, kind: Kind, id: &str) -> Option<String> {
         Kind::Item => item(lib.items.get(id)?),
         Kind::Spell => spell(lib.spells.get(id)?),
         Kind::Creature => creature(lib.creatures.get(id)?),
+        Kind::SettingFeature => setting_feature(lib.setting_features.get(id)?),
+        Kind::Extra => extra(lib.extras.get(id)?),
     })
 }
 
@@ -163,11 +165,24 @@ fn subclass(lib: &Library, s: &Subclass) -> String {
 fn background(lib: &Library, b: &Background) -> String {
     let mut o = String::new();
     push(&mut o, &b.description);
+    let mut skills = Vec::new();
     if !b.skill_proficiencies.is_empty() {
-        push(&mut o, format!("Skills: {}", skill_names(lib, &b.skill_proficiencies)));
+        skills.push(skill_names(lib, &b.skill_proficiencies));
     }
-    if !b.tool_proficiencies.is_empty() {
-        push(&mut o, format!("Tools: {}", b.tool_proficiencies.join(", ")));
+    if !b.skill_choices.is_none() {
+        let from = if b.skill_choices.from.is_empty() { "any skills".to_string() } else { skill_names(lib, &b.skill_choices.from) };
+        skills.push(format!("choose {} from {from}", b.skill_choices.count));
+    }
+    if !skills.is_empty() {
+        push(&mut o, format!("Skills: {}", skills.join("; ")));
+    }
+    let mut tools = b.tool_proficiencies.clone();
+    if !b.tool_choices.is_none() {
+        let from = if b.tool_choices.from.is_empty() { "any tools".to_string() } else { b.tool_choices.from.join(", ") };
+        tools.push(format!("choose {} from {from}", b.tool_choices.count));
+    }
+    if !tools.is_empty() {
+        push(&mut o, format!("Tools: {}", tools.join("; ")));
     }
     if b.language_choices > 0 || !b.languages.is_empty() {
         let mut l = b.languages.clone();
@@ -284,4 +299,34 @@ mod tests {
     fn short_takes_the_first_sentence() {
         assert_eq!(short("A priestly champion who wields divine magic. More text here."), "A priestly champion who wields divine magic.");
     }
+}
+
+fn extra(x: &Extra) -> String {
+    let mut o = String::new();
+    let how = match x.mode {
+        ExtraMode::List => format!("A list of {}", x.entries.len()),
+        ExtraMode::Deck => format!("A deck of {}", x.entries.len()),
+        ExtraMode::Table => format!("A table of {}, rolled with {}", x.entries.len(), x.table_die()),
+    };
+    push(&mut o, format!("{how}{}", if x.hidden { " (DM only)" } else { "" }));
+    push(&mut o, &x.description);
+    for e in &x.entries {
+        let roll = if x.mode == ExtraMode::Table && !e.roll.is_empty() { format!("{}. ", e.roll) } else { String::new() };
+        push(&mut o, format!("{roll}{}{}", e.name, if e.text.is_empty() { String::new() } else { format!(": {}", e.text) }));
+    }
+    o
+}
+
+fn setting_feature(f: &SettingFeature) -> String {
+    let mut o = String::new();
+    push(&mut o, f.category_label());
+    if !f.prerequisite.is_empty() {
+        push(&mut o, format!("Needs: {}", f.prerequisite));
+    }
+    push(&mut o, &f.description);
+    if !f.cost.trim().is_empty() {
+        push(&mut o, format!("Cost: {}", f.cost.trim()));
+    }
+    features(&mut o, &f.features, false);
+    o
 }

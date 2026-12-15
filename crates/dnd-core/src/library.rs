@@ -12,6 +12,12 @@
 //! feats/*.toml
 //! spells/*.toml
 //! creatures/*.toml
+//! setting_features/*.toml   a setting's own rules: dark bargains, curses...
+//! tokens/                  token pictures for the map (png, webp, jpg)
+//! tarot/                   a tarot deck: cards in .toml files, with their pictures
+//! encounter_cards/         a deck of chance encounters, in .toml files
+//! fateweaving/             Threads of Fate: personal story arcs, in .toml files
+//! maps/                    battle maps, a .toml file each with its picture beside it
 //! ```
 //! Files may be nested in sub-folders. A file outside a kind folder needs a
 //! `kind = "spell"` key. Packs loaded later override earlier entries with the
@@ -42,6 +48,13 @@ pub struct PackInfo {
     /// setting. Empty for general content.
     #[serde(default)]
     pub setting: String,
+    /// A book players turn on themselves: the player app leaves its entries
+    /// out of the builder and Browse until the player switches the book on
+    /// (a Kickstarter supplement, a friend's homebrew). A pack inside an
+    /// optional pack is optional too. Whether a campaign accepts the book is
+    /// up to the DM, apart from this.
+    #[serde(default)]
+    pub optional: bool,
     #[serde(skip)]
     pub path: PathBuf,
     /// Stable key, as campaigns name it: the top folder's name ("homebrew"),
@@ -65,12 +78,34 @@ pub struct Library {
     pub feats: BTreeMap<String, Feat>,
     pub spells: BTreeMap<String, Spell>,
     pub creatures: BTreeMap<String, Creature>,
+    pub setting_features: BTreeMap<String, SettingFeature>,
+    /// Books' own decks, tables and lists (see [`Extra`]).
+    pub extras: BTreeMap<String, Extra>,
+    /// Token pictures from the packs' `tokens/` folders, by key (see [`crate::tokens`]).
+    pub tokens: BTreeMap<String, crate::tokens::Token>,
+    /// The tarot deck the packs' `tarot/` folders bring (see [`crate::tarot`]).
+    pub tarot: crate::tarot::Deck,
+    /// The chance encounters the packs' `encounter_cards/` folders bring
+    /// (see [`crate::encounter_cards`]).
+    pub encounter_cards: crate::encounter_cards::EncounterDeck,
+    /// The Threads of Fate the packs' `fateweaving/` folders bring (see
+    /// [`crate::fateweaving`]).
+    pub fateweaving: crate::fateweaving::Fateweaving,
+    /// Battle maps the packs' `maps/` folders bring (see [`crate::book_maps`]).
+    pub maps: Vec<crate::book_maps::BookMap>,
     /// Where each entry came from, for "open in editor".
     pub sources: BTreeMap<(Kind, String), PathBuf>,
     pub packs: Vec<PackInfo>,
     pub warnings: Vec<String>,
     /// The setting of each setting-specific entry (see [`PackInfo::setting`]).
     pub settings: BTreeMap<(Kind, String), String>,
+    /// The book of each entry from an optional pack (see [`PackInfo::optional`]):
+    /// the innermost pack holding its file, by name.
+    pub optional: BTreeMap<(Kind, String), String>,
+    /// Entries a later pack replaced (the same id loaded again from another
+    /// file). An optional book's replacement of one is never left out: the
+    /// entry it replaced is gone, so leaving it out would lose both.
+    pub replaced: std::collections::BTreeSet<(Kind, String)>,
 }
 
 #[derive(Deserialize)]
@@ -145,10 +180,32 @@ impl Library {
             // the innermost pack holding the file that names a setting
             let setting = self.packs.iter().filter(|p| !p.setting.trim().is_empty() && src.starts_with(&p.path)).max_by_key(|p| p.path.components().count()).map(|p| p.setting.trim().to_string());
             match setting {
-                Some(s) => self.settings.insert(key, s),
+                Some(s) => self.settings.insert(key.clone(), s),
                 None => self.settings.remove(&key),
             };
+            // optional when any pack holding the file is; its book is the innermost pack
+            let holding: Vec<&PackInfo> = self.packs.iter().filter(|p| src.starts_with(&p.path)).collect();
+            let book = holding.iter().max_by_key(|p| p.path.components().count()).map(|p| p.name.trim().to_string()).filter(|n| !n.is_empty());
+            match book.filter(|_| holding.iter().any(|p| p.optional) && !self.replaced.contains(&key)) {
+                Some(b) => self.optional.insert(key, b),
+                None => self.optional.remove(&key),
+            };
         }
+    }
+
+    /// The optional book a file is in, or "" when it isn't in one: the
+    /// innermost pack holding it, when any pack holding it is optional.
+    pub fn optional_book_at(&self, file: &Path) -> String {
+        let holding: Vec<&PackInfo> = self.packs.iter().filter(|p| file.starts_with(&p.path)).collect();
+        if !holding.iter().any(|p| p.optional) {
+            return String::new();
+        }
+        holding.iter().max_by_key(|p| p.path.components().count()).map(|p| p.name.trim().to_string()).unwrap_or_default()
+    }
+
+    /// The optional book an entry comes from, or "" when it isn't from one.
+    pub fn optional_book(&self, kind: Kind, id: &str) -> &str {
+        self.optional.get(&(kind, id.to_string())).map(String::as_str).unwrap_or("")
     }
 
     /// The setting an entry belongs to, or "" for general content.
@@ -268,7 +325,7 @@ impl Library {
         for t in &self.rules.tools {
             let group = if t.group.is_empty() { "other" } else { t.group.as_str() };
             made.push(Feat {
-                id: format!("tool_{}", id_part(&t.name)),
+                id: crate::model::tool_option_id(&t.name),
                 name: t.name.clone(),
                 description: format!("You gain proficiency with {}.", t.name),
                 modifiers: vec![Modifier::new(format!("proficiency.tool.{}", key(&t.name)), ModOp::Grant, "")],
@@ -315,7 +372,26 @@ impl Library {
             if name.starts_with('.') || name.starts_with('_') {
                 continue;
             }
-            if path.is_dir() {
+            if path.is_dir() && name.eq_ignore_ascii_case(crate::tokens::TOKENS_FOLDER) {
+                // pictures for the map, not content
+                for t in crate::tokens::scan(&path) {
+                    self.tokens.insert(t.id.clone(), t);
+                }
+            } else if path.is_dir() && (name.eq_ignore_ascii_case(crate::tarot::TAROT_FOLDER) || name.eq_ignore_ascii_case(crate::encounter_cards::ENCOUNTER_FOLDER) || name.eq_ignore_ascii_case(crate::book_maps::MAPS_FOLDER) || name.eq_ignore_ascii_case(crate::fateweaving::FATE_FOLDER)) {
+                // a deck of cards (tarot, chance encounters) or battle maps, not content of a kind
+                let book = std::fs::read_to_string(dir.join("pack.toml"))
+                    .ok()
+                    .and_then(|t| toml::from_str::<PackInfo>(&t).ok())
+                    .map(|p| p.name)
+                    .filter(|n| !n.is_empty())
+                    .unwrap_or_else(|| dir.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default());
+                let w = if name.eq_ignore_ascii_case(crate::book_maps::MAPS_FOLDER) {
+                    let (maps, w) = crate::book_maps::load_folder(&path, &book);
+                    self.maps.extend(maps);
+                    w
+                } else if name.eq_ignore_ascii_case(crate::fateweaving::FATE_FOLDER) { self.fateweaving.load_folder(&path, &book) } else if name.eq_ignore_ascii_case(crate::tarot::TAROT_FOLDER) { self.tarot.load_folder(&path, &book) } else { self.encounter_cards.load_folder(&path, &book) };
+                self.warnings.extend(w);
+            } else if path.is_dir() {
                 let k = Kind::from_folder(&name).or(kind);
                 self.walk(&path, k)?;
             } else if path.extension().map(|e| e == "toml").unwrap_or(false) {
@@ -370,6 +446,14 @@ impl Library {
             self.warnings.push(format!("{} entry without id skipped ({:?})", kind.label(), source));
             return;
         }
+        // an entry with this id from somewhere else is being replaced: an
+        // optional book's replacement stays in (see `note_settings`). One
+        // from an optional book itself doesn't count: the phone loads its own
+        // copy of a book the DM sent, and the book stays optional
+        let key = (kind, id.clone());
+        if self.get(kind, &id).is_some() && self.sources.get(&key) != source.as_ref() && !self.optional.contains_key(&key) {
+            self.replaced.insert(key);
+        }
         match entry {
             Entry::Species(x) => {
                 self.species.insert(id.clone(), x);
@@ -392,8 +476,14 @@ impl Library {
             Entry::Spell(x) => {
                 self.spells.insert(id.clone(), x);
             }
+            Entry::SettingFeature(x) => {
+                self.setting_features.insert(id.clone(), x);
+            }
             Entry::Creature(x) => {
                 self.creatures.insert(id.clone(), x);
+            }
+            Entry::Extra(x) => {
+                self.extras.insert(id.clone(), x);
             }
         }
         if let Some(p) = source {
@@ -411,6 +501,8 @@ impl Library {
             Kind::Feat => Entry::Feat(self.feats.get(id)?.clone()),
             Kind::Spell => Entry::Spell(self.spells.get(id)?.clone()),
             Kind::Creature => Entry::Creature(self.creatures.get(id)?.clone()),
+            Kind::SettingFeature => Entry::SettingFeature(self.setting_features.get(id)?.clone()),
+            Kind::Extra => Entry::Extra(self.extras.get(id)?.clone()),
         })
     }
 
@@ -425,6 +517,8 @@ impl Library {
             Kind::Feat => self.feats.values().map(|x| (x.id.clone(), x.name.clone())).collect(),
             Kind::Spell => self.spells.values().map(|x| (x.id.clone(), x.name.clone())).collect(),
             Kind::Creature => self.creatures.values().map(|x| (x.id.clone(), x.name.clone())).collect(),
+            Kind::SettingFeature => self.setting_features.values().map(|x| (x.id.clone(), x.name.clone())).collect(),
+            Kind::Extra => self.extras.values().map(|x| (x.id.clone(), x.name.clone())).collect(),
         };
         v.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase()));
         v
@@ -440,6 +534,8 @@ impl Library {
             Kind::Feat => self.feats.len(),
             Kind::Spell => self.spells.len(),
             Kind::Creature => self.creatures.len(),
+            Kind::SettingFeature => self.setting_features.len(),
+            Kind::Extra => self.extras.len(),
         }
     }
 
@@ -479,6 +575,8 @@ pub fn parse_entry(kind: Kind, text: &str) -> Result<Entry> {
         Kind::Feat => Entry::Feat(toml::from_str(text)?),
         Kind::Spell => Entry::Spell(toml::from_str(text)?),
         Kind::Creature => Entry::Creature(toml::from_str(text)?),
+        Kind::SettingFeature => Entry::SettingFeature(toml::from_str(text)?),
+        Kind::Extra => Entry::Extra(toml::from_str(text)?),
     })
 }
 
@@ -493,6 +591,8 @@ pub fn entry_to_toml(entry: &Entry) -> Result<String> {
         Entry::Feat(x) => toml::to_string_pretty(x)?,
         Entry::Spell(x) => toml::to_string_pretty(x)?,
         Entry::Creature(x) => toml::to_string_pretty(x)?,
+        Entry::SettingFeature(x) => toml::to_string_pretty(x)?,
+        Entry::Extra(x) => toml::to_string_pretty(x)?,
     })
 }
 
@@ -519,6 +619,12 @@ pub fn template(kind: Kind, id: &str, name: &str) -> String {
         ),
         Kind::Spell => format!(
             "id = \"{id}\"\nname = \"{name}\"\nlevel = 1\nschool = \"evocation\"\ncasting_time = \"1 action\"\nrange = \"120 feet\"\ncomponents = \"V, S\"\nduration = \"Instantaneous\"\nconcentration = false\nritual = false\nclasses = [\"wizard\"]\ndamage = \"3d8\"\ndamage_type = \"fire\"\nsave = \"\"\nattack = true\ndescription = \"\"\nhigher_levels = \"\"\n\n# [area]\n# shape = \"sphere\"   # sphere | cube | cone | line | cylinder\n# size = 20\n"
+        ),
+        Kind::SettingFeature => format!(
+            "id = \"{id}\"\nname = \"{name}\"\ncategory = \"Dark Bargain\"   # how the book groups it: Dark Bargain, Chaotic Curse, Tarot Card...\nprerequisite = \"\"\ndescription = \"\"\ncost = \"\"                     # the price or drawback, shown after the description\n\n# [[modifiers]]                 # applied while the character has it\n# target = \"save.wis\"\n# op = \"add\"\n# value = \"1\"\n\n# [[features]]                  # picks, limited uses, attacks\n# name = \"Boon\"\n# description = \"\"\n"
+        ),
+        Kind::Extra => format!(
+            "id = \"{id}\"\nname = \"{name}\"\ndescription = \"\"\nmode = \"table\"   # list | deck | table\ndie = \"1d6\"      # a table's dice; left out, a die as big as the highest roll\nhidden = true    # DM only; false lets players read it\n\n[[rows]]\nname = \"First\"\nroll = \"1-3\"\ntext = \"\"\n# picture = \"first.png\"   # a file beside this one\n# dm_notes = \"\"           # never sent to players\n\n[[rows]]\nname = \"Second\"\nroll = \"4-6\"\ntext = \"\"\n"
         ),
         Kind::Creature => format!(
             "id = \"{id}\"\nname = \"{name}\"\nsize = \"Medium\"\nkind = \"humanoid\"\nalignment = \"neutral\"\nac = 13\nac_note = \"leather armor\"\nhp = 11\nhp_formula = \"2d8 + 2\"\ncr = \"1/4\"\nxp = 50\nsenses = [\"darkvision 60 ft.\", \"passive Perception 10\"]\nlanguages = [\"Common\"]\ndescription = \"\"\n\n[speed]\nwalk = 30\n\n[abilities]\nstr = 12\ndex = 14\ncon = 12\nint = 10\nwis = 10\ncha = 8\n\n[skills]\nstealth = 4\n\n[[traits]]\nname = \"Nimble Escape\"\ndescription = \"Can take the Disengage or Hide action as a bonus action.\"\n\n[[actions]]\nname = \"Scimitar\"\ndescription = \"Melee Weapon Attack.\"\nattack = {{ to_hit = 4, reach = \"reach 5 ft.\", damage = \"1d6 + 2\", damage_type = \"slashing\" }}\n"

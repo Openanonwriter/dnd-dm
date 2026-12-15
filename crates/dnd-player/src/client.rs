@@ -10,6 +10,17 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+/// Before a Thread of Fate's id where its symbol is kept with the tarot pictures.
+pub const FATE_PREFIX: &str = "fate:";
+
+/// Before a token's key where its picture is kept with the tarot pictures.
+pub const TOKEN_PREFIX: &str = "token:";
+
+/// Where a content entry's picture is kept with the tarot pictures.
+pub fn picture_key(kind: &str, id: &str, entry: Option<usize>) -> String {
+    format!("pic:{kind}:{id}:{}", entry.map(|n| n.to_string()).unwrap_or_default())
+}
+
 #[derive(Debug, Clone)]
 pub enum Cmd {
     /// Point at a server (base URL like `http://192.168.1.10:8420`) and fetch info + character list.
@@ -42,6 +53,19 @@ pub enum Cmd {
     Do { action: String, arg: String },
     /// Set the spells our character knows.
     ChooseSpells(Vec<String>),
+    /// Fetch the picture of a tarot card drawn for our character.
+    TarotPicture(String),
+    /// Fetch a Thread of Fate's symbol.
+    FateSymbol(String),
+    /// Fetch the picture of a token on the map, by its key.
+    TokenPicture(String),
+    /// Fetch a content entry's picture (`entry`: an extra's entry's). It
+    /// arrives as a tarot picture under [`picture_key`].
+    EntryPicture { kind: String, id: String, entry: Option<usize> },
+    /// Fetch the picture the DM is showing (the one numbered so).
+    ShownPicture(u64),
+    /// Fetch the picture of the map the party is on (by its name).
+    MapPicture(String),
     Refresh,
     Shutdown,
 }
@@ -75,6 +99,15 @@ pub enum Evt {
     Table(Vec<dnd_core::TableEntry>),
     /// Our character after its spells were chosen.
     SpellsChosen(Character),
+    /// A tarot card's picture (empty when the server has none for us). A
+    /// Thread of Fate's symbol comes as one too, its id after [`FATE_PREFIX`].
+    TarotPicture { id: String, bytes: Vec<u8> },
+    /// What the DM is showing the table, if anything.
+    Shown(Option<ShownInfo>),
+    /// The picture the DM is showing (empty when it can't be had).
+    ShownPicture { seq: u64, bytes: Vec<u8> },
+    /// The map's picture (empty when it can't be had).
+    MapPicture { name: String, bytes: Vec<u8> },
     ScanResult(Vec<(String, String)>),
     Error(String),
     Busy(bool),
@@ -106,6 +139,18 @@ impl Worker {
         }
         let resp = req.call().map_err(|e| anyhow::anyhow!("{}", short_err(e)))?;
         Ok(resp.into_json::<T>()?)
+    }
+
+    fn get_bytes(&self, path: &str) -> anyhow::Result<Vec<u8>> {
+        let url = format!("{}{}", self.base, path);
+        let mut req = self.agent.get(&url);
+        if !self.code.is_empty() {
+            req = req.set("X-Join-Code", &self.code);
+        }
+        let resp = req.call().map_err(|e| anyhow::anyhow!("{}", short_err(e)))?;
+        let mut bytes = Vec::new();
+        std::io::Read::read_to_end(&mut resp.into_reader(), &mut bytes)?;
+        Ok(bytes)
     }
 
     fn patch<T: serde::de::DeserializeOwned>(&self, path: &str, body: &impl serde::Serialize) -> anyhow::Result<T> {
@@ -154,6 +199,14 @@ impl Worker {
         self.load_map();
         if let Ok(t) = self.get::<Vec<dnd_core::TableEntry>>("/api/player/table") {
             self.send(Evt::Table(t));
+        }
+        self.load_shown();
+    }
+
+    /// What picture the DM is showing the table, if any.
+    fn load_shown(&self) {
+        if let Ok(s) = self.get::<Option<ShownInfo>>("/api/player/shown") {
+            self.send(Evt::Shown(s));
         }
     }
 
@@ -373,6 +426,32 @@ impl Client {
                             }
                             Err(e) => w.send(Evt::Action(Err(format!("{e}")))),
                         },
+                        Cmd::ShownPicture(seq) => {
+                            let bytes = w.get_bytes("/api/player/shown/picture").unwrap_or_default();
+                            w.send(Evt::ShownPicture { seq, bytes });
+                        }
+                        Cmd::MapPicture(name) => {
+                            let bytes = w.get_bytes("/api/player/map/picture").unwrap_or_default();
+                            w.send(Evt::MapPicture { name, bytes });
+                        }
+                        Cmd::TarotPicture(id) => {
+                            let bytes = w.get_bytes(&format!("/api/player/tarot/{id}")).unwrap_or_default();
+                            w.send(Evt::TarotPicture { id, bytes });
+                        }
+                        Cmd::EntryPicture { kind, id, entry } => {
+                            let q = entry.map(|n| format!("?entry={n}")).unwrap_or_default();
+                            let bytes = w.get_bytes(&format!("/api/player/picture/{kind}/{id}{q}")).unwrap_or_default();
+                            w.send(Evt::TarotPicture { id: picture_key(&kind, &id, entry), bytes });
+                        }
+                        Cmd::FateSymbol(id) => {
+                            let bytes = w.get_bytes(&format!("/api/player/fate/{id}")).unwrap_or_default();
+                            // kept with the tarot pictures, apart by name
+                            w.send(Evt::TarotPicture { id: format!("{FATE_PREFIX}{id}"), bytes });
+                        }
+                        Cmd::TokenPicture(id) => {
+                            let bytes = w.get_bytes(&format!("/api/player/token/{id}")).unwrap_or_default();
+                            w.send(Evt::TarotPicture { id: format!("{TOKEN_PREFIX}{id}"), bytes });
+                        }
                         Cmd::Leave => w.current = None,
                         Cmd::Refresh => {
                             if !w.base.is_empty() && !w.device_id.is_empty() {
@@ -387,6 +466,7 @@ impl Client {
                                 if let Ok(list) = w.get::<Vec<CharListed>>("/api/characters") {
                                     w.send(Evt::Characters(list));
                                 }
+                                w.load_shown();
                             }
                         }
                     }

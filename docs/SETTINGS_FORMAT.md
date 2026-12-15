@@ -86,13 +86,14 @@ A new setting starts with a plain twelve-month calendar for you to rename.
 ```toml
 [[entities]]
 id = "npc-varra"
-type = "npc"            # npc, location, faction, item, ... anything
+type = "npc"            # npc, location, faction, organization, item, note, handout, ... anything
 name = "Captain Varra Holt"
 visibility = "lore"     # "lore": every campaign's players may know of it
 description = "Commands the Cinderholm watch."
 dm_notes = "Owes the Pale Abbot a debt."
 tags = ["cinderholm", "watch"]
 statblock = "veteran"   # a creature id from the content packs
+image = "pictures/npc-varra.png"   # relative to the setting folder; the DM can show it to the players. Dropping a picture on the window while the entry is open copies it into pictures/ and sets this
 
 [[entities]]
 id = "loc-saltcrypt"
@@ -101,10 +102,31 @@ name = "The Salt Crypt"
 visibility = "dm"       # "dm": hidden until a campaign learns of it
 ```
 
+A `handout` is something to show the players rather than a thing in the world:
+a letter, a ticket, a scene of a place, a chart for the DM. It is an entry
+like any other, with its picture in `image`, so it shows on the Files tab and
+the DM shows it with "Show to players".
+
 `visibility` is `"dm"` (the default) or `"lore"`. Older files that say
 `"players"` read as `"lore"`. What one party has learned is kept by its
 campaign (`revealed` in `campaign.toml`), not here, because two parties in
 the same world know different things.
+
+Entries and timeline events can keep sound tracks, to play in the DM app.
+Their files sit in the setting's `audio/` folder; drop an MP3, OGG, WAV or
+FLAC file on the window with the entry (Files tab) or event (Timeline tab)
+open and it's copied there and added:
+
+```toml
+[[entities.audio]]
+file = "audio/harbour.ogg"
+name = "Harbour at dusk"   # leave out to use the file's name
+loop = true
+volume = 60                # percent (default 100)
+```
+
+`[[audio:Harbour at dusk]]` in an entry's or event's text, or in the
+campaign's notes, is a button that plays it.
 
 ## timeline.toml
 
@@ -149,6 +171,17 @@ y = 140.0
 What a party has explored (the fog of war) belongs to the campaign, not
 the map.
 
+The Settings screen's **Maps** tab shows them: scroll to zoom, drag to move
+around. Pick an entry under **Pin** and click the map to pin it there (`x`
+and `y` are pixels of the picture); click a pin to open its entry on the
+Files tab, drag it to move it, right-click it to take it off. A pin is red
+when its entry is DM-only. **Show to players** pops the picture up in every
+player's app, without the pins, as an entry's picture does. A picture put in
+the `maps/` folder with no map file yet is offered there as a new map. Or
+drop a PNG, JPEG or WebP file on the window while the Maps tab is open: it is
+copied into `maps/` (a picture already there is never written over; over 4096
+pixels a side it is made smaller) and becomes a map named after the file.
+
 ## In a campaign
 
 `saves/<campaign>/campaign.toml` names its setting and holds its date:
@@ -160,3 +193,9 @@ revealed = ["loc-saltcrypt"]
 ```
 
 A campaign without a setting keeps its free-text in-game date as before.
+
+A campaign keeps its own sound tracks too (scenes, fights, a session's
+playlist), in `saves/<campaign>/audio/`, listed as `[[audio]]` in
+`campaign.toml`. Add them by dropping files on the window on the Campaign
+notes tab; a battle map's tracks are kept the same way, dropped on the Map
+screen.

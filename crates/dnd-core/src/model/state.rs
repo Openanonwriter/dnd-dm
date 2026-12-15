@@ -67,6 +67,10 @@ pub struct Combatant {
     /// Remaining legendary actions / uses, keyed by feature name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub uses: BTreeMap<String, u32>,
+    /// Its token picture: unset, the one matching its name; `""`, the drawn
+    /// figure; else the token's key (`Token::id`), chosen by the DM.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
 }
 
 fn is_zero(v: &u32) -> bool {
@@ -271,6 +275,33 @@ pub struct CampaignSettings {
     /// this campaign that uses something from one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub excluded_packs: Vec<String>,
+    /// How tokens look on the map: pictures in a round frame (the default),
+    /// pictures seen from above, or the figures the app draws.
+    #[serde(default)]
+    pub token_style: TokenStyle,
+}
+
+/// How tokens look on the map. A creature with no picture of the kind
+/// wanted uses the other kind; one with none at all is a drawn figure.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TokenStyle {
+    #[default]
+    Circle,
+    TopDown,
+    Figures,
+}
+
+impl TokenStyle {
+    pub const ALL: [TokenStyle; 3] = [TokenStyle::Circle, TokenStyle::TopDown, TokenStyle::Figures];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            TokenStyle::Circle => "Circle pictures",
+            TokenStyle::TopDown => "Top-down pictures",
+            TokenStyle::Figures => "Drawn figures",
+        }
+    }
 }
 
 fn default_start_level() -> u32 {
@@ -298,6 +329,7 @@ impl Default for CampaignSettings {
             players_apply_damage: true,
             enforce_range: true,
             excluded_packs: Vec::new(),
+            token_style: TokenStyle::Circle,
         }
     }
 }
@@ -350,6 +382,10 @@ pub struct Campaign {
     pub table: Vec<TableEntry>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub notes: String,
+    /// The campaign's sound (a session's music, scenes), relative to its save
+    /// folder (`audio/tavern.mp3`); the notes can link one as `[[audio:Tavern]]`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub audio: Vec<crate::audio::Track>,
     /// In-game calendar / clock, free text.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub game_time: String,
@@ -373,12 +409,19 @@ pub struct Campaign {
     /// Characters live in their own files; kept here in memory.
     #[serde(skip)]
     pub characters: Vec<super::Character>,
+    /// The characters in this campaign, by id: files in the shared roster
+    /// folder (`characters/<id>.toml` beside `saves/`), which other campaigns
+    /// may use too. `None` in a save from before the roster, whose characters
+    /// are in its own `characters/` folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub roster: Option<Vec<String>>,
 }
 
 impl Campaign {
     pub fn new(name: impl Into<String>) -> Self {
         let now = chrono::Local::now().to_rfc3339();
-        Self { name: name.into(), created: now.clone(), saved: now, ..Default::default() }
+        // a new campaign keeps its characters in the roster from the start
+        Self { name: name.into(), created: now.clone(), saved: now, roster: Some(Vec::new()), ..Default::default() }
     }
     pub fn log(&mut self, text: impl Into<String>) {
         self.log.push(LogEntry { time: chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string(), text: text.into() });
@@ -399,6 +442,32 @@ impl Campaign {
     }
     pub fn character_mut(&mut self, id: &str) -> Option<&mut super::Character> {
         self.characters.iter_mut().find(|c| c.id == id)
+    }
+
+    /// Give a character a new id, and everything in the campaign that names
+    /// it: the devices that play or made it, and its place in the encounter.
+    pub fn rename_character(&mut self, old: &str, new: &str) {
+        for c in self.characters.iter_mut().filter(|c| c.id == old) {
+            c.id = new.to_string();
+        }
+        for d in &mut self.devices {
+            if d.character == old {
+                d.character = new.to_string();
+            }
+            if d.made == old {
+                d.made = new.to_string();
+            }
+            for m in d.made_all.iter_mut().filter(|m| *m == old) {
+                *m = new.to_string();
+            }
+        }
+        for c in &mut self.encounter.combatants {
+            if let CombatantKind::Pc { id } = &mut c.kind {
+                if id == old {
+                    *id = new.to_string();
+                }
+            }
+        }
     }
 
     pub fn device(&self, id: &str) -> Option<&Device> {

@@ -170,4 +170,21 @@ mod tests {
         assert_eq!(merged.setting(Kind::Background, "student"), "Strixhaven");
         assert_eq!(merged.setting(Kind::Background, "farmer"), "");
     }
+
+    #[test]
+    fn an_optional_book_on_the_phone_stays_optional() {
+        let dir = std::env::temp_dir().join(format!("dnd-player-optional-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("homebrew/KICK/feats")).unwrap();
+        std::fs::write(dir.join("homebrew/KICK/pack.toml"), "name = \"Kickstarter Book\"\noptional = true\n").unwrap();
+        std::fs::write(dir.join("homebrew/KICK/feats/glow.toml"), "id = \"glow\"\nname = \"Glow\"\n").unwrap();
+        let base = BuilderOptions { start_level: 1, ..Default::default() };
+        let (merged, _) = merge(&base, &dir);
+        assert_eq!(merged.optional_book(Kind::Feat, "glow"), "Kickstarter Book");
+        // the same book from the DM, then the phone's own copy of it: still optional
+        let (again, _) = merge(&merged, &dir);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(again.optional_book(Kind::Feat, "glow"), "Kickstarter Book");
+        assert!(!again.with_books(&[]).feats.iter().any(|f| f.id == "glow"));
+    }
 }

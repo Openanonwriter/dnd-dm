@@ -18,11 +18,16 @@ pub enum Kind {
     Feat,
     Spell,
     Creature,
+    /// A setting's own rules for characters (a dark bargain, a chaotic
+    /// curse): see [`SettingFeature`].
+    SettingFeature,
+    /// A book's own deck, table or list: see [`Extra`].
+    Extra,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 8] =
-        [Kind::Species, Kind::Class, Kind::Subclass, Kind::Background, Kind::Item, Kind::Feat, Kind::Spell, Kind::Creature];
+    pub const ALL: [Kind; 10] =
+        [Kind::Species, Kind::Class, Kind::Subclass, Kind::Background, Kind::Item, Kind::Feat, Kind::Spell, Kind::Creature, Kind::SettingFeature, Kind::Extra];
 
     pub fn folder(self) -> &'static str {
         match self {
@@ -34,6 +39,8 @@ impl Kind {
             Kind::Feat => "feats",
             Kind::Spell => "spells",
             Kind::Creature => "creatures",
+            Kind::SettingFeature => "setting_features",
+            Kind::Extra => "extras",
         }
     }
     pub fn label(self) -> &'static str {
@@ -46,11 +53,13 @@ impl Kind {
             Kind::Feat => "Feats",
             Kind::Spell => "Spells",
             Kind::Creature => "Creatures",
+            Kind::SettingFeature => "Setting Features",
+            Kind::Extra => "Extras",
         }
     }
     pub fn from_folder(name: &str) -> Option<Kind> {
         let n = name.to_lowercase();
-        Kind::ALL.iter().copied().find(|k| k.folder() == n || n == format!("{:?}", k).to_lowercase())
+        Kind::ALL.iter().copied().find(|k| k.folder() == n || n == format!("{:?}", k).to_lowercase() || n.replace('_', "") == format!("{:?}", k).to_lowercase())
     }
 }
 
@@ -88,6 +97,13 @@ pub struct Species {
     /// Hidden from player apps (DM-only content).
     #[serde(default, skip_serializing_if = "is_false")]
     pub hidden: bool,
+    /// A picture of it (a book's art), a file beside its own file. The
+    /// DM app's Content screen shows it and can show it to the players.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub picture: String,
+    /// Sound kept beside the entry's file (music, a roar), played in the DM app.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub audio: Vec<crate::audio::Track>,
 }
 
 fn medium() -> String {
@@ -127,6 +143,35 @@ pub struct SkillChoice {
     /// Skill keys to choose from; empty means "any".
     #[serde(default)]
     pub from: Vec<String>,
+}
+
+/// A pick of tools: how many, and from which (tool names, as in the rules'
+/// tools list; empty means any tool).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct ToolChoice {
+    #[serde(default)]
+    pub count: u32,
+    #[serde(default)]
+    pub from: Vec<String>,
+}
+
+impl ToolChoice {
+    pub fn is_none(&self) -> bool {
+        self.count == 0
+    }
+}
+
+/// The id of the option feat that gives proficiency with a tool:
+/// "Navigator's tools" is `tool_navigators_tools`.
+pub fn tool_option_id(name: &str) -> String {
+    let key: String = name.trim().to_lowercase().replace([' ', '-'], "_");
+    format!("tool_{}", key.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').collect::<String>())
+}
+
+impl SkillChoice {
+    pub fn is_none(&self) -> bool {
+        self.count == 0
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -177,6 +222,12 @@ fn full() -> String {
 pub struct Class {
     pub id: String,
     pub name: String,
+    /// A picture of it, a file beside its own file (see [`Entry::pictures`]).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub picture: String,
+    /// Sound kept beside the entry's file (music, a roar), played in the DM app.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub audio: Vec<crate::audio::Track>,
     #[serde(default)]
     pub description: String,
     #[serde(default = "eight")]
@@ -251,6 +302,13 @@ pub struct Subclass {
     /// Hidden from player apps (DM-only content).
     #[serde(default, skip_serializing_if = "is_false")]
     pub hidden: bool,
+    /// A picture of it (a book's art), a file beside its own file. The
+    /// DM app's Content screen shows it and can show it to the players.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub picture: String,
+    /// Sound kept beside the entry's file (music, a roar), played in the DM app.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub audio: Vec<crate::audio::Track>,
 }
 
 // ------------------------------------------------------------------ backgrounds
@@ -259,6 +317,12 @@ pub struct Subclass {
 pub struct Background {
     pub id: String,
     pub name: String,
+    /// A picture of it, a file beside its own file (see [`Entry::pictures`]).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub picture: String,
+    /// Sound kept beside the entry's file (music, a roar), played in the DM app.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub audio: Vec<crate::audio::Track>,
     #[serde(default)]
     pub description: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -269,6 +333,17 @@ pub struct Background {
     pub languages: Vec<String>,
     #[serde(default)]
     pub language_choices: u32,
+    /// Skills the player picks on top of `skill_proficiencies` ("Stealth, and
+    /// one other from Arcana, History, Religion, Nature"): how many, and
+    /// from which (none listed means any skill). Offered as a pick named
+    /// by [`Background::skill_pick`].
+    #[serde(default, skip_serializing_if = "SkillChoice::is_none")]
+    pub skill_choices: SkillChoice,
+    /// Tools the player picks on top of `tool_proficiencies` ("one tool of
+    /// your choice"): how many, and from which tool names (none listed means
+    /// any tool). Offered as a pick named by [`Background::tool_pick`].
+    #[serde(default, skip_serializing_if = "ToolChoice::is_none")]
+    pub tool_choices: ToolChoice,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub feature: Option<Feature>,
     /// Other versions of this background (a spy instead of a criminal...).
@@ -287,6 +362,36 @@ pub struct Background {
     /// Hidden from player apps (DM-only content).
     #[serde(default, skip_serializing_if = "is_false")]
     pub hidden: bool,
+}
+
+impl Background {
+    /// The pick its `skill_choices` offer, as a feature choosing from the
+    /// `skill_<key>` options (the half-elf's skill feats). Its picks are
+    /// stored in `Character.choices` under the feature's name, "<Name> Skill".
+    pub fn skill_pick(&self) -> Option<Feature> {
+        if self.skill_choices.is_none() {
+            return None;
+        }
+        let from = &self.skill_choices.from;
+        let options = if from.is_empty() { "skill_choice".to_string() } else { format!("feat:{}", from.iter().map(|k| format!("skill_{}", k.trim())).collect::<Vec<_>>().join(",")) };
+        let n = self.skill_choices.count;
+        let what = if n == 1 { "one skill".to_string() } else { format!("{n} skills") };
+        Some(Feature { name: format!("{} Skill", self.name), level: 1, description: format!("Choose {what} to be proficient in."), options, choose: n.to_string(), ..Default::default() })
+    }
+
+    /// The pick its `tool_choices` offer, choosing from the `tool_<name>`
+    /// options the library makes from the rules' tools. Its picks are stored
+    /// in `Character.choices` under "<Name> Tool".
+    pub fn tool_pick(&self) -> Option<Feature> {
+        if self.tool_choices.is_none() {
+            return None;
+        }
+        let from = &self.tool_choices.from;
+        let options = if from.is_empty() { "tool_choice".to_string() } else { format!("feat:{}", from.iter().map(|t| tool_option_id(t)).collect::<Vec<_>>().join(",")) };
+        let n = self.tool_choices.count;
+        let what = if n == 1 { "one tool".to_string() } else { format!("{n} tools") };
+        Some(Feature { name: format!("{} Tool", self.name), level: 1, description: format!("Choose {what} to be proficient with."), options, choose: n.to_string(), ..Default::default() })
+    }
 }
 
 /// One table of suggested characteristics on a background.
@@ -385,6 +490,13 @@ pub struct Item {
     /// Hidden from player apps (DM-only content).
     #[serde(default, skip_serializing_if = "is_false")]
     pub hidden: bool,
+    /// A picture of it (a book's art), a file beside its own file. The
+    /// DM app's Content screen shows it and can show it to the players.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub picture: String,
+    /// Sound kept beside the entry's file (music, a roar), played in the DM app.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub audio: Vec<crate::audio::Track>,
 }
 
 fn gear() -> String {
@@ -397,6 +509,12 @@ fn gear() -> String {
 pub struct Feat {
     pub id: String,
     pub name: String,
+    /// A picture of it, a file beside its own file (see [`Entry::pictures`]).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub picture: String,
+    /// Sound kept beside the entry's file (music, a roar), played in the DM app.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub audio: Vec<crate::audio::Track>,
     #[serde(default)]
     pub description: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -506,6 +624,13 @@ pub struct Spell {
     /// Hidden from player apps (DM-only content).
     #[serde(default, skip_serializing_if = "is_false")]
     pub hidden: bool,
+    /// A picture of the spell, such as a book's spell card: a file beside
+    /// the spell's own file. The DM app's Content screen shows it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub picture: String,
+    /// Sound kept beside the entry's file (music, a roar), played in the DM app.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub audio: Vec<crate::audio::Track>,
 }
 
 // ------------------------------------------------------------------ creatures
@@ -574,6 +699,16 @@ pub struct Creature {
     /// Hidden from player apps (DM-only content).
     #[serde(default, skip_serializing_if = "is_false")]
     pub hidden: bool,
+    /// A picture of it (a book's art), a file beside its own file. The
+    /// DM app's Content screen shows it and can show it to the players.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub picture: String,
+    /// Sound kept beside the entry's file (music, a roar), played in the DM app.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub audio: Vec<crate::audio::Track>,
+    /// More pictures of it (another form, a variant), beside its file.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub alt_pictures: Vec<String>,
 }
 
 fn ten_i() -> i32 {
@@ -607,6 +742,96 @@ impl Creature {
     }
 }
 
+// ------------------------------------------------------------------ setting features
+
+/// A setting's own rules for characters that fit no other kind: The Crooked
+/// Moon's dark bargains and chaotic curses, a tarot card's blessing, a mark
+/// of fate. The DM gives one to a character (`Character.setting_features`),
+/// and it then works like a feat: its modifiers, spells and picks apply, and
+/// it shows on the sheet under its category.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct SettingFeature {
+    pub id: String,
+    pub name: String,
+    /// A picture of it, a file beside its own file (see [`Entry::pictures`]).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub picture: String,
+    /// Sound kept beside the entry's file (music, a roar), played in the DM app.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub audio: Vec<crate::audio::Track>,
+    /// What sort of feature it is, as the book names it: "Dark Bargain",
+    /// "Chaotic Curse", "Tarot Card"... Features are grouped by it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub category: String,
+    #[serde(default)]
+    pub description: String,
+    /// What it takes to get one, as text ("Strike a bargain with a Fey Lord").
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub prerequisite: String,
+    /// The price or drawback, kept apart from what it gives (a bargain's
+    /// cost, a curse's way to be lifted).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub cost: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub modifiers: Vec<Modifier>,
+    /// Spell ids granted while the character has it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub spells: Vec<String>,
+    /// What using it costs in a fight, as for a feature.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub action: String,
+    /// The ability its spells are cast with, as for a feat.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub spellcasting_ability: String,
+    /// What it gives, as features of its own: picks (`options`,
+    /// `spell_choice`), limited uses, attacks. They apply like a feat's.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub features: Vec<Feature>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
+    /// Hidden from player apps until the DM gives it (a secret curse).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub hidden: bool,
+}
+
+impl SettingFeature {
+    /// The category to show it under: its own, or "Setting Feature".
+    pub fn category_label(&self) -> &str {
+        if self.category.trim().is_empty() {
+            "Setting Feature"
+        } else {
+            self.category.trim()
+        }
+    }
+
+    /// The feat it works as on a sheet: the same modifiers, spells and
+    /// picks, with its cost after its description.
+    pub fn as_feat(&self) -> Feat {
+        let mut description = self.description.clone();
+        if !self.cost.trim().is_empty() {
+            if !description.is_empty() {
+                description.push_str("\n\n");
+            }
+            description.push_str("Cost: ");
+            description.push_str(self.cost.trim());
+        }
+        Feat {
+            id: self.id.clone(),
+            name: self.name.clone(),
+            description,
+            prerequisite: self.prerequisite.clone(),
+            modifiers: self.modifiers.clone(),
+            spells: self.spells.clone(),
+            action: self.action.clone(),
+            tags: self.tags.clone(),
+            hidden: self.hidden,
+            features: self.features.clone(),
+            spellcasting_ability: self.spellcasting_ability.clone(),
+            ..Default::default()
+        }
+    }
+}
+
 /// "1/4" -> 0.25, "3" -> 3.0
 pub fn parse_cr(s: &str) -> f64 {
     let s = s.trim();
@@ -618,6 +843,118 @@ pub fn parse_cr(s: &str) -> f64 {
         }
     }
     s.parse().unwrap_or(0.0)
+}
+
+// ------------------------------------------------------------------ extras
+
+/// How an [`Extra`] is used at the table.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ExtraMode {
+    /// Entries to read and pick from.
+    #[default]
+    List,
+    /// Draw one at random; drawn ones stay out until shuffled back.
+    Deck,
+    /// Roll a die; each entry covers a range of rolls.
+    Table,
+}
+
+impl ExtraMode {
+    pub const ALL: [ExtraMode; 3] = [ExtraMode::List, ExtraMode::Deck, ExtraMode::Table];
+    pub fn label(self) -> &'static str {
+        match self {
+            ExtraMode::List => "List",
+            ExtraMode::Deck => "Deck",
+            ExtraMode::Table => "Table",
+        }
+    }
+}
+
+/// A book's own deck, table or list: a madness table, rumours, an omens
+/// deck. Anything a book has that the app has no special place for.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct Extra {
+    pub id: String,
+    pub name: String,
+    /// What it is and how it is used.
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub mode: ExtraMode,
+    /// For a table: the dice rolled ("1d20", "2d6"). Left empty, a die as
+    /// big as the highest roll an entry covers.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub die: String,
+    /// Written `[[rows]]` in its file: a file with `entries` holds several
+    /// entries of a kind.
+    #[serde(default, rename = "rows")]
+    pub entries: Vec<ExtraEntry>,
+    /// A picture of it, a file beside its own file.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub picture: String,
+    /// Sound kept beside the entry's file (music, a roar), played in the DM app.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub audio: Vec<crate::audio::Track>,
+    /// DM only. Otherwise players can read it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub hidden: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
+}
+
+/// One card, row or item of an [`Extra`].
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct ExtraEntry {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub text: String,
+    /// For a table: the rolls it covers, "4" or "1-3".
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub roll: String,
+    /// A picture of it, a file beside the extra's file.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub picture: String,
+    /// For the DM only; never sent to players.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub dm_notes: String,
+}
+
+impl ExtraEntry {
+    /// The rolls it covers: "4" is 4 to 4, "1-3" (or "1–3") 1 to 3.
+    pub fn rolls(&self) -> Option<(u32, u32)> {
+        let r = self.roll.trim().replace(['–', '—'], "-");
+        match r.split_once('-') {
+            Some((a, b)) => {
+                let (a, b): (u32, u32) = (a.trim().parse().ok()?, b.trim().parse().ok()?);
+                Some((a.min(b), a.max(b)))
+            }
+            None => r.parse().ok().map(|v| (v, v)),
+        }
+    }
+}
+
+impl Extra {
+    /// The dice a table is rolled with.
+    pub fn table_die(&self) -> String {
+        if !self.die.trim().is_empty() {
+            return self.die.trim().to_string();
+        }
+        let top = self.entries.iter().filter_map(|e| e.rolls()).map(|(_, b)| b).max().unwrap_or(self.entries.len().max(1) as u32);
+        format!("1d{top}")
+    }
+    /// The entry a roll lands on.
+    pub fn entry_for_roll(&self, roll: u32) -> Option<usize> {
+        self.entries.iter().position(|e| e.rolls().map(|(a, b)| roll >= a && roll <= b).unwrap_or(false))
+    }
+    /// What players may read: no DM notes.
+    pub fn for_players(&self) -> Extra {
+        let mut x = self.clone();
+        for e in &mut x.entries {
+            e.dm_notes.clear();
+        }
+        x
+    }
 }
 
 /// Any content entry, for generic listing and JSON API output.
@@ -632,6 +969,8 @@ pub enum Entry {
     Feat(Feat),
     Spell(Spell),
     Creature(Creature),
+    SettingFeature(SettingFeature),
+    Extra(Extra),
 }
 
 impl Entry {
@@ -645,6 +984,8 @@ impl Entry {
             Entry::Feat(_) => Kind::Feat,
             Entry::Spell(_) => Kind::Spell,
             Entry::Creature(_) => Kind::Creature,
+            Entry::SettingFeature(_) => Kind::SettingFeature,
+            Entry::Extra(_) => Kind::Extra,
         }
     }
     pub fn id(&self) -> &str {
@@ -657,6 +998,8 @@ impl Entry {
             Entry::Feat(x) => &x.id,
             Entry::Spell(x) => &x.id,
             Entry::Creature(x) => &x.id,
+            Entry::SettingFeature(x) => &x.id,
+            Entry::Extra(x) => &x.id,
         }
     }
     pub fn name(&self) -> &str {
@@ -669,6 +1012,76 @@ impl Entry {
             Entry::Feat(x) => &x.name,
             Entry::Spell(x) => &x.name,
             Entry::Creature(x) => &x.name,
+            Entry::SettingFeature(x) => &x.name,
+            Entry::Extra(x) => &x.name,
+        }
+    }
+    /// Its pictures (main one first), as written: files beside its own file.
+    pub fn pictures(&self) -> Vec<&str> {
+        let more: &[String] = match self {
+            Entry::Creature(x) => &x.alt_pictures,
+            _ => &[],
+        };
+        std::iter::once(self.picture()).chain(more.iter().map(String::as_str)).filter(|p| !p.is_empty()).collect()
+    }
+    /// Its main picture, as written ("" for none).
+    pub fn picture(&self) -> &str {
+        match self {
+            Entry::Species(x) => &x.picture,
+            Entry::Class(x) => &x.picture,
+            Entry::Subclass(x) => &x.picture,
+            Entry::Background(x) => &x.picture,
+            Entry::Item(x) => &x.picture,
+            Entry::Feat(x) => &x.picture,
+            Entry::Spell(x) => &x.picture,
+            Entry::Creature(x) => &x.picture,
+            Entry::SettingFeature(x) => &x.picture,
+            Entry::Extra(x) => &x.picture,
+        }
+    }
+    /// Its sound tracks (files beside the entry's own).
+    pub fn audio(&self) -> &[crate::audio::Track] {
+        match self {
+            Entry::Species(x) => &x.audio,
+            Entry::Class(x) => &x.audio,
+            Entry::Subclass(x) => &x.audio,
+            Entry::Background(x) => &x.audio,
+            Entry::Item(x) => &x.audio,
+            Entry::Feat(x) => &x.audio,
+            Entry::Spell(x) => &x.audio,
+            Entry::Creature(x) => &x.audio,
+            Entry::SettingFeature(x) => &x.audio,
+            Entry::Extra(x) => &x.audio,
+        }
+    }
+    /// Its sound tracks, to change.
+    pub fn audio_mut(&mut self) -> &mut Vec<crate::audio::Track> {
+        match self {
+            Entry::Species(x) => &mut x.audio,
+            Entry::Class(x) => &mut x.audio,
+            Entry::Subclass(x) => &mut x.audio,
+            Entry::Background(x) => &mut x.audio,
+            Entry::Item(x) => &mut x.audio,
+            Entry::Feat(x) => &mut x.audio,
+            Entry::Spell(x) => &mut x.audio,
+            Entry::Creature(x) => &mut x.audio,
+            Entry::SettingFeature(x) => &mut x.audio,
+            Entry::Extra(x) => &mut x.audio,
+        }
+    }
+    /// Its main picture, to change.
+    pub fn picture_mut(&mut self) -> &mut String {
+        match self {
+            Entry::Species(x) => &mut x.picture,
+            Entry::Class(x) => &mut x.picture,
+            Entry::Subclass(x) => &mut x.picture,
+            Entry::Background(x) => &mut x.picture,
+            Entry::Item(x) => &mut x.picture,
+            Entry::Feat(x) => &mut x.picture,
+            Entry::Spell(x) => &mut x.picture,
+            Entry::Creature(x) => &mut x.picture,
+            Entry::SettingFeature(x) => &mut x.picture,
+            Entry::Extra(x) => &mut x.picture,
         }
     }
     pub fn hidden(&self) -> bool {
@@ -681,6 +1094,8 @@ impl Entry {
             Entry::Feat(x) => x.hidden,
             Entry::Spell(x) => x.hidden,
             Entry::Creature(x) => x.hidden,
+            Entry::SettingFeature(x) => x.hidden,
+            Entry::Extra(x) => x.hidden,
         }
     }
     pub fn description(&self) -> &str {
@@ -693,6 +1108,8 @@ impl Entry {
             Entry::Feat(x) => &x.description,
             Entry::Spell(x) => &x.description,
             Entry::Creature(x) => &x.description,
+            Entry::SettingFeature(x) => &x.description,
+            Entry::Extra(x) => &x.description,
         }
     }
 }

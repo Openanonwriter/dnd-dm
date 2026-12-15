@@ -161,6 +161,10 @@ pub struct SpellChoice {
     pub list: String,
     #[serde(default)]
     pub level: u32,
+    /// Any level from cantrips up to `level` ("two spells of a level you can
+    /// cast"), not only that one.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub up_to: bool,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub school: String,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -207,11 +211,17 @@ impl SpellChoice {
         if !lists.is_empty() {
             words.push(or_words(&lists));
         }
+        if self.up_to && self.level > 0 {
+            words.retain(|w| *w != ordinal_level(self.level));
+        }
         let noun = if self.level == 0 { "cantrip" } else { "spell" };
         words.push(if self.count == 1 { noun.to_string() } else { format!("{noun}s") });
         let mut out = format!("{} {}", if self.count == 1 { "one".to_string() } else { self.count.to_string() }, words.join(" "));
         if self.attack {
             out.push_str(if self.count == 1 { " that needs an attack roll" } else { " that need an attack roll" });
+        }
+        if self.up_to && self.level > 0 {
+            out.push_str(&format!(" of {} or lower", ordinal_level(self.level).replace("-level", " level")));
         }
         if !self.from.is_empty() {
             out.push_str(" from a short list");
@@ -224,7 +234,7 @@ impl SpellChoice {
         let lists = comma_list(&self.list);
         let schools = comma_list(&self.school);
         !spell.hidden
-            && spell.level == self.level
+            && (spell.level == self.level || (self.up_to && spell.level < self.level))
             && (lists.is_empty() || spell.classes.iter().any(|c| lists.contains(&c.as_str())))
             && (schools.is_empty() || schools.iter().any(|s| s.eq_ignore_ascii_case(&spell.school)))
             && (!self.ritual || spell.ritual)

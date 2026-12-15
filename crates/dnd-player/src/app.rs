@@ -105,6 +105,11 @@ pub struct PlayerApp {
     pub builder: Option<BuilderOptions>,
     /// The same, as a library, so the builder can show real numbers.
     pub builder_lib: Option<dnd_core::Library>,
+    /// Everything on this device, optional books that are off included:
+    /// sheets and exports of a character who already uses one keep it.
+    pub content_lib: Option<dnd_core::Library>,
+    /// The optional books the content has, by name, for their on/off switches.
+    pub optional_books: std::collections::BTreeSet<String>,
     /// the builder is still on the content packed into the app, not a DM's list
     pub builder_bundled: bool,
     /// The character being built, and the copy last written to disk.
@@ -138,6 +143,19 @@ pub struct PlayerApp {
     pub viewing_local: Option<String>,
     /// Character pictures loaded for drawing.
     pub portraits: crate::portrait::Textures,
+    /// Pictures of the tarot cards drawn for our character, by card id:
+    /// None while asked for (or when the server has none).
+    pub tarot_pictures: std::collections::HashMap<String, Option<egui::TextureHandle>>,
+    /// Card pictures fetched and not yet made ready to draw.
+    pub tarot_bytes: std::collections::HashMap<String, Vec<u8>>,
+    /// The picture the DM is showing the table, if any.
+    pub shown: Option<dnd_core::api::ShownInfo>,
+    /// The last picture asked for, and the last one the player closed.
+    pub shown_asked: u64,
+    pub shown_closed: u64,
+    /// Its bytes, then ready to draw (by its number).
+    pub shown_bytes: Option<(u64, Vec<u8>)>,
+    pub shown_texture: Option<(u64, egui::TextureHandle)>,
     /// The builder's list as the DM (or the app itself) gave it, without this device's homebrew.
     base_builder: Option<BuilderOptions>,
     /// Homebrew on this device: what was imported, what could not be read.
@@ -298,6 +316,8 @@ impl PlayerApp {
             seat: None,
             builder: None,
             builder_lib: None,
+            content_lib: None,
+            optional_books: Default::default(),
             builder_bundled: false,
             draft: Character::default(),
             draft_saved: Character::default(),
@@ -315,6 +335,13 @@ impl PlayerApp {
             shelf_checked: Instant::now(),
             viewing_local: None,
             portraits: Default::default(),
+            tarot_pictures: Default::default(),
+            tarot_bytes: Default::default(),
+            shown: None,
+            shown_asked: 0,
+            shown_closed: 0,
+            shown_bytes: None,
+            shown_texture: None,
             base_builder: None,
             homebrew_files: Vec::new(),
             homebrew_warnings: Vec::new(),
@@ -674,8 +701,13 @@ impl PlayerApp {
         self.homebrew_warnings = warnings;
         self.homebrew_stamp = crate::homebrew::stamp(&dir);
         self.base_builder = Some(o);
-        self.builder_lib = Some(dnd_core::builder::library_from_options(&merged));
-        self.builder = Some(merged);
+        // the builder and Browse show only the optional books the player turned on;
+        // sheets and exports go by everything here
+        self.optional_books = merged.optional_books();
+        let shown = merged.with_books(&self.config.books_on);
+        self.content_lib = Some(dnd_core::builder::library_from_options(&merged));
+        self.builder_lib = Some(dnd_core::builder::library_from_options(&shown));
+        self.builder = Some(shown);
         // what a draft is missing depends on the content
         self.draft_check = None;
         for p in &mut self.shelf {
@@ -688,6 +720,23 @@ impl PlayerApp {
         if let Some(o) = self.base_builder.take() {
             self.set_builder(o);
         }
+    }
+
+    /// Is this optional book turned on for this player?
+    pub fn book_on(&self, book: &str) -> bool {
+        self.config.books_on.iter().any(|b| b == book)
+    }
+
+    /// Turn an optional book on or off: its races, classes, feats, spells
+    /// and items join the builder and Browse, or leave them.
+    pub fn set_book(&mut self, book: &str, on: bool) {
+        self.config.books_on.retain(|b| b != book);
+        if on {
+            self.config.books_on.push(book.to_string());
+            self.config.books_on.sort();
+        }
+        self.persist();
+        self.reload_homebrew();
     }
 
     /// Called now and then: picks up homebrew files as they arrive in the folder.
@@ -919,7 +968,7 @@ impl PlayerApp {
     /// then opened in the browser (desktop) or in Android's print screen,
     /// which can also save it as a PDF.
     pub fn export_character(&mut self, what: &ExportWhat, kind: ExportKind) {
-        let lib = self.builder_lib.take();
+        let lib = self.content_lib.take();
         let empty = dnd_core::Library::new();
         let l = lib.as_ref().unwrap_or(&empty);
         // the character's picture, for the appearance box of the sheet
@@ -933,7 +982,7 @@ impl PlayerApp {
             };
             (s, html)
         });
-        self.builder_lib = lib;
+        self.content_lib = lib;
         let (s, html) = match made {
             Ok(x) => x,
             Err(e) => return self.set_status(e, true),
@@ -1147,10 +1196,10 @@ impl PlayerApp {
     /// is not far enough to have a sheet.
     fn set_local(&mut self, key: &str) -> bool {
         let draft = if key == self.draft_key && !key.is_empty() { Some(self.draft.clone()) } else { self.shelf.iter().find(|p| p.key == key).map(|p| p.draft.clone()) };
-        let (Some(draft), Some(lib)) = (draft, self.builder_lib.take()) else { return false };
+        let (Some(draft), Some(lib)) = (draft, self.content_lib.take()) else { return false };
         let made = self.prepared(&lib, &Self::form_of(&draft));
         let sheet = made.as_ref().ok().map(|c| dnd_core::sheet::derive(c, &lib).player_view());
-        self.builder_lib = Some(lib);
+        self.content_lib = Some(lib);
         let (Ok(character), Some(sheet)) = (made, sheet) else { return false };
         self.synced = Some(character.clone());
         self.character = Some(character);
@@ -1635,7 +1684,14 @@ impl PlayerApp {
                     self.online = true;
                 }
                 Evt::Encounter(e) => self.encounter = Some(e),
-                Evt::Map(m) => self.map = Some(*m),
+                Evt::Map(m) => {
+                    if !m.picture.is_empty() && m.picture != self.map_ui.picture_asked {
+                        self.map_ui.picture_asked = m.picture.clone();
+                        let _ = self.client.tx.send(Cmd::MapPicture(m.picture.clone()));
+                    }
+                    self.map = Some(*m);
+                }
+                Evt::MapPicture { name, bytes } => self.map_ui.picture_bytes = Some((name, bytes)),
                 Evt::Walked(feet) => self.map_ui.last_walk = format!("You walked {feet} ft."),
                 Evt::MapRefused(why) => {
                     // "409 Conflict: you cannot get there from here" -> the reason only
@@ -1654,6 +1710,19 @@ impl PlayerApp {
                     // "HTTP 409: it is not your turn" -> the reason only
                     let why = e.split_once(": ").map(|x| x.1.to_string()).unwrap_or(e);
                     self.set_status(why, true);
+                }
+                Evt::Shown(s) => {
+                    if let Some(info) = &s {
+                        if info.seq != self.shown_asked {
+                            self.shown_asked = info.seq;
+                            let _ = self.client.tx.send(Cmd::ShownPicture(info.seq));
+                        }
+                    }
+                    self.shown = s;
+                }
+                Evt::ShownPicture { seq, bytes } => self.shown_bytes = Some((seq, bytes)),
+                Evt::TarotPicture { id, bytes } => {
+                    self.tarot_bytes.insert(id, bytes);
                 }
                 Evt::SpellsChosen(c) => {
                     if let Some(mine) = self.character.as_mut() {
@@ -1800,6 +1869,56 @@ impl PlayerApp {
     }
 }
 
+impl PlayerApp {
+    /// The picture the DM is showing the table, over every screen until the
+    /// player closes it (a new picture opens again).
+    fn shown_popup(&mut self, ctx: &egui::Context) {
+        let Some(info) = self.shown.clone() else { return };
+        if info.seq == self.shown_closed {
+            return;
+        }
+        if let Some((seq, bytes)) = self.shown_bytes.take() {
+            if let Ok(img) = image::load_from_memory(&bytes) {
+                let rgba = img.to_rgba8();
+                let size = [rgba.width() as usize, rgba.height() as usize];
+                let tex = ctx.load_texture(format!("shown-{seq}"), egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw()), egui::TextureOptions::LINEAR);
+                self.shown_texture = Some((seq, tex));
+            }
+        }
+        let mut close = false;
+        let screen = ctx.screen_rect();
+        egui::Window::new("The DM shows you")
+            .id(egui::Id::new("shown_picture"))
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ctx, |ui| {
+                ui.vertical_centered(|ui| {
+                    // the DM may show a picture without its name (a creature not yet known)
+                    if !info.title.is_empty() {
+                        ui.label(egui::RichText::new(&info.title).size(18.0).strong());
+                    }
+                    match self.shown_texture.as_ref().filter(|(seq, _)| *seq == info.seq) {
+                        Some((_, tex)) => {
+                            let s = tex.size_vec2();
+                            let fit = (screen.width() * 0.85 / s.x).min(screen.height() * 0.7 / s.y).min(1.0);
+                            ui.add(egui::Image::new(tex).fit_to_exact_size(s * fit).corner_radius(6.0));
+                        }
+                        None => {
+                            ui.spinner();
+                        }
+                    }
+                    if ui.button("Close").clicked() {
+                        close = true;
+                    }
+                });
+            });
+        if close {
+            self.shown_closed = info.seq;
+        }
+    }
+}
+
 impl eframe::App for PlayerApp {
     /// Keeps flick scrolling alive on touch screens. When a finger lifts,
     /// egui-winit sends "button released" and "pointer gone" in the same
@@ -1931,6 +2050,8 @@ impl eframe::App for PlayerApp {
         }
         // the Export pop-up, over whichever screen it was opened from
         ui::shelf::export_popup(self, ctx);
+        // a picture the DM is showing the table
+        self.shown_popup(ctx);
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {

@@ -44,9 +44,28 @@ choose = "1"
 [[features]]
 name = "Mystic Arcanum"
 level = 11
-description = "Choose one 6th-level warlock spell as an arcanum; you can cast it once without a slot and regain the use on a long rest. A 7th-level arcanum at 13th level, 8th-level at 15th, 9th-level at 17th. Ask the DM to note your arcanum spells."
+description = "Choose one 6th-level warlock spell as an arcanum; you can cast it once without a slot and regain the use on a long rest. A 7th-level arcanum at 13th level, 8th-level at 15th, 9th-level at 17th."
 uses = "if(class.warlock.level >= 17, 4, if(class.warlock.level >= 15, 3, if(class.warlock.level >= 13, 2, 1)))"
 recharge = "long_rest"
+spell_choice = { count = 1, list = "warlock", level = 6 }
+
+[[features]]
+name = "Mystic Arcanum (7th level)"
+level = 13
+description = "Your 7th-level warlock spell arcanum."
+spell_choice = { count = 1, list = "warlock", level = 7 }
+
+[[features]]
+name = "Mystic Arcanum (8th level)"
+level = 15
+description = "Your 8th-level warlock spell arcanum."
+spell_choice = { count = 1, list = "warlock", level = 8 }
+
+[[features]]
+name = "Mystic Arcanum (9th level)"
+level = 17
+description = "Your 9th-level warlock spell arcanum."
+spell_choice = { count = 1, list = "warlock", level = 9 }
 
 [[features]]
 name = "Eldritch Master"

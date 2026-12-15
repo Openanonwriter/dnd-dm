@@ -150,6 +150,18 @@ pub struct Character {
     /// Extra feats not tied to an advancement (e.g. variant human).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub feats: Vec<String>,
+    /// Setting features the DM gave (a dark bargain struck, a curse caught):
+    /// ids of [`crate::model::SettingFeature`]s. They work like feats.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub setting_features: Vec<String>,
+    /// Tarot cards the DM drew for this character in a Fated Tarot Reading:
+    /// card ids of the library's deck (see [`crate::tarot`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fated_tarot: Vec<String>,
+    /// The Thread of Fate the character follows, and how far along it
+    /// (see [`crate::fateweaving`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fate: Option<crate::fateweaving::Fate>,
     /// This character's player may pick options the character doesn't
     /// qualify for (set by the DM; the campaign setting opens it to all).
     #[serde(default, skip_serializing_if = "is_false")]
@@ -229,6 +241,10 @@ impl Character {
     }
     pub fn all_feats(&self) -> Vec<String> {
         let mut v = self.feats.clone();
+        // the feat a Thread of Fate's Climax gave
+        if let Some(f) = self.fate.as_ref().filter(|f| !f.feat.is_empty()) {
+            v.push(f.feat.clone());
+        }
         for a in &self.advancements {
             if let Some(f) = &a.feat {
                 v.push(f.clone());

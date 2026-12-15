@@ -29,9 +29,13 @@ pub struct CharState {
     pub item_qty: u32,
     pub custom_item: String,
     pub feat_pick: String,
+    /// The setting feature about to be given (a dark bargain, a curse).
+    pub setting_feature_pick: String,
     pub spell_filter: String,
     pub show_trace: bool,
     pub confirm_delete: bool,
+    /// A new character goes in the roster only, not the campaign.
+    pub create_outside: bool,
     /// Starting-equipment picks on the Build tab, and the character they are for.
     pub gear_choices: Vec<usize>,
     /// The weapon picked for each "a martial weapon" in that equipment (blank = not picked).
@@ -41,50 +45,73 @@ pub struct CharState {
 
 pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
     egui::SidePanel::left("char_list").resizable(true).default_width(180.0).min_width(140.0).show_inside(ui, |ui| {
-        ui.label(egui::RichText::new("Characters").strong());
-        let list: Vec<(String, String, String)> = {
+        // the campaign's characters, then the rest of the roster
+        type Row = (String, String, String);
+        let (here, others): (Vec<Row>, Vec<Row>) = {
             let w = app.world.read().unwrap();
             let off = &w.campaign.settings.excluded_packs;
-            w.campaign
-                .characters
-                .iter()
-                .map(|c| {
-                    let s = derive(c, &w.library);
-                    // a mark for a character using content this campaign leaves out
-                    let mark = if requirements::from_excluded_packs(&w.library, c, off).is_empty() { "" } else { "  ⚠" };
-                    (c.id.clone(), format!("{}{mark}", c.name), format!("{} · L{}", s.class_line, s.level))
-                })
-                .collect()
+            let row = |c: &Character| {
+                let s = derive(c, &w.library);
+                // a mark for a character using content this campaign leaves out
+                let mark = if requirements::from_excluded_packs(&w.library, c, off).is_empty() { "" } else { "  ⚠" };
+                (c.id.clone(), format!("{}{mark}", c.name), format!("{} · L{}", s.class_line, s.level))
+            };
+            (w.campaign.characters.iter().map(row).collect(), w.roster.iter().map(row).collect())
         };
-        crate::ui::theme::edge_scroll(ui, egui::ScrollArea::vertical().max_height(ui.available_height() - 120.0), |ui| {
-            for (id, name, sub) in &list {
-                let sel = app.characters.selected.as_deref() == Some(id.as_str());
-                let r = crate::ui::theme::chip(ui, sel, format!("{name}\n{sub}"));
-                if r.clicked() {
-                    app.characters.selected = Some(id.clone());
-                    app.characters.confirm_delete = false;
+        crate::ui::theme::edge_scroll(ui, egui::ScrollArea::vertical().max_height(ui.available_height() - 150.0), |ui| {
+            let none = app.no_campaign;
+            if none {
+                ui.label(egui::RichText::new("All characters").strong()).on_hover_text("No campaign is running: every character you have");
+            } else {
+                ui.label(egui::RichText::new("In this campaign").strong());
+                if here.is_empty() {
+                    ui.label(egui::RichText::new("None yet").weak().small());
                 }
+            }
+            let mut pick = None;
+            for (id, name, sub) in &here {
+                if crate::ui::theme::chip(ui, app.characters.selected.as_deref() == Some(id.as_str()), format!("{name}\n{sub}")).clicked() {
+                    pick = Some(id.clone());
+                }
+            }
+            if !others.is_empty() && !none {
+                ui.add_space(8.0);
+                ui.label(egui::RichText::new("Not in this campaign").strong()).on_hover_text("Every other character you have: in other campaigns, or in none. Pick one to edit it or add it to this campaign.");
+            }
+            if !others.is_empty() {
+                for (id, name, sub) in &others {
+                    if crate::ui::theme::chip(ui, app.characters.selected.as_deref() == Some(id.as_str()), format!("{name}\n{sub}")).clicked() {
+                        pick = Some(id.clone());
+                    }
+                }
+            }
+            if let Some(id) = pick {
+                app.characters.selected = Some(id);
+                app.characters.confirm_delete = false;
             }
         });
         ui.separator();
         ui.add(crate::ui::theme::line_edit(&mut app.characters.new_name).hint_text("New character name").desired_width(f32::INFINITY));
+        if !app.no_campaign {
+            ui.checkbox(&mut app.characters.create_outside, "Keep out of this campaign").on_hover_text("Make the character without putting it in the campaign; add it to one later");
+        }
         if ui.button("➕ Create").clicked() && !app.characters.new_name.trim().is_empty() {
             let name = app.characters.new_name.trim().to_string();
             let mut w = app.world.write().unwrap();
-            let mut id = Character::slug(&name);
-            let mut n = 2;
-            while w.campaign.character(&id).is_some() {
-                id = format!("{}_{n}", Character::slug(&name));
-                n += 1;
-            }
+            let id = w.unique_character_id(&name);
             let mut ch = Character::new(id.clone(), name.clone());
             ch.ability_method = "standard_array".into();
             if let Some(first) = w.library.list(Kind::Class).first() {
                 ch.classes.push(ClassLevel { class: first.0.clone(), level: 1, ..Default::default() });
             }
             ch.hp.current = derive(&ch, &w.library).hp_max;
-            w.campaign.characters.push(ch);
-            w.campaign.log(format!("character '{name}' created"));
+            if app.characters.create_outside || app.no_campaign {
+                w.roster.push(ch);
+                w.roster.sort_by_key(|c| c.name.to_lowercase());
+            } else {
+                w.campaign.characters.push(ch);
+                w.campaign.log(format!("character '{name}' created"));
+            }
             w.touch();
             drop(w);
             app.characters.selected = Some(id);
@@ -98,6 +125,24 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
             ui.label("Select or create a character.");
             return;
         };
+        // whether the character is in the loaded campaign, and the way in or out
+        let (member, in_name) = {
+            let w = app.world.read().unwrap();
+            (w.campaign.character(&id).is_some(), w.campaign.name.clone())
+        };
+        if !app.no_campaign { ui.horizontal_wrapped(|ui| {
+            if member {
+                ui.label(egui::RichText::new(format!("In {in_name}")).weak());
+                if ui.button("Remove from campaign").on_hover_text("Take the character out of this campaign. It stays on your list, and in any other campaign it is in.").clicked() {
+                    app.world.write().unwrap().leave_campaign(&id);
+                }
+            } else {
+                ui.label(egui::RichText::new(format!("Not in {in_name}")).weak());
+                if ui.add(crate::ui::theme::primary("➕ Add to campaign")).on_hover_text("Bring this character into the campaign you have loaded").clicked() {
+                    app.world.write().unwrap().join_campaign(&id);
+                }
+            }
+        }); }
         // in a narrow window (or with Windows display scaling) the buttons go
         // on their own row instead of covering the tabs
         let narrow = ui.available_width() < 840.0;
@@ -118,12 +163,16 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if app.characters.confirm_delete {
-                    if ui.button("Confirm delete").clicked() {
+                    if ui.button("Delete for good").on_hover_text("Every campaign loses this character, and its file is deleted").clicked() {
                         let mut w = app.world.write().unwrap();
                         w.campaign.characters.retain(|c| c.id != id);
+                        w.roster.retain(|c| c.id != id);
                         w.campaign.log(format!("character '{id}' deleted"));
                         w.touch();
                         drop(w);
+                        if let Err(e) = dnd_core::save::delete_roster_character(&app.paths.characters_dir, &id) {
+                            app.set_status(format!("{e:#}"), true);
+                        }
                         app.characters.selected = None;
                         app.characters.confirm_delete = false;
                         return;
@@ -131,6 +180,7 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
                     if ui.button("Cancel").clicked() {
                         app.characters.confirm_delete = false;
                     }
+                    ui.label(egui::RichText::new("Delete it from every campaign?").color(BAD));
                 } else if ui.button("🗑 Delete").clicked() {
                     app.characters.confirm_delete = true;
                 }
@@ -148,7 +198,7 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
                     }
                     let html = {
                         let w = app.world.read().unwrap();
-                        let ch = w.campaign.character(&id);
+                        let ch = w.character_anywhere(&id);
                         w.sheet(&id).map(|s| match kind {
                             0 => dnd_core::classic_sheet::classic_sheet_html(&s, ch, None, &w.library),
                             1 => dnd_core::classic_sheet::classic_sheet_with_cheat_sheet_html(&s, ch, None, &w.library),
@@ -169,7 +219,7 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
                 if ui.button("Save .toml").clicked() {
                     let res = {
                         let w = app.world.read().unwrap();
-                        w.campaign.character(&id).map(|c| {
+                        w.character_anywhere(&id).map(|c| {
                             let p = app.paths.exports_dir.join(format!("{id}.toml"));
                             dnd_core::save::save_character(c, &p).map(|_| p)
                         })
@@ -192,7 +242,11 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
         let w = &mut *w;
         let lib = &w.library;
         let off = w.campaign.settings.excluded_packs.clone();
-        let Some(ch) = w.campaign.characters.iter_mut().find(|c| c.id == id) else {
+        let found = match w.campaign.characters.iter_mut().find(|c| c.id == id) {
+            Some(c) => Some(c),
+            None => w.roster.iter_mut().find(|c| c.id == id),
+        };
+        let Some(ch) = found else {
             app.characters.selected = None;
             return;
         };
@@ -515,6 +569,36 @@ fn build_tab(ui: &mut egui::Ui, ch: &mut Character, lib: &Library, off: &[String
         }
     });
 
+    // only the DM gives these: a bargain struck, a curse caught
+    if !lib.setting_features.is_empty() || !ch.setting_features.is_empty() {
+        heading(ui, "Setting features (dark bargains, curses…)");
+        ui.horizontal_wrapped(|ui| {
+            let mut remove: Option<usize> = None;
+            for (i, id) in ch.setting_features.iter().enumerate() {
+                let (name, cat) = lib.setting_features.get(id).map(|x| (x.name.clone(), x.category_label().to_string())).unwrap_or_else(|| (id.clone(), "unknown".into()));
+                dnd_mapview::help::entry(ui, lib, Kind::SettingFeature, id);
+                if ui.button(format!("{name} ✖")).on_hover_text(format!("{cat}. Click to take it away.")).clicked() {
+                    remove = Some(i);
+                }
+            }
+            if let Some(i) = remove {
+                ch.setting_features.remove(i);
+            }
+            // grouped by category, then by name; the ones the character has are left out
+            let mut opts: Vec<(String, String)> = lib
+                .setting_features
+                .values()
+                .filter(|x| !ch.setting_features.contains(&x.id))
+                .map(|x| (x.id.clone(), format!("{}: {}", x.category_label(), x.name)))
+                .collect();
+            opts.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase()));
+            crate::ui::id_combo(ui, "sfpick", &mut st.setting_feature_pick, &opts, "— pick one —");
+            if ui.button("Give").clicked() && !st.setting_feature_pick.is_empty() {
+                ch.setting_features.push(std::mem::take(&mut st.setting_feature_pick));
+            }
+        });
+    }
+
     heading(ui, "Skill proficiencies");
     let hints: Vec<String> = ch
         .classes
@@ -573,8 +657,8 @@ fn build_tab(ui: &mut egui::Ui, ch: &mut Character, lib: &Library, off: &[String
     let species = lib.species.get(&ch.species);
     let background = lib.backgrounds.get(&ch.background);
     let class = ch.classes.first().and_then(|c| lib.classes.get(&c.class));
-    // a second class (multiclassing) adds only the tools multiclassing into it gives
-    let second = ch.classes.get(1).and_then(|c| lib.classes.get(&c.class));
+    // each later class (multiclassing) adds only the tools multiclassing into it gives
+    let later: Vec<&dnd_core::Class> = ch.classes.iter().skip(1).filter_map(|c| lib.classes.get(&c.class)).collect();
 
     // ---- languages: the race and background's, then a pick for each free choice
     heading(ui, "Languages");
@@ -600,7 +684,7 @@ fn build_tab(ui: &mut egui::Ui, ch: &mut Character, lib: &Library, off: &[String
     // ---- tools: the race, class and background's, then a pick for each choice
     heading(ui, "Tools");
     {
-        let (fixed, slots) = dnd_core::builder::tool_grants_with(&lib.rules, species, class, second, background);
+        let (fixed, slots) = dnd_core::builder::tool_grants_with(&lib.rules, species, class, &later, background);
         let given = |t: &str| fixed.iter().any(|(x, _)| x.eq_ignore_ascii_case(t));
         let picks: Vec<String> = ch.tool_proficiencies.iter().filter(|t| !given(t)).cloned().collect();
         let as_opts = |v: Vec<String>, chosen: &[String]| -> Vec<(String, String)> {

@@ -30,12 +30,12 @@ pub fn load_character(path: &Path) -> Result<Character> {
     Ok(ch)
 }
 
-/// Save the whole campaign into `dir`, replacing the character files.
+/// Save the whole campaign into `dir`, its characters in its own
+/// `characters/` folder (replacing the files there), as saves were before
+/// the roster. The DM app uses `save_campaign_with_roster`.
 pub fn save_campaign(camp: &mut Campaign, dir: &Path) -> Result<()> {
-    std::fs::create_dir_all(dir)?;
-    camp.saved = chrono::Local::now().to_rfc3339();
-    let text = toml::to_string_pretty(&*camp)?;
-    std::fs::write(dir.join("campaign.toml"), text)?;
+    camp.roster = None;
+    write_campaign_and_maps(camp, dir)?;
     let chars_dir = dir.join("characters");
     std::fs::create_dir_all(&chars_dir)?;
     // remove characters that no longer exist
@@ -53,6 +53,15 @@ pub fn save_campaign(camp: &mut Campaign, dir: &Path) -> Result<()> {
     for ch in &camp.characters {
         save_character(ch, &chars_dir.join(format!("{}.toml", ch.id)))?;
     }
+    Ok(())
+}
+
+/// `campaign.toml` and the maps: everything of a save but its characters.
+fn write_campaign_and_maps(camp: &mut Campaign, dir: &Path) -> Result<()> {
+    std::fs::create_dir_all(dir)?;
+    camp.saved = chrono::Local::now().to_rfc3339();
+    let text = toml::to_string_pretty(&*camp)?;
+    std::fs::write(dir.join("campaign.toml"), text)?;
     let maps_dir = dir.join("maps");
     if !camp.maps.is_empty() || maps_dir.is_dir() {
         std::fs::create_dir_all(&maps_dir)?;
@@ -92,7 +101,8 @@ pub fn load_campaign(dir: &Path) -> Result<Campaign> {
     let text = std::fs::read_to_string(dir.join("campaign.toml")).with_context(|| format!("reading {}", dir.display()))?;
     let mut camp: Campaign = toml::from_str(&text).context("parsing campaign.toml")?;
     let chars_dir = dir.join("characters");
-    if chars_dir.is_dir() {
+    // a save that uses the shared roster keeps no characters of its own
+    if camp.roster.is_none() && chars_dir.is_dir() {
         let mut paths: Vec<PathBuf> = std::fs::read_dir(&chars_dir)?
             .flatten()
             .map(|e| e.path())
@@ -121,6 +131,114 @@ pub fn load_campaign(dir: &Path) -> Result<Campaign> {
     }
     if camp.map.id.is_empty() {
         camp.map.id = camp.unique_map_id(&camp.map.name.clone());
+    }
+    Ok(camp)
+}
+
+// ---------------------------------------------------------------- the roster
+//
+// Every character is saved once, in a roster folder beside `saves/`
+// (`characters/<id>.toml`), whether or not a campaign uses it. A campaign
+// lists the ones it uses (`Campaign::roster`); a character in two campaigns
+// is the same character in both.
+
+/// Where a roster character is saved.
+pub fn roster_path(roster_dir: &Path, id: &str) -> PathBuf {
+    roster_dir.join(format!("{id}.toml"))
+}
+
+/// Every character in the roster folder, by name. A file that doesn't
+/// load is left out (and left alone).
+pub fn load_roster(roster_dir: &Path) -> Vec<Character> {
+    let Ok(rd) = std::fs::read_dir(roster_dir) else { return Vec::new() };
+    let mut chars: Vec<Character> = rd.flatten().map(|e| e.path()).filter(|p| p.extension().map(|x| x == "toml").unwrap_or(false)).filter_map(|p| load_character(&p).ok()).collect();
+    chars.sort_by_key(|c| c.name.to_lowercase());
+    chars
+}
+
+/// Write characters into the roster folder. A file that already says the
+/// same is not written again.
+pub fn save_roster(chars: &[Character], roster_dir: &Path) -> Result<()> {
+    std::fs::create_dir_all(roster_dir)?;
+    for ch in chars {
+        let text = toml::to_string_pretty(ch)?;
+        let path = roster_path(roster_dir, &ch.id);
+        if std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
+            std::fs::write(&path, text).with_context(|| format!("writing {}", path.display()))?;
+        }
+    }
+    Ok(())
+}
+
+/// Take a character out of the roster for good (every campaign loses it).
+pub fn delete_roster_character(roster_dir: &Path, id: &str) -> Result<()> {
+    let path = roster_path(roster_dir, id);
+    if path.exists() {
+        std::fs::remove_file(&path).with_context(|| format!("deleting {}", path.display()))?;
+    }
+    Ok(())
+}
+
+/// Save the campaign into `dir` and its characters into the roster folder.
+/// A save from before the roster moves its characters there the first time;
+/// one whose id a different roster character has already gets a new id.
+/// Its old `characters/` folder is kept, renamed `characters-before-roster/`.
+pub fn save_campaign_with_roster(camp: &mut Campaign, dir: &Path, roster_dir: &Path) -> Result<()> {
+    if camp.roster.is_none() {
+        let ids: Vec<String> = camp.characters.iter().map(|c| c.id.clone()).collect();
+        for id in ids {
+            let Some(ch) = camp.character(&id) else { continue };
+            let text = toml::to_string_pretty(ch)?;
+            let path = roster_path(roster_dir, &id);
+            if path.exists() && std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
+                let mut n = 2;
+                let mut new = format!("{id}_{n}");
+                while roster_path(roster_dir, &new).exists() || camp.character(&new).is_some() {
+                    n += 1;
+                    new = format!("{id}_{n}");
+                }
+                camp.rename_character(&id, &new);
+                camp.log(format!("character '{id}' is '{new}' in the roster (another character there has its id)"));
+            }
+        }
+    }
+    camp.roster = Some(camp.characters.iter().map(|c| c.id.clone()).collect());
+    save_roster(&camp.characters, roster_dir)?;
+    write_campaign_and_maps(camp, dir)?;
+    let old = dir.join("characters");
+    let kept = dir.join("characters-before-roster");
+    if old.is_dir() && !kept.exists() {
+        std::fs::rename(&old, &kept).with_context(|| format!("renaming {}", old.display()))?;
+    }
+    Ok(())
+}
+
+/// Move an old save's characters into the roster (as
+/// `save_campaign_with_roster` does), keeping when it was last saved.
+/// False when the save uses the roster already.
+pub fn move_to_roster(dir: &Path, roster_dir: &Path) -> Result<bool> {
+    let mut camp = load_campaign(dir)?;
+    if camp.roster.is_some() {
+        return Ok(false);
+    }
+    let saved = camp.saved.clone();
+    save_campaign_with_roster(&mut camp, dir, roster_dir)?;
+    camp.saved = saved;
+    std::fs::write(dir.join("campaign.toml"), toml::to_string_pretty(&camp)?)?;
+    Ok(true)
+}
+
+/// Load a campaign with its characters, from the roster folder (or, for a
+/// save from before the roster, from its own folder).
+pub fn load_campaign_with_roster(dir: &Path, roster_dir: &Path) -> Result<Campaign> {
+    let mut camp = load_campaign(dir)?;
+    if let Some(ids) = camp.roster.clone() {
+        for id in ids {
+            match load_character(&roster_path(roster_dir, &id)) {
+                Ok(ch) => camp.characters.push(ch),
+                Err(e) => camp.log(format!("character '{id}' is not in the roster any more: {e:#}")),
+            }
+        }
     }
     Ok(camp)
 }
@@ -332,8 +450,8 @@ mod tests {
         s.entities.push(Entity { id: "npc-varra".into(), kind: "npc".into(), name: "Captain Varra Holt".into(), visibility: Visibility::Lore, ..Default::default() });
         let late = s.calendar.first_day(1042);
         let early = s.calendar.first_day(1);
-        s.timeline.push(TimelineEvent { id: "late".into(), title: "Late".into(), date: late, kind: "planned".into(), visibility: Visibility::Dm, campaign: "webb".into(), session: None, entities: vec![], description: String::new() });
-        s.timeline.push(TimelineEvent { id: "early".into(), title: "Early".into(), date: early, kind: "history".into(), visibility: Visibility::Lore, campaign: String::new(), session: None, entities: vec![], description: String::new() });
+        s.timeline.push(TimelineEvent { id: "late".into(), title: "Late".into(), date: late, kind: "planned".into(), visibility: Visibility::Dm, campaign: "webb".into(), session: None, entities: vec![], description: String::new(), audio: Vec::new() });
+        s.timeline.push(TimelineEvent { id: "early".into(), title: "Early".into(), date: early, kind: "history".into(), visibility: Visibility::Lore, campaign: String::new(), session: None, entities: vec![], description: String::new(), audio: Vec::new() });
         s.maps.push(SettingMap { id: "reach".into(), name: "The Reach".into(), image: "maps/reach.png".into(), ..Default::default() });
         save_setting(&s, &dir).unwrap();
         std::fs::write(dir.join("maps/reach.png"), b"picture").unwrap();

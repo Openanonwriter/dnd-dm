@@ -312,18 +312,20 @@ fn average(dice: &str) -> Option<i32> {
 const STAT_CSS: &str = r#"
 * { box-sizing:border-box; }
 body { margin:0; padding:24px; background:#fff; color:#000; font-family: 'Noto Sans', 'Helvetica Neue', Arial, sans-serif; font-size:14px; }
+/* smaller sizes, so a long stat block still fits on one page (see stat_block_size) */
+body.s13 { font-size:13px; } body.s12 { font-size:12px; } body.s11 { font-size:11px; } body.s10 { font-size:10px; } body.s9 { font-size:9px; }
 .block { max-width:780px; background:#fdf1dc; padding:10px 14px 14px; border-top:4px solid #e69a28; border-bottom:4px solid #e69a28; box-shadow:0 0 6px #ccc; }
-.name { font-family: Georgia, 'Times New Roman', serif; font-variant:small-caps; font-weight:bold; font-size:26px; color:#7a200d; margin:0; }
-.kind { font-style:italic; margin-bottom:4px; }
-.rule { height:5px; margin:8px 0; background:linear-gradient(10deg, #922610 50%, transparent 52%), linear-gradient(-10deg, #922610 50%, transparent 52%); background-size:50% 100%; background-position:left, right; background-repeat:no-repeat; }
-.prop { color:#7a200d; margin:2px 0; }
+.name { font-family: Georgia, 'Times New Roman', serif; font-variant:small-caps; font-weight:bold; font-size:1.857em; color:#7a200d; margin:0; }
+.kind { font-style:italic; margin-bottom:0.286em; }
+.rule { height:5px; margin:0.571em 0; background:linear-gradient(10deg, #922610 50%, transparent 52%), linear-gradient(-10deg, #922610 50%, transparent 52%); background-size:50% 100%; background-position:left, right; background-repeat:no-repeat; }
+.prop { color:#7a200d; margin:0.143em 0; }
 .prop span { color:#000; }
-table.ab { width:100%; text-align:center; color:#7a200d; border-collapse:collapse; margin:4px 0; }
+table.ab { width:100%; text-align:center; color:#7a200d; border-collapse:collapse; margin:0.286em 0; font-size:1em; }
 table.ab td { color:#000; }
-h3 { font-family: Georgia, 'Times New Roman', serif; font-variant:small-caps; font-weight:normal; font-size:21px; color:#7a200d; border-bottom:1px solid #7a200d; margin:14px 0 6px; }
-p { margin:6px 0; }
+h3 { font-family: Georgia, 'Times New Roman', serif; font-variant:small-caps; font-weight:normal; font-size:1.5em; color:#7a200d; border-bottom:1px solid #7a200d; margin:0.667em 0 0.286em; }
+p { margin:0.429em 0; }
 .trait b { font-style:italic; }
-.spells { margin:2px 0 2px 14px; }
+.spells { margin:0.143em 0 0.143em 1em; }
 /* traits and actions in two columns, as a long SRD stat block, so more fits on a page */
 .cols { column-count:2; column-gap:26px; column-rule:1px solid #e3c79a; }
 .cols p, .cols .spells { break-inside:avoid; }
@@ -331,6 +333,81 @@ p { margin:6px 0; }
 .cols > :first-child { margin-top:0; }
 @media print { body { padding:0; } .block { box-shadow:none; } @page { margin:12mm; } }
 "#;
+
+/// The text sizes a stat block prints at, largest first: each is the body's
+/// font size in px (its class is `s` and the size; 14 needs none).
+const STAT_SIZES: [u32; 6] = [14, 13, 12, 11, 10, 9];
+
+/// How tall a stat block may be to fit on one letter page: 11 inches less the
+/// 12 mm margins (965 px at 96 per inch), less some room for the estimate.
+const STAT_PAGE_PX: f64 = 950.0;
+
+/// The text of some HTML as it prints: tags left out, entities read.
+fn printed_text(html: &str) -> String {
+    let mut text = String::new();
+    let mut tag = false;
+    for c in html.chars() {
+        match c {
+            '<' => tag = true,
+            '>' => tag = false,
+            _ if !tag => text.push(c),
+            _ => {}
+        }
+    }
+    text.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&mdash;", "-")
+}
+
+/// Roughly how tall a stat block prints, in px, at a font size of `f` px:
+/// `top` is its HTML above the two columns, `cols` what goes in them. Each
+/// line, paragraph, spell line and heading counts by how many lines its text
+/// wraps to (Arial runs about half its size wide a letter), the way the
+/// stat block's CSS spaces them; the columns share the height between them.
+fn stat_block_height(top: &str, cols: &str, f: f64) -> f64 {
+    let line = 1.15 * f;
+    let lines = |text: &str, width: f64| (printed_text(text).chars().count() as f64 / (width / (0.46 * f))).ceil().max(1.0);
+    // the block is 697 px inside its padding on a letter page; a column is half that, less the gap
+    let (full, column) = (697.0, (697.0 - 26.0) / 2.0);
+    // name, kind lines and rules, then a line or more for each property
+    let props: f64 = top.split("<div class=\"prop\">").skip(1).map(|p| lines(p.split("</div>").next().unwrap_or(""), full)).sum();
+    let mut height = 34.0 + f * (12.7 + 1.15 * props);
+    // the columns: paragraphs, spell lines and headings, one after another
+    let mut items: Vec<f64> = Vec::new();
+    let mut rest = cols;
+    while let Some(start) = rest.find('<') {
+        rest = &rest[start..];
+        let (end_tag, h) = if rest.starts_with("<h3") {
+            ("</h3>", 1.5 * line + 1.45 * f)
+        } else if rest.starts_with("<p") {
+            ("</p>", 0.0)
+        } else if rest.starts_with("<div") {
+            ("</div>", 0.0)
+        } else {
+            rest = &rest[1..];
+            continue;
+        };
+        let end = rest.find(end_tag).map(|i| i + end_tag.len()).unwrap_or(rest.len());
+        let el = &rest[..end];
+        items.push(if h > 0.0 {
+            h
+        } else if el.starts_with("<p") {
+            lines(el, column) * line + 0.429 * f
+        } else {
+            lines(el, column - f) * line + 0.143 * f
+        });
+        rest = &rest[end..];
+    }
+    // balanced columns: half the whole, and a column can't break inside an item
+    let sum: f64 = items.iter().sum();
+    let biggest = items.iter().cloned().fold(0.0, f64::max);
+    height += (sum / 2.0 + biggest / 4.0).max(biggest) + 18.0;
+    height
+}
+
+/// The largest size from [`STAT_SIZES`] a stat block fits on one page at;
+/// the smallest when none does.
+fn stat_block_size(top: &str, cols: &str) -> u32 {
+    STAT_SIZES.iter().copied().find(|&f| stat_block_height(top, cols, f as f64) <= STAT_PAGE_PX).unwrap_or(STAT_SIZES[STAT_SIZES.len() - 1])
+}
 
 /// "Long rest" from "long rest", "Dex" from "dex".
 fn titlecase(s: &str) -> String {
@@ -387,7 +464,9 @@ fn said_above(f: &crate::sheet::FeatureLine, s: &Sheet) -> bool {
 /// numbers at the top, then traits, actions, bonus actions and reactions.
 pub fn stat_block_html(s: &Sheet, lib: &Library) -> String {
     let mut h = String::new();
-    let _ = write!(h, "<!doctype html><html><head><meta charset=\"utf-8\"><title>{} - Stat Block</title><style>{STAT_CSS}</style></head><body><div class=\"block\">", esc(&s.name));
+    // the block's top here, then its two columns; the page around them comes
+    // last, at the size that fits them on one page
+    h.push_str("<div class=\"block\">");
     let size = if s.size.is_empty() { "Medium".to_string() } else { s.size.clone() };
     let alignment = if s.alignment.is_empty() { "any alignment".to_string() } else { s.alignment.to_lowercase() };
     // "Elf (High)" reads "high elf", as the SRD names subraces
@@ -456,7 +535,7 @@ pub fn stat_block_html(s: &Sheet, lib: &Library) -> String {
     let _ = write!(h, "<div class=\"prop\"><b>Languages</b> <span>{languages}</span></div>");
     let _ = write!(h, "<div class=\"prop\"><b>Proficiency Bonus</b> <span>{}</span></div><div class=\"rule\"></div>", fmt_bonus(s.proficiency_bonus as i64));
     // everything below the numbers sits in two columns
-    h.push_str("<div class=\"cols\">");
+    let top = std::mem::take(&mut h);
 
     // traits: only what the Action Economy sheet lists besides actions, bonus actions and reactions,
     // its free actions and combat features (`action = "free"` or `"passive"`); features that
@@ -542,8 +621,13 @@ pub fn stat_block_html(s: &Sheet, lib: &Library) -> String {
             h.push_str(&stat_line(f));
         }
     }
-    h.push_str("</div></div></body></html>");
-    h
+    let cols = h;
+    let size = stat_block_size(&top, &cols);
+    let class = if size == STAT_SIZES[0] { String::new() } else { format!(" class=\"s{size}\"") };
+    format!(
+        "<!doctype html><html><head><meta charset=\"utf-8\"><title>{} - Stat Block</title><style>{STAT_CSS}</style></head><body{class}>{top}<div class=\"cols\">{cols}</div></div></body></html>",
+        esc(&s.name)
+    )
 }
 
 #[cfg(test)]

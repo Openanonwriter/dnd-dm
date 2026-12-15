@@ -144,6 +144,13 @@ fn router(world: SharedWorld) -> Router {
         .route("/api/player/content/{kind}/{id}", get(player_content_get))
         .route("/api/player/characters/{id}", get(player_character_get).patch(player_character_patch))
         .route("/api/player/characters/{id}/sheet", get(player_sheet_get))
+        .route("/api/player/tarot/{id}", get(player_tarot_picture))
+        .route("/api/player/fate/{id}", get(player_fate_symbol))
+        .route("/api/player/picture/{kind}/{id}", get(player_entry_picture))
+        .route("/api/player/shown", get(player_shown))
+        .route("/api/player/shown/picture", get(player_shown_picture))
+        .route("/api/player/map/picture", get(player_map_picture))
+        .route("/api/player/token/{id}", get(player_token_picture))
         .route("/api/player/encounter", get(encounter))
         // who is at the table: apps register by name, the DM assigns characters
         .route("/api/player/register", post(player_register))
@@ -345,7 +352,7 @@ async fn character_create(
     if ch.id.is_empty() {
         return err(StatusCode::BAD_REQUEST, "name required");
     }
-    if w.campaign.character(&ch.id).is_some() {
+    if w.character_anywhere(&ch.id).is_some() {
         return err(StatusCode::CONFLICT, "character id already exists");
     }
     let id = ch.id.clone();
@@ -472,12 +479,152 @@ async fn player_character_patch(
     if !own && !w.campaign.settings.players_choose_character {
         return err(StatusCode::FORBIDDEN, "the DM has not assigned this character to your device");
     }
+    let mut patch = patch;
+    // a Thread of Fate another character follows can't be picked
+    let taken: Vec<String> = w.campaign.characters.iter().filter(|c| c.id != id).filter_map(|c| c.fate.as_ref().map(|f| f.thread.clone())).collect();
+    let fate = patch.fate.take();
     let Some(ch) = w.campaign.character_mut(&id) else { return err(StatusCode::NOT_FOUND, "no such character") };
+    if let Some(f) = fate {
+        f.apply(&mut ch.fate, |t| taken.iter().any(|x| x == t));
+    }
     ch.apply_player_patch(patch);
     let view = ch.player_view();
     w.sync_combatant_from_pc(&id);
     w.touch();
     Json(view).into_response()
+}
+
+/// The picture the DM is showing the table, if any.
+async fn player_shown(State(st): State<AppState>) -> Json<Option<ShownInfo>> {
+    let w = st.world.read().unwrap();
+    Json(w.shown.as_ref().map(|s| ShownInfo { seq: s.seq, title: s.title.clone() }))
+}
+
+async fn player_shown_picture(State(st): State<AppState>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> Response {
+    let path = {
+        let w = st.world.read().unwrap();
+        if !authorized(&w, &headers, &q) {
+            return err(StatusCode::UNAUTHORIZED, "join code required");
+        }
+        match &w.shown {
+            Some(s) => s.path.clone(),
+            None => return err(StatusCode::NOT_FOUND, "the DM isn't showing a picture"),
+        }
+    };
+    picture_response(&path)
+}
+
+/// The picture of the map the party is on.
+async fn player_map_picture(State(st): State<AppState>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> Response {
+    let path = {
+        let w = st.world.read().unwrap();
+        if !authorized(&w, &headers, &q) {
+            return err(StatusCode::UNAUTHORIZED, "join code required");
+        }
+        match w.map_picture(&w.campaign.map) {
+            Some(p) => p,
+            None => return err(StatusCode::NOT_FOUND, "this map has no picture"),
+        }
+    };
+    picture_response(&path)
+}
+
+/// A token's picture: only one on a token the player can see on the map
+/// right now, so a hidden creature, or one out of sight, gives nothing away.
+async fn player_token_picture(State(st): State<AppState>, Path(id): Path<String>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> Response {
+    let path = {
+        let w = st.world.read().unwrap();
+        if !authorized(&w, &headers, &q) {
+            return err(StatusCode::UNAUTHORIZED, "join code required");
+        }
+        let device = q.get("device").map(|s| s.as_str()).or_else(|| headers.get("x-device-id").and_then(|v| v.to_str().ok()));
+        let view = w.map_view(&viewer_of(&w, device));
+        if !view.tokens.iter().any(|t| t.picture == id) {
+            return err(StatusCode::NOT_FOUND, "no such token on the map");
+        }
+        match w.library.tokens.get(&id) {
+            Some(t) => t.path.clone(),
+            None => return err(StatusCode::NOT_FOUND, "no such token"),
+        }
+    };
+    picture_response(&path)
+}
+
+/// A picture file as a response, with its type.
+fn picture_response(path: &std::path::Path) -> Response {
+    let kind = match path.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).as_deref() {
+        Some("png") => "image/png",
+        Some("webp") => "image/webp",
+        _ => "image/jpeg",
+    };
+    match std::fs::read(path) {
+        Ok(bytes) => ([(axum::http::header::CONTENT_TYPE, kind)], bytes).into_response(),
+        Err(_) => err(StatusCode::NOT_FOUND, "that picture is missing"),
+    }
+}
+
+/// The picture of a tarot card: only one drawn for a character in a Fated
+/// Tarot Reading, so the deck itself stays the DM's.
+async fn player_tarot_picture(State(st): State<AppState>, Path(id): Path<String>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> Response {
+    let path = {
+        let w = st.world.read().unwrap();
+        if !authorized(&w, &headers, &q) {
+            return err(StatusCode::UNAUTHORIZED, "join code required");
+        }
+        if !w.campaign.characters.iter().any(|c| c.fated_tarot.contains(&id)) {
+            return err(StatusCode::NOT_FOUND, "no such card");
+        }
+        match w.library.tarot.card(&id).and_then(|c| c.image_path.clone()) {
+            Some(p) => p,
+            None => return err(StatusCode::NOT_FOUND, "that card has no picture"),
+        }
+    };
+    picture_response(&path)
+}
+
+/// The picture of a content entry players may read (`?entry=N`: an extra's
+/// Nth entry's). Never a hidden entry's, nor a creature's; the player app
+/// asks only for those of books the player turned on.
+async fn player_entry_picture(State(st): State<AppState>, Path((kind, id)): Path<(String, String)>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> Response {
+    let path = {
+        let w = st.world.read().unwrap();
+        if !authorized(&w, &headers, &q) {
+            return err(StatusCode::UNAUTHORIZED, "join code required");
+        }
+        let lib = &w.library;
+        let found = dnd_core::Kind::from_folder(&kind).filter(|k| *k != dnd_core::Kind::Creature).and_then(|k| Some((lib.get(k, &id)?, lib.source_of(k, &id)?.clone())));
+        let Some((entry, source)) = found.filter(|(e, _)| !e.hidden()) else { return err(StatusCode::NOT_FOUND, "no such entry") };
+        let file = match (q.get("entry").and_then(|n| n.parse::<usize>().ok()), &entry) {
+            (Some(n), dnd_core::Entry::Extra(x)) => x.entries.get(n).map(|e| e.picture.clone()).unwrap_or_default(),
+            (Some(_), _) => String::new(),
+            (None, e) => e.picture().to_string(),
+        };
+        // a file beside the entry's own, never one elsewhere
+        if file.is_empty() || std::path::Path::new(&file).components().any(|c| !matches!(c, std::path::Component::Normal(_))) {
+            return err(StatusCode::NOT_FOUND, "no picture");
+        }
+        match source.parent() {
+            Some(dir) => dir.join(file),
+            None => return err(StatusCode::NOT_FOUND, "no picture"),
+        }
+    };
+    picture_response(&path)
+}
+
+/// A Thread of Fate's symbol. Any thread may be picked, so any symbol may be
+/// seen; the player app only asks for those of books the player turned on.
+async fn player_fate_symbol(State(st): State<AppState>, Path(id): Path<String>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> Response {
+    let path = {
+        let w = st.world.read().unwrap();
+        if !authorized(&w, &headers, &q) {
+            return err(StatusCode::UNAUTHORIZED, "join code required");
+        }
+        match w.library.fateweaving.thread(&id).and_then(|t| t.symbol_path.clone()) {
+            Some(p) => p,
+            None => return err(StatusCode::NOT_FOUND, "no such symbol"),
+        }
+    };
+    picture_response(&path)
 }
 
 async fn player_sheet_get(State(st): State<AppState>, Path(id): Path<String>) -> Response {
@@ -901,7 +1048,9 @@ async fn player_do(State(st): State<AppState>, headers: HeaderMap, Query(q): Que
 
 async fn player_builder(State(st): State<AppState>) -> Json<BuilderOptions> {
     let w = st.world.read().unwrap();
-    Json(dnd_core::builder::builder_options(&w.library, w.campaign.settings.player_start_level))
+    let mut o = dnd_core::builder::builder_options(&w.library, w.campaign.settings.player_start_level);
+    o.fateweaving_taken = w.campaign.characters.iter().filter_map(|c| c.fate.as_ref().map(|f| f.thread.clone())).filter(|t| !t.is_empty()).collect();
+    Json(o)
 }
 
 /// A player uploads the character they built. Allowed between sessions only;
@@ -954,10 +1103,27 @@ async fn player_character_create(
         Ok(ch) => ch,
         Err(e) => return err(StatusCode::BAD_REQUEST, e),
     };
+    // a Thread of Fate is followed through the sheet, where the DM gives its rewards
+    ch.fate = None;
+    // a new character takes no id of one in the DM's roster (its file would be overwritten)
+    if replacing.is_none() && w.roster.iter().any(|c| c.id == ch.id) {
+        ch.id = w.unique_character_id(&ch.name);
+    }
     // a rebuild keeps what the DM put on the old character
     if let Some(old) = replacing.as_deref().and_then(|id| w.campaign.character(id)) {
         ch.dm_notes = old.dm_notes.clone();
         ch.modifiers = old.modifiers.clone();
+        // and the setting features the DM gave, with the picks made for them
+        ch.setting_features = old.setting_features.clone();
+        ch.fated_tarot = old.fated_tarot.clone();
+        ch.fate = old.fate.clone();
+        for sf in old.setting_features.iter().filter_map(|id| w.library.setting_features.get(id)) {
+            for f in &sf.features {
+                if let Some(p) = old.choices.get(&f.name) {
+                    ch.choices.entry(f.name.clone()).or_insert_with(|| p.clone());
+                }
+            }
+        }
         ch.inventory.extend(old.inventory.iter().filter(|i| i.hidden || !i.dm_notes.is_empty()).cloned());
     }
     let (id, name) = (ch.id.clone(), ch.name.clone());

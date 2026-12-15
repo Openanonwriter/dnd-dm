@@ -9,12 +9,8 @@ use std::time::Instant;
 
 pub struct CharRow {
     pub id: String,
-    pub name: String,
-    pub player: String,
-    pub summary: String,
-    pub hp: String,
-    pub campaign: String,
-    pub campaign_dir: PathBuf,
+    /// The saved campaigns it is in.
+    pub campaigns: Vec<String>,
 }
 
 #[derive(Default)]
@@ -23,50 +19,120 @@ pub struct DashState {
     pub characters: Vec<CharRow>,
     pub scanned_at: Option<Instant>,
     pub filter: String,
+    /// The roster character picked to add to the campaign, by id.
+    pub add_pick: Option<String>,
 }
 
 fn rescan(app: &mut DmApp) {
-    let lib = app.world.read().unwrap().library.clone();
     let mut campaigns = Vec::new();
-    let mut characters = Vec::new();
+    // which campaigns each character is in, by id
+    let mut in_campaigns: std::collections::HashMap<String, Vec<String>> = Default::default();
     for (name, dir, saved) in save::list_campaigns(&app.paths.saves_dir) {
-        let title = save::load_campaign(&dir).map(|c| c.name).unwrap_or_else(|_| name.clone());
-        let chars_dir = dir.join("characters");
-        let mut n = 0;
-        if let Ok(rd) = std::fs::read_dir(&chars_dir) {
-            let mut paths: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.extension().map(|x| x == "toml").unwrap_or(false)).collect();
-            paths.sort();
-            for p in paths {
-                if let Ok(ch) = save::load_character(&p) {
-                    let s = dnd_core::derive(&ch, &lib);
-                    characters.push(CharRow {
-                        id: ch.id.clone(),
-                        name: ch.name.clone(),
-                        player: ch.player.clone(),
-                        summary: format!("{} · {} · L{}", s.species, s.class_line, s.level),
-                        hp: format!("{}/{}", s.hp_current, s.hp_max),
-                        campaign: title.clone(),
-                        campaign_dir: dir.clone(),
-                    });
-                    n += 1;
-                }
-            }
+        let camp = save::load_campaign(&dir).ok();
+        let title = camp.as_ref().map(|c| c.name.clone()).unwrap_or_else(|| name.clone());
+        let ids: Vec<String> = camp.map(|c| c.roster.clone().unwrap_or_else(|| c.characters.iter().map(|ch| ch.id.clone()).collect())).unwrap_or_default();
+        for id in &ids {
+            in_campaigns.entry(id.clone()).or_default().push(title.clone());
         }
-        campaigns.push((title, dir, saved, n));
+        campaigns.push((title, dir, saved, ids.len()));
     }
+    // every character: the loaded campaign's and the rest of the roster
+    let w = app.world.read().unwrap();
+    let characters = w
+        .campaign
+        .characters
+        .iter()
+        .chain(w.roster.iter())
+        .map(|ch| {
+            CharRow {
+                id: ch.id.clone(),
+                campaigns: in_campaigns.remove(&ch.id).unwrap_or_default(),
+            }
+        })
+        .collect();
+    drop(w);
     app.dashboard.campaigns = campaigns;
     app.dashboard.characters = characters;
     app.dashboard.scanned_at = Some(Instant::now());
 }
 
-fn load_campaign(app: &mut DmApp, dir: &PathBuf, select_char: Option<String>) {
+/// The file in saves/ naming the campaign picked last on the dashboard:
+/// its folder name, or empty for none.
+fn remembered_path(saves_dir: &std::path::Path) -> PathBuf {
+    saves_dir.join("current.txt")
+}
+
+/// The campaign picked last: `None` if nothing was picked yet, `Some("")`
+/// for no campaign, else its folder name in saves/.
+pub fn remembered(saves_dir: &std::path::Path) -> Option<String> {
+    std::fs::read_to_string(remembered_path(saves_dir)).ok().map(|t| t.trim().to_string())
+}
+
+pub fn remember(app: &DmApp, dir: Option<&std::path::Path>) {
+    if app.no_save || app.campaign_dir.is_some() {
+        return;
+    }
+    let name = dir.and_then(|d| d.file_name()).map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let _ = std::fs::create_dir_all(&app.paths.saves_dir);
+    let _ = std::fs::write(remembered_path(&app.paths.saves_dir), name);
+}
+
+/// Save what the running campaign has changed before another takes its place.
+fn save_before_switching(app: &mut DmApp) {
     crate::ui::content::flush(app);
-    match save::load_campaign(dir) {
+    let rev = app.world.read().unwrap().revision;
+    if rev != app.saved_revision && !app.no_save {
+        if let Err(e) = crate::ui::campaign::save_quiet(app) {
+            app.set_status(format!("Save failed: {e:#}"), true);
+        }
+    }
+}
+
+/// Run no campaign: the campaign pages wait until one is picked.
+fn close_campaign(app: &mut DmApp) {
+    save_before_switching(app);
+    {
+        let mut w = app.world.write().unwrap();
+        let port = w.campaign.settings.port;
+        // the setting that was open stays open, to keep working on it
+        let setting = w.campaign.setting.clone();
+        w.replace_campaign(dnd_core::Campaign::new(""));
+        w.campaign.settings.port = port;
+        w.campaign.setting = setting;
+    }
+    let rev = app.world.read().unwrap().revision;
+    app.saved_revision = rev;
+    app.seen_revision = rev;
+    app.no_campaign = true;
+    app.characters.selected = None;
+    app.encounter.selected = None;
+    remember(app, None);
+    app.set_status("No campaign running", false);
+}
+
+/// What the campaign pages show while no campaign runs.
+pub fn no_campaign(app: &mut DmApp, ui: &mut egui::Ui) {
+    ui.add_space(40.0);
+    ui.vertical_centered(|ui| {
+        ui.heading(theme::accent("No campaign running"));
+        ui.label(theme::muted("This page belongs to a campaign. Pick one on the Dashboard to use it."));
+        ui.add_space(8.0);
+        if ui.add(theme::primary("Go to the Dashboard")).clicked() {
+            app.view = View::Dashboard;
+        }
+    });
+}
+
+pub fn load_campaign(app: &mut DmApp, dir: &std::path::Path, select_char: Option<String>) {
+    save_before_switching(app);
+    match save::load_campaign_with_roster(dir, &app.paths.characters_dir) {
         Ok(c) => {
             let name = c.name.clone();
+            app.no_campaign = false;
+            remember(app, Some(dir));
             {
                 let mut w = app.world.write().unwrap();
-                w.campaign = c;
+                w.replace_campaign(c);
                 // a session does not outlive the app: the DM starts it again
                 w.campaign.settings.game_live = false;
                 w.touch();
@@ -285,8 +351,12 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
                 .on_hover_text(format!("config: {}", app.paths.config_path.display()));
         });
         ui.horizontal_wrapped(|ui| {
-            theme::stat(ui, "Current campaign", &name, &format!("{pcs} characters"));
-            theme::stat(ui, "Encounter", if enc_active { &"running" } else { &"idle" }, &if enc_active { format!("round {enc_round}, {enc_n} combatants") } else { format!("{enc_n} combatants staged") });
+            if app.no_campaign {
+                theme::stat(ui, "Current campaign", "None", "pick one under Campaigns");
+            } else {
+                theme::stat(ui, "Current campaign", &name, &format!("{pcs} characters"));
+                theme::stat(ui, "Encounter", if enc_active { "running" } else { "idle" }, &if enc_active { format!("round {enc_round}, {enc_n} combatants") } else { format!("{enc_n} combatants staged") });
+            }
             match &app.server {
                 Some(h) => {
                     let ip = app.ips.first().map(|s| s.split(' ').next().unwrap_or(s).to_string()).unwrap_or_else(|| "127.0.0.1".into());
@@ -294,7 +364,7 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
                 }
                 None => theme::stat(ui, "Server", "OFF", &format!("port {port}")),
             }
-            {
+            if !app.no_campaign {
                 let w = app.world.read().unwrap();
                 let online = w.campaign.devices.iter().filter(|d| w.device_online(&d.id)).count();
                 let waiting = w.campaign.devices.iter().filter(|d| w.device_online(&d.id) && w.campaign.device_character(&d.id).is_none()).count();
@@ -302,7 +372,9 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
                 theme::stat(ui, "Players", &format!("{online} online"), &sub);
             }
             theme::stat(ui, "Campaigns on disk", &app.dashboard.campaigns.len().to_string(), &format!("{} characters total", app.dashboard.characters.len()));
-            theme::stat(ui, "Log entries", &log_len.to_string(), if join.is_empty() { "no join code" } else { "join code set" });
+            if !app.no_campaign {
+                theme::stat(ui, "Log entries", &log_len.to_string(), if join.is_empty() { "no join code" } else { "join code set" });
+            }
         });
 
         // two columns side by side, or one under the other in a narrow window
@@ -311,58 +383,95 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
             // ---------------- campaigns
             let ui = &mut cols[0];
             section(ui, "Campaigns");
-            if ui.button("⟳ Rescan saves").clicked() {
-                rescan(app);
-            }
             let rows = app.dashboard.campaigns.clone();
-            let current = app.world.read().unwrap().campaign.name.clone();
-            let mut to_load: Option<PathBuf> = None;
-            for (title, dir, saved, n) in &rows {
-                let is_current = *title == current;
-                let frame = if is_current { theme::card_hi() } else { theme::card() };
-                frame.show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.vertical(|ui| {
-                            ui.label(egui::RichText::new(title).strong().size(15.0));
-                            ui.label(theme::muted(format!("{n} characters · saved {}", saved.split('.').next().unwrap_or(saved).replace('T', " "))).small());
-                        });
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if is_current {
-                                ui.label(theme::accent("current"));
-                            } else if ui.add(theme::primary("Load")).clicked() {
-                                to_load = Some(dir.clone());
-                            }
-                            if ui.button("folder").clicked() {
-                                let _ = open::that(dir);
-                            }
-                        });
-                    });
+            // the running campaign's folder
+            let current: Option<PathBuf> = if app.no_campaign {
+                None
+            } else {
+                let slug = dnd_core::Character::slug(&app.world.read().unwrap().campaign.name);
+                Some(app.campaign_dir.clone().unwrap_or_else(|| app.paths.saves_dir.join(slug)))
+            };
+            let shown = match &current {
+                None => "None".to_string(),
+                Some(d) => rows.iter().find(|r| r.1 == *d).map(|r| r.0.clone()).unwrap_or_else(|| app.world.read().unwrap().campaign.name.clone()),
+            };
+            let mut pick: Option<Option<PathBuf>> = None;
+            ui.horizontal(|ui| {
+                ui.label("Running");
+                egui::ComboBox::from_id_salt("dash_campaign").selected_text(egui::RichText::new(shown).strong()).width(260.0).show_ui(ui, |ui| {
+                    if ui.selectable_label(current.is_none(), "None").on_hover_text("No campaign: the Campaign, Setting, Encounters and Map pages wait until one is picked").clicked() && current.is_some() {
+                        pick = Some(None);
+                    }
+                    for (title, dir, saved, n) in &rows {
+                        let here = current.as_ref() == Some(dir);
+                        let when = saved.split('T').next().unwrap_or(saved);
+                        if ui.selectable_label(here, title).on_hover_text(format!("{n} characters · saved {when}")).clicked() && !here {
+                            pick = Some(Some(dir.clone()));
+                        }
+                    }
                 });
-            }
-            if let Some(dir) = to_load {
-                load_campaign(app, &dir, None);
+                if let Some(d) = &current {
+                    if ui.button("Open folder").on_hover_text("Open this campaign's save folder in File Explorer").clicked() {
+                        let _ = open::that(d);
+                    }
+                }
+                if ui.button("⟳").on_hover_text("Look for saved campaigns again").clicked() {
+                    rescan(app);
+                }
+            });
+            match pick {
+                Some(Some(dir)) => load_campaign(app, &dir, None),
+                Some(None) => close_campaign(app),
+                None => {}
             }
             ui.add_space(6.0);
             ui.horizontal_wrapped(|ui| {
                 ui.add(crate::ui::theme::line_edit(&mut app.campaign.new_name).hint_text("new campaign name").desired_width(200.0));
                 if ui.button("➕ New campaign").clicked() && !app.campaign.new_name.trim().is_empty() {
-                    crate::ui::content::flush(app);
+                    save_before_switching(app);
                     let nm = app.campaign.new_name.trim().to_string();
                     {
                         let mut w = app.world.write().unwrap();
                         let port = w.campaign.settings.port;
-                        w.campaign = dnd_core::Campaign::new(nm.clone());
+                        w.replace_campaign(dnd_core::Campaign::new(nm.clone()));
                         w.campaign.settings.port = port;
                         w.touch();
                     }
                     app.characters.selected = None;
                     app.campaign.new_name.clear();
+                    app.no_campaign = false;
+                    let slug = dnd_core::Character::slug(&nm);
+                    remember(app, Some(&app.paths.saves_dir.join(slug)));
                     app.set_status(format!("New campaign '{nm}' (autosaves to saves/)"), false);
                 }
-                if ui.button("Go to Campaign tab").clicked() {
-                    app.view = View::Campaign;
+            });
+            // ---------------- settings: the homebrew worlds campaigns are played in
+            section(ui, "Settings");
+            let settings = save::list_settings(&app.paths.settings_dir);
+            let current_setting = app.world.read().unwrap().campaign.setting.clone();
+            if settings.is_empty() {
+                ui.label(theme::muted("No settings yet. A setting is a homebrew world with its own calendar, people, places and history."));
+            }
+            ui.horizontal_wrapped(|ui| {
+                for (id, name) in &settings {
+                    let mark = if app.no_campaign { "open" } else { "this campaign" };
+                    let text = if *id == current_setting { format!("🌍 {name} · {mark}") } else { format!("🌍 {name}") };
+                    let hover = if app.no_campaign { "Open this setting on the Setting page" } else { "Open the Setting page" };
+                    if ui.button(text).on_hover_text(hover).clicked() {
+                        // with no campaign running, the button picks which setting to work on
+                        if app.no_campaign && *id != current_setting {
+                            crate::ui::setting::switch_to(app, id);
+                        }
+                        app.view = View::Setting;
+                    }
                 }
             });
+            ui.horizontal(|ui| {
+                if ui.add(theme::primary("➕ Add setting")).clicked() {
+                    crate::ui::setting::start_adding(app);
+                }
+            });
+
 
             // ---------------- server
             section(ui, "Players connect to");
@@ -449,30 +558,44 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
 
             // ---------------- characters (all campaigns)
             let ui = &mut cols[n_cols - 1];
+            if app.no_campaign {
+                // nothing runs: the characters are all on the Characters page
+                section(ui, "Characters");
+                let n = app.world.read().unwrap().roster.len();
+                ui.label(theme::muted(format!("{n} characters saved. With no campaign running they can still be made and edited on the Characters page.")));
+                if ui.button("Open Characters tab").clicked() {
+                    app.view = View::Characters;
+                }
+                return;
+            }
             players_section(app, ui);
-            section(ui, "All characters (every campaign)");
+            section(ui, "Characters in this campaign");
             ui.horizontal_wrapped(|ui| {
                 ui.label(theme::accent("🔍"));
-                ui.add(crate::ui::theme::line_edit(&mut app.dashboard.filter).desired_width(200.0).hint_text("name, player, class, campaign"));
+                ui.add(crate::ui::theme::line_edit(&mut app.dashboard.filter).desired_width(200.0).hint_text("name, player, class"));
                 if ui.button("Open Characters tab").clicked() {
                     app.view = View::Characters;
                 }
             });
+            // the loaded campaign's own characters, as they are now (not as last saved)
             let f = app.dashboard.filter.to_lowercase();
-            let rows: Vec<(usize, String, String, String, String, String, PathBuf, String)> = app
-                .dashboard
-                .characters
-                .iter()
-                .enumerate()
-                .filter(|(_, c)| f.is_empty() || c.name.to_lowercase().contains(&f) || c.player.to_lowercase().contains(&f) || c.summary.to_lowercase().contains(&f) || c.campaign.to_lowercase().contains(&f))
-                .map(|(i, c)| (i, c.name.clone(), c.player.clone(), c.summary.clone(), c.hp.clone(), c.campaign.clone(), c.campaign_dir.clone(), c.id.clone()))
-                .collect();
+            let rows: Vec<(String, String, String, String, String)> = {
+                let w = app.world.read().unwrap();
+                w.campaign
+                    .characters
+                    .iter()
+                    .map(|ch| {
+                        let s = dnd_core::derive(ch, &w.library);
+                        (ch.id.clone(), ch.name.clone(), ch.player.clone(), format!("{} · {} · L{}", s.species, s.class_line, s.level), format!("{}/{}", s.hp_current, s.hp_max))
+                    })
+                    .filter(|(_, name, player, summary, _)| f.is_empty() || name.to_lowercase().contains(&f) || player.to_lowercase().contains(&f) || summary.to_lowercase().contains(&f))
+                    .collect()
+            };
             if rows.is_empty() {
-                ui.label(theme::muted("No saved characters yet. Create one on the Characters tab; it is saved automatically."));
+                ui.label(theme::muted(if f.is_empty() { "No characters in this campaign yet. Add one below, or create one on the Characters tab." } else { "No character here matches." }));
             }
-            let mut open_char: Option<(PathBuf, String)> = None;
-            for (_, name, player, summary, hp, campaign, dir, id) in rows {
-                let is_current = campaign == current;
+            let mut open_char: Option<String> = None;
+            for (id, name, player, summary, hp) in rows {
                 theme::card().show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.vertical(|ui| {
@@ -483,40 +606,21 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
                                 }
                             });
                             ui.label(theme::muted(&summary).small());
-                            ui.label(theme::muted(format!("HP {hp} · {campaign}")).small());
+                            ui.label(theme::muted(format!("HP {hp}")).small());
                         });
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if ui.add(theme::primary("Open")).clicked() {
-                                open_char = Some((dir.clone(), id.clone()));
-                            }
-                            if !is_current && ui.button("Import here").clicked() {
-                                let p = dir.join("characters").join(format!("{id}.toml"));
-                                if let Ok(mut ch) = save::load_character(&p) {
-                                    let mut w = app.world.write().unwrap();
-                                    let mut new_id = ch.id.clone();
-                                    let mut n = 2;
-                                    while w.campaign.character(&new_id).is_some() {
-                                        new_id = format!("{}_{n}", ch.id);
-                                        n += 1;
-                                    }
-                                    ch.id = new_id;
-                                    w.campaign.log(format!("imported '{}' from '{campaign}'", ch.name));
-                                    w.campaign.characters.push(ch);
-                                    w.touch();
-                                }
+                                open_char = Some(id.clone());
                             }
                         });
                     });
                 });
             }
-            if let Some((dir, id)) = open_char {
-                if app.world.read().unwrap().campaign.name == app.dashboard.characters.iter().find(|c| c.id == id && c.campaign_dir == dir).map(|c| c.campaign.clone()).unwrap_or_default() {
-                    app.characters.selected = Some(id);
-                    app.view = View::Characters;
-                } else {
-                    load_campaign(app, &dir, Some(id));
-                }
+            if let Some(id) = open_char {
+                app.characters.selected = Some(id);
+                app.view = View::Characters;
             }
+            add_character(app, ui);
 
             section(ui, "Recent log");
             let log: Vec<String> = {
@@ -528,4 +632,48 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
             }
         });
     });
+}
+
+/// A character from the roster brought into this campaign: a drop-down of
+/// every character that isn't in it. The character itself joins, not a copy.
+fn add_character(app: &mut DmApp, ui: &mut egui::Ui) {
+    let others: Vec<(String, String)> = {
+        let w = app.world.read().unwrap();
+        w.roster
+            .iter()
+            .map(|ch| {
+                let s = dnd_core::derive(ch, &w.library);
+                let camps = app.dashboard.characters.iter().find(|r| r.id == ch.id).map(|r| r.campaigns.join(", ")).unwrap_or_default();
+                let place = if camps.is_empty() { "no campaign".to_string() } else { camps };
+                (ch.id.clone(), format!("{} · {} · L{} ({place})", ch.name, s.class_line, s.level))
+            })
+            .collect()
+    };
+    if app.dashboard.add_pick.as_ref().map(|p| !others.iter().any(|(id, _)| id == p)).unwrap_or(false) {
+        app.dashboard.add_pick = None;
+    }
+    let shown = app
+        .dashboard
+        .add_pick
+        .as_ref()
+        .and_then(|p| others.iter().find(|(id, _)| id == p))
+        .map(|(_, l)| l.clone())
+        .unwrap_or_else(|| if others.is_empty() { "every character is in this campaign".into() } else { "pick a character".into() });
+    ui.add_space(4.0);
+    egui::ComboBox::from_id_salt("dash_add_char").selected_text(shown).width(ui.available_width()).show_ui(ui, |ui| {
+        for (id, label) in &others {
+            ui.selectable_value(&mut app.dashboard.add_pick, Some(id.clone()), label);
+        }
+    });
+    let go = ui.horizontal(|ui| ui.add_enabled(app.dashboard.add_pick.is_some(), theme::primary("➕ Add Character to Campaign")).clicked()).inner;
+    if go {
+        if let Some(id) = app.dashboard.add_pick.take() {
+            let mut w = app.world.write().unwrap();
+            let name = w.roster.iter().find(|c| c.id == id).map(|c| c.name.clone()).unwrap_or_default();
+            if w.join_campaign(&id) {
+                drop(w);
+                app.set_status(format!("{name} joined the campaign"), false);
+            }
+        }
+    }
 }

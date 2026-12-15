@@ -28,6 +28,7 @@ name = "Martial Arts"
 action = "bonus_action"
 level = 1
 description = "While unarmed or wielding only monk weapons (shortswords and simple melee weapons without the two-handed or heavy property) and not wearing armor or a shield: use Dexterity instead of Strength for their attack and damage rolls; roll a d4 in place of their normal damage (d6 at 5th level, d8 at 11th, d10 at 17th); and after taking the Attack action you can make one unarmed strike as a bonus action."
+modifiers = [{ target = "attack.martial_arts", op = "max", value = "if(class.monk.level >= 17, 10, if(class.monk.level >= 11, 8, if(class.monk.level >= 5, 6, 4)))", condition = "!armored && !shield" }]
 
 [[features]]
 name = "Ki"
@@ -119,7 +120,6 @@ description = "You suffer none of the frailty of old age, can't be aged magicall
 
 [[features]]
 name = "Empty Body"
-modifiers = [{ target = "resistance.all", op = "grant", note = "Empty Body, not force" }]
 action = "action"
 level = 18
 description = "Action, 4 ki: become invisible for 1 minute and resist all damage except force. Or 8 ki: cast astral projection without material components (only you)."

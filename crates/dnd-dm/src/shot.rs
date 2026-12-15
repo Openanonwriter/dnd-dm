@@ -3,6 +3,9 @@
 //! to check the interface where the screen cannot be captured.
 //! `DND_DM_SHOT_SIZE`, `DND_DM_VIEW`, `DND_DM_SELECT` and `DND_DM_CAMPAIGN`
 //! choose the window size, tab, selected combatant and campaign folder;
+//! `DND_DM_TAROT_TAB=deck` opens the tarot deck page (`encounters`: the
+//! encounter cards, with `DND_DM_SELECT` the card open) and `DND_DM_TAROT_DRAW=n`
+//! draws n cards (and a curse) on the tarot page.
 //! `DND_DM_SHOT_POINTER=x,y` puts the mouse pointer there (in points), so
 //! what only shows on hover, like the floating scroll bars, is in the picture.
 

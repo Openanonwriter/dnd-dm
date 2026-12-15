@@ -15,5 +15,10 @@
 # source books and notes kept beside the code (PDFs, Word documents)
 /*.pdf
 /*.docx
+/Crooked Moon/
 # campaign settings (worlds, calendars, timelines) stay on your machine
 /campaigns/
+# every character, one file each, whether or not a campaign uses it
+/characters/
+# the DM's soundboard and its sound files stay on your machine
+/soundboard/

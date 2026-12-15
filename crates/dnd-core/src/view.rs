@@ -49,6 +49,14 @@ pub struct TokenView {
     /// Carries a light (bright radius in feet).
     #[serde(default)]
     pub light: u32,
+    /// Its token picture, by key (`Token::id`): fetched from
+    /// `/api/player/token/{key}`. Empty: a drawn figure.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub picture: String,
+    /// The picture is seen from above (it turns to face where it walks);
+    /// else it is a portrait in a round frame.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub top_down: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -81,6 +89,10 @@ pub struct MapView {
     /// fight, on their turn).
     #[serde(default)]
     pub move_left: Option<u32>,
+    /// The map's picture (`MapState::image`), drawn under the grid; the
+    /// players fetch it from the server.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub picture: String,
 }
 
 impl MapView {
@@ -253,6 +265,7 @@ impl World {
                     (Some(a), Some(b)) => a == b && self.campaign.settings.players_move_tokens && (turn_id.is_none() || turn_id == Some(c.id.as_str())),
                     _ => dm,
                 };
+                let tok = self.token_of(c);
                 Some(TokenView {
                     id: c.id.clone(),
                     name: c.name.clone(),
@@ -277,6 +290,8 @@ impl World {
                     mine,
                     hidden: !c.visible,
                     light: c.light,
+                    picture: tok.map(|t| t.id.clone()).unwrap_or_default(),
+                    top_down: tok.is_some_and(|t| t.kind() == crate::tokens::TokenKind::TopDown),
                 })
             })
             .collect();
@@ -301,6 +316,7 @@ impl World {
             encounter_active: enc.active,
             round: enc.round,
             move_left: own_pc.and_then(|id| self.pc_combatant(id)).and_then(|cid| self.move_budget(&cid)),
+            picture: map.image.clone(),
         }
     }
 

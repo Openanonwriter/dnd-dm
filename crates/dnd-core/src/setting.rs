@@ -67,6 +67,34 @@ impl Setting {
         Self { id: crate::Character::slug(&name), name, ..Default::default() }
     }
 
+    /// Take an entry out of the setting, and every connection and timeline
+    /// event's mention of it.
+    pub fn remove_entity(&mut self, id: &str) {
+        self.entities.retain(|e| e.id != id);
+        for e in &mut self.entities {
+            e.links.retain(|l| l.to != id);
+        }
+        for ev in &mut self.timeline {
+            ev.entities.retain(|x| x != id);
+        }
+    }
+
+    /// The connections between entries, as (from, to, label): each entry's
+    /// own links to entries that exist.
+    pub fn connections(&self) -> Vec<(String, String, String)> {
+        self.entities
+            .iter()
+            .flat_map(|e| e.links.iter().filter(|l| l.to != e.id && self.entity(&l.to).is_some()).map(move |l| (e.id.clone(), l.to.clone(), l.label.clone())))
+            .collect()
+    }
+
+    /// The timeline's events that involve an entry, in date order.
+    pub fn events_of(&self, id: &str) -> Vec<&TimelineEvent> {
+        let mut v: Vec<&TimelineEvent> = self.timeline.iter().filter(|ev| ev.entities.iter().any(|x| x == id)).collect();
+        v.sort_by_key(|ev| self.calendar.ordinal(&ev.date));
+        v
+    }
+
     pub fn entity(&self, id: &str) -> Option<&Entity> {
         self.entities.iter().find(|e| e.id == id)
     }
@@ -357,6 +385,28 @@ pub struct Entity {
     /// A creature id from the content packs, so the NPC can join a fight.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub statblock: String,
+    /// A picture of it (a portrait, a sketch), relative to the setting's
+    /// folder (`pictures/npc-alda.jpg`). The DM can show it to the players.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub image: String,
+    /// Connections to other entries ("member of", "rules", "rival of"),
+    /// drawn on the DM app's Web Graph.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<EntityLink>,
+    /// Sound for it (a theme, a place's ambience), relative to the setting's
+    /// folder (`audio/harbour.ogg`), played in the DM app.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub audio: Vec<crate::audio::Track>,
+}
+
+/// A connection from one entry to another.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct EntityLink {
+    /// The other entry's id.
+    pub to: String,
+    /// What the connection is ("member of", "sister", "hides in"); may be empty.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub label: String,
 }
 
 /// Something that happened, or will, in the world.
@@ -380,6 +430,9 @@ pub struct TimelineEvent {
     pub entities: Vec<String>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub description: String,
+    /// Sound for it, relative to the setting's folder (`audio/bells.ogg`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub audio: Vec<crate::audio::Track>,
 }
 
 /// A world or region map. What a party has explored is kept by the campaign.

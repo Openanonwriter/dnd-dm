@@ -2,6 +2,7 @@
 
 mod app;
 mod audio;
+mod decode;
 mod paths;
 mod shot;
 mod ui;

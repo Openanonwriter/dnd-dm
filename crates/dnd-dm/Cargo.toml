@@ -22,4 +22,8 @@ eframe.workspace = true
 egui.workspace = true
 open.workspace = true
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
-rodio = { version = "0.23", default-features = false, features = ["playback", "mp3", "vorbis", "wav", "flac"] }
+# sound: rodio plays it and reads WAV (hound) and FLAC (claxon); src/decode.rs
+# reads MP3 and Ogg Vorbis. Not rodio's default decoder: symphonia is MPL-2.0.
+rodio = { version = "0.23", default-features = false, features = ["playback", "hound", "claxon"] }
+nanomp3 = "0.1.1" # 0.2 needs a newer Rust than rust-version
+lewton = "0.10"

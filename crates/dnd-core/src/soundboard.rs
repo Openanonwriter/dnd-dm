@@ -55,7 +55,7 @@ pub struct Pad {
     /// Its file, name, loop and volume.
     #[serde(flatten)]
     pub track: Track,
-    /// Where its file is: "" (the board's folder), "setting:<id>" (that
+    /// Where its file is: "" (the board's folder), `"setting:<id>"` (that
     /// setting's folder), "campaign" (the open campaign's folder) or "path"
     /// (`file` is a full path).
     #[serde(default, skip_serializing_if = "String::is_empty")]

@@ -28,7 +28,7 @@ pub struct BoardState {
 /// A sound to put on the board, from the list beside it.
 #[derive(Clone)]
 struct Sound {
-    /// As a pad keeps it: "", "setting:<id>", "campaign" or "path".
+    /// As a pad keeps it: `""`, `"setting:<id>"`, `"campaign"` or `"path"`.
     from: String,
     file: String,
     name: String,

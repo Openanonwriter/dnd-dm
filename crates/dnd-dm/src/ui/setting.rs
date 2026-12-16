@@ -71,7 +71,7 @@ pub struct SettingUi {
     pub files_editing: bool,
     /// The entry's name when its name box was entered, to rewrite links on leaving it.
     rename_from: Option<String>,
-    /// A [[link]] being typed: offers the names of entries.
+    /// A `[[link]]` being typed: offers the names of entries.
     complete: Option<Complete>,
     /// The Timeline tab scrolls to this date when it next opens.
     pub timeline_scroll_to: Option<GameDate>,

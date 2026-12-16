@@ -56,7 +56,7 @@ Packages installed by `--deps`:
 ```sh
 sudo dnf install gcc pkgconf-pkg-config libxkbcommon-devel wayland-devel \
     libX11-devel libXcursor-devel libXi-devel libXrandr-devel \
-    mesa-libGL-devel mesa-libEGL-devel mesa-dri-drivers xdg-utils
+    mesa-libGL-devel mesa-libEGL-devel alsa-lib-devel mesa-dri-drivers xdg-utils
 ```
 
 The apps draw with OpenGL (or OpenGL ES). If a window opens black or the app

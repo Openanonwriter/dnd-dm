@@ -367,7 +367,7 @@ pub struct Background {
 impl Background {
     /// The pick its `skill_choices` offer, as a feature choosing from the
     /// `skill_<key>` options (the half-elf's skill feats). Its picks are
-    /// stored in `Character.choices` under the feature's name, "<Name> Skill".
+    /// stored in `Character.choices` under the feature's name, `"<Name> Skill"`.
     pub fn skill_pick(&self) -> Option<Feature> {
         if self.skill_choices.is_none() {
             return None;
@@ -381,7 +381,7 @@ impl Background {
 
     /// The pick its `tool_choices` offer, choosing from the `tool_<name>`
     /// options the library makes from the rules' tools. Its picks are stored
-    /// in `Character.choices` under "<Name> Tool".
+    /// in `Character.choices` under `"<Name> Tool"`.
     pub fn tool_pick(&self) -> Option<Feature> {
         if self.tool_choices.is_none() {
             return None;

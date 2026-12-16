@@ -14,7 +14,7 @@ pub struct CampaignState {
     pub tab: Tab,
     /// The campaign notes are being written (else read, links clickable).
     notes_editing: bool,
-    /// A [[link]] being typed in the notes.
+    /// A `[[link]]` being typed in the notes.
     notes_complete: Option<crate::ui::setting::Complete>,
 }
 

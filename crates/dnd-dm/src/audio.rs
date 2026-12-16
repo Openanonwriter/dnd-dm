@@ -4,7 +4,6 @@
 //! out from the top bar.
 
 use dnd_core::audio::Track;
-use rodio::Source;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -94,15 +93,9 @@ impl AudioPlayer {
             self.device = Some(d);
         }
         let device = self.device.as_ref().unwrap();
-        let open = || std::fs::File::open(path).map(std::io::BufReader::new).map_err(|e| format!("can't open {}: {e}", path.display()));
+        let (sound, length) = crate::decode::open(path, track.looped)?;
         let player = rodio::Player::connect_new(device.mixer());
-        // the length, from a decoder of its own (a looped one has none)
-        let length = rodio::Decoder::new(open()?).ok().and_then(|d| d.total_duration());
-        if track.looped {
-            player.append(rodio::Decoder::new_looped(open()?).map_err(|e| format!("can't play it ({e})"))?);
-        } else {
-            player.append(rodio::Decoder::new(open()?).map_err(|e| format!("can't play it ({e})"))?);
-        }
+        player.append(sound);
         let volume = track.volume.min(200) as f32 / 100.0;
         player.set_volume((volume * self.master) as _);
         self.playing.push(Playing { title: track.title(), path: path.to_path_buf(), looped: track.looped, group: group.map(str::to_string), length, player, volume, fade: None });

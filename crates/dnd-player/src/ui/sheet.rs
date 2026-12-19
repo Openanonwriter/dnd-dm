@@ -442,12 +442,72 @@ fn stats_tab(app: &mut PlayerApp, ui: &mut egui::Ui) {
         ui.label(format!("Darkvision {} ft", s.darkvision));
     }
 
+    // the tarot cards drawn for the character, with their pictures
+    let fated: Vec<&dnd_core::sheet::FeatureLine> = s.features.iter().filter(|f| f.source == FATED).collect();
+    if !fated.is_empty() {
+        section(ui, "Fated Tarot");
+        let ids = app.character.as_ref().map(|c| c.fated_tarot.clone()).unwrap_or_default();
+        for (n, f) in fated.iter().enumerate() {
+            theme::card().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal_top(|ui| {
+                    if let Some(id) = ids.get(n) {
+                        if let Some(tex) = tarot_picture(app, ui.ctx(), id) {
+                            ui.add(egui::Image::new(&tex).fit_to_exact_size(egui::vec2(90.0, 90.0 * 1543.0 / 900.0)).corner_radius(5.0));
+                        }
+                    }
+                    ui.vertical(|ui| {
+                        ui.label(egui::RichText::new(f.name.trim_start_matches("Fated Tarot: ")).strong().size(16.0));
+                        ui.add(egui::Label::new(&f.description).wrap());
+                    });
+                });
+            });
+        }
+    }
+
     // every feature and trait, with where it came from; tap a name for the rest
     if !s.features.is_empty() {
         section(ui, "Features & traits");
         ui.label(theme::muted("Tap a feature to read what it does.").small());
-        for f in s.features.iter().filter(|f| !f.answered_choice()) {
+        for f in s.features.iter().filter(|f| !f.answered_choice() && f.source != FATED) {
             feature_card(ui, f);
+        }
+    }
+}
+
+/// The source of the sheet lines for tarot cards drawn for the character.
+const FATED: &str = "Fated Tarot Reading";
+
+/// The picture of a card drawn for our character: asked of the DM's
+/// server once, made ready to draw when it comes.
+fn tarot_picture(app: &mut PlayerApp, ctx: &egui::Context, id: &str) -> Option<egui::TextureHandle> {
+    picture(app, ctx, id, || crate::client::Cmd::TarotPicture(id.to_string()))
+}
+
+/// A Thread of Fate's symbol, asked of the server the first time.
+fn fate_symbol(app: &mut PlayerApp, ctx: &egui::Context, id: &str) -> Option<egui::TextureHandle> {
+    picture(app, ctx, &format!("{}{id}", crate::client::FATE_PREFIX), || crate::client::Cmd::FateSymbol(id.to_string()))
+}
+
+/// A picture kept with the tarot pictures under `id`, made ready to draw
+/// once its bytes arrive; `ask` fetches it the first time.
+pub(crate) fn picture(app: &mut PlayerApp, ctx: &egui::Context, id: &str, ask: impl FnOnce() -> crate::client::Cmd) -> Option<egui::TextureHandle> {
+    if let Some(bytes) = app.tarot_bytes.remove(id) {
+        let tex = image::load_from_memory(&bytes).ok().map(|img| {
+            let rgba = img.to_rgba8();
+            let size = [rgba.width() as usize, rgba.height() as usize];
+            ctx.load_texture(format!("tarot-{id}"), egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw()), egui::TextureOptions::LINEAR)
+        });
+        app.tarot_pictures.insert(id.to_string(), tex);
+    }
+    match app.tarot_pictures.get(id) {
+        Some(t) => t.clone(),
+        None => {
+            if app.online {
+                app.tarot_pictures.insert(id.to_string(), None);
+                let _ = app.client.tx.send(ask());
+            }
+            None
         }
     }
 }
@@ -964,6 +1024,108 @@ fn persona_tab(app: &mut PlayerApp, ui: &mut egui::Ui) {
     ui.add(egui::TextEdit::multiline(&mut ch.appearance).desired_rows(3).desired_width(f32::INFINITY).hint_text("What do people see?"));
     section(ui, "Backstory");
     ui.add(egui::TextEdit::multiline(&mut ch.backstory).desired_rows(6).desired_width(f32::INFINITY).hint_text("Where do you come from?"));
+    fate_section(ui, app);
+}
+
+/// The character's Thread of Fate: pick one, answer its questions, see how
+/// far along it they are and spend a Twist of Fate. Only with the threads
+/// in the options, so not while their book is turned off; where and how the
+/// touchpoints happen stays with the DM.
+fn fate_section(ui: &mut egui::Ui, app: &mut PlayerApp) {
+    use dnd_core::fateweaving::Fate;
+    if app.viewing_local.is_some() {
+        return;
+    }
+    let Some(o) = app.builder.as_ref() else { return };
+    let fw = o.fateweaving.clone();
+    let taken_ids = o.fateweaving_taken.clone();
+    if fw.is_empty() {
+        return;
+    }
+    let current = app.character.as_ref().and_then(|c| c.fate.as_ref()).map(|f| f.thread.clone()).unwrap_or_default();
+    // a thread from a book turned off, or one the DM's content no longer has
+    if !current.is_empty() && fw.thread(&current).is_none() {
+        return;
+    }
+    // the symbols of the threads shown: theirs, or every one to pick from
+    let mut symbols = std::collections::HashMap::new();
+    for t in fw.threads.iter().filter(|t| (current.is_empty() || t.id == current) && !t.symbol.is_empty()) {
+        if let Some(tex) = fate_symbol(app, ui.ctx(), &t.id) {
+            symbols.insert(t.id.clone(), tex);
+        }
+    }
+    let symbol = |ui: &mut egui::Ui, id: &str, size: f32| {
+        if let Some(tex) = symbols.get(id) {
+            ui.add(egui::Image::new(tex).fit_to_exact_size(egui::vec2(size, size)));
+        }
+    };
+    let Some(ch) = app.character.as_mut() else { return };
+    let fw = &fw;
+    section(ui, "Thread of Fate");
+    let Some(t) = fw.thread(&current) else {
+        ui.label(theme::muted("A personal story woven through the adventure. Pick one with your DM: each can be followed by only one character.").small());
+        for t in &fw.threads {
+            let taken = taken_ids.iter().any(|x| *x == t.id);
+            theme::card().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal_wrapped(|ui| {
+                    symbol(ui, &t.id, 36.0);
+                    ui.label(egui::RichText::new(&t.name).strong().size(16.0));
+                    if taken {
+                        ui.label(theme::muted("taken"));
+                    } else if ui.button("Follow this thread").clicked() {
+                        ch.fate = Some(Fate { thread: t.id.clone(), ..Default::default() });
+                    }
+                });
+                ui.add(egui::Label::new(&t.summary).wrap());
+                egui::CollapsingHeader::new("Goal and questions").id_salt(("fate_pick", &t.id)).show(ui, |ui| {
+                    ui.add(egui::Label::new(egui::RichText::new(&t.goal).italics()).wrap());
+                    ui.add(egui::Label::new(&t.personalization).wrap());
+                });
+            });
+        }
+        return;
+    };
+    let fate = ch.fate.as_mut().unwrap();
+    theme::card().show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            symbol(ui, &t.id, 56.0);
+            ui.label(egui::RichText::new(&t.name).strong().size(18.0));
+        });
+        ui.add(egui::Label::new(&t.summary).wrap());
+        ui.label(theme::muted("Goal"));
+        ui.add(egui::Label::new(egui::RichText::new(&t.goal).italics()).wrap());
+        if !t.call_to_adventure.is_empty() {
+            ui.label(theme::muted("Call to adventure"));
+            ui.add(egui::Label::new(&t.call_to_adventure).wrap());
+        }
+    });
+    ui.label(theme::muted("Make it yours"));
+    ui.add(egui::Label::new(egui::RichText::new(&t.personalization).small()).wrap());
+    ui.add(egui::TextEdit::multiline(&mut fate.personalization).desired_rows(3).desired_width(f32::INFINITY).hint_text("Your answers"));
+    ui.add_space(4.0);
+    ui.label(theme::muted(format!("Touchpoints reached: {} of {}", fate.done.len(), fw.stages.len())));
+    for s in &fw.stages {
+        let done = fate.done.contains(&s.id);
+        ui.horizontal_wrapped(|ui| {
+            ui.label(if done { theme::accent(format!("✔ {}", s.name)) } else { theme::muted(format!("○ {}", s.name)) });
+            if done && !s.reward_text.is_empty() {
+                ui.add(egui::Label::new(egui::RichText::new(&s.reward_text).small()).wrap());
+            }
+        });
+    }
+    if fate.bless {
+        ui.label(theme::accent("Bless is on you, from your Connection."));
+    }
+    if fate.twists > 0 {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(theme::accent(format!("Twist of Fate ×{}", fate.twists)));
+            if ui.button("Spend one").on_hover_text(fw.stage("discovery").map(|s| s.reward_text.as_str()).unwrap_or("")).clicked() {
+                fate.twists -= 1;
+            }
+        });
+    }
 }
 
 // ------------------------------------------------------------------ Dice

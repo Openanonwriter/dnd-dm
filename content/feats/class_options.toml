@@ -129,7 +129,13 @@ description = "Action: create a pact weapon in your empty hand, in any melee for
 id = "pact_tome"
 name = "Pact of the Tome"
 tags = ["option", "pact_boon"]
-description = "Your patron gives you a Book of Shadows. Choose three cantrips from any class's spell list: while you have the book they count as warlock cantrips and don't count against your cantrips known. If you lose it, a 1-hour ceremony during a rest makes a new one. Ask the DM to add the three cantrips."
+description = "Your patron gives you a Book of Shadows. Choose three cantrips from any class's spell list: while you have the book they count as warlock cantrips and don't count against your cantrips known. If you lose it, a 1-hour ceremony during a rest makes a new one."
+
+[[feats.features]]
+name = "Book of Shadows"
+description = "Three cantrips from any class's spell list, which count as warlock cantrips for you."
+spellcasting_ability = "cha"
+spell_choice = { count = 3, level = 0 }
 
 # ------------------------------------------------------------ eldritch invocations
 

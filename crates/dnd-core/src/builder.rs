@@ -16,7 +16,7 @@ const NOTES_LIMIT: usize = 100_000;
 /// classes, subclasses, backgrounds and feats, item names for starting gear,
 /// plus the rules tables.
 pub fn builder_options(lib: &Library, start_level: u32) -> BuilderOptions {
-    BuilderOptions {
+    let mut o = BuilderOptions {
         species: lib.species.values().filter(|s| !s.hidden).cloned().collect(),
         classes: lib.classes.values().filter(|c| !c.hidden).cloned().collect(),
         subclasses: lib.subclasses.values().filter(|c| !c.hidden).cloned().collect(),
@@ -29,7 +29,22 @@ pub fn builder_options(lib: &Library, start_level: u32) -> BuilderOptions {
         item_entries: lib.items.values().filter(|i| !i.hidden).cloned().collect(),
         // only for entries players may see: a hidden entry's id stays with the DM
         settings: lib.settings.iter().filter(|((k, id), _)| *k != Kind::Creature && lib.get(*k, id).map(|e| !e.hidden()).unwrap_or(false)).map(|((k, id), s)| (format!("{}:{id}", k.folder()), s.clone())).collect(),
-    }
+        optional: lib.optional.iter().filter(|((k, id), _)| *k != Kind::Creature && lib.get(*k, id).map(|e| !e.hidden()).unwrap_or(false)).map(|((k, id), b)| (format!("{}:{id}", k.folder()), b.clone())).collect(),
+        extras: lib.extras.values().filter(|x| !x.hidden).map(Extra::for_players).collect(),
+        fateweaving: lib.fateweaving.for_players(),
+        fateweaving_book: lib.fateweaving.threads.first().map(|t| lib.optional_book_at(&t.source)).unwrap_or_default(),
+        fateweaving_taken: Vec::new(),
+    };
+    // sound stays with the DM: players don't even get the file names
+    o.species.iter_mut().for_each(|x| x.audio.clear());
+    o.classes.iter_mut().for_each(|x| x.audio.clear());
+    o.subclasses.iter_mut().for_each(|x| x.audio.clear());
+    o.backgrounds.iter_mut().for_each(|x| x.audio.clear());
+    o.feats.iter_mut().for_each(|x| x.audio.clear());
+    o.spells.iter_mut().for_each(|x| x.audio.clear());
+    o.item_entries.iter_mut().for_each(|x| x.audio.clear());
+    o.extras.iter_mut().for_each(|x| x.audio.clear());
+    o
 }
 
 /// Class options (fighting styles, invocations, metamagic, ancestries...)
@@ -407,9 +422,17 @@ pub fn library_from_options(o: &BuilderOptions) -> Library {
     for i in &o.item_entries {
         lib.insert(Entry::Item(i.clone()), None);
     }
+    for x in &o.extras {
+        lib.insert(Entry::Extra(x.clone()), None);
+    }
     for (key, s) in &o.settings {
         if let Some((kind, id)) = key.split_once(':').and_then(|(k, id)| Kind::from_folder(k).map(|k| (k, id))) {
             lib.settings.insert((kind, id.to_string()), s.clone());
+        }
+    }
+    for (key, b) in &o.optional {
+        if let Some((kind, id)) = key.split_once(':').and_then(|(k, id)| Kind::from_folder(k).map(|k| (k, id))) {
+            lib.optional.insert((kind, id.to_string()), b.clone());
         }
     }
     lib
@@ -547,13 +570,15 @@ pub fn read_tool_line(rules: &Rules, text: &str) -> ToolLine {
 /// Tools a race, class and background give outright, (tool, where from),
 /// and one slot per tool the player chooses, in that order.
 pub fn tool_grants(rules: &Rules, species: Option<&Species>, class: Option<&Class>, background: Option<&Background>) -> (Vec<(String, String)>, Vec<ToolSlot>) {
-    tool_grants_with(rules, species, class, None, background)
+    tool_grants_with(rules, species, class, &[], background)
 }
 
-/// [`tool_grants`] for a multiclassed character: the second class adds only
-/// the tools multiclassing into it gives (a rogue's thieves' tools), after
-/// the others, so the picks of a single-class draft keep their places.
-pub fn tool_grants_with(rules: &Rules, species: Option<&Species>, class: Option<&Class>, second: Option<&Class>, background: Option<&Background>) -> (Vec<(String, String)>, Vec<ToolSlot>) {
+/// [`tool_grants`] for a multiclassed character: each later class (`later`,
+/// in order) adds only the tools multiclassing into it gives (a rogue's
+/// thieves' tools, one instrument for a bard), after the others, so the
+/// picks of a single-class draft keep their places. A race trait that has
+/// its own pick (`options`) is left to that pick.
+pub fn tool_grants_with(rules: &Rules, species: Option<&Species>, class: Option<&Class>, later: &[&Class], background: Option<&Background>) -> (Vec<(String, String)>, Vec<ToolSlot>) {
     let mut fixed: Vec<(String, String)> = Vec::new();
     let mut slots: Vec<ToolSlot> = Vec::new();
     // older content keeps a race's tool in a "Tool Proficiency" trait:
@@ -563,7 +588,7 @@ pub fn tool_grants_with(rules: &Rules, species: Option<&Species>, class: Option<
         .map(|s| {
             s.traits
                 .iter()
-                .filter(|t| t.name.to_lowercase().contains("tool proficiency"))
+                .filter(|t| t.options.trim().is_empty() && t.name.to_lowercase().contains("tool proficiency"))
                 .filter_map(|t| t.description.split_once(':').map(|(_, list)| format!("one of {}", list.trim().trim_end_matches('.'))))
                 .collect()
         })
@@ -573,9 +598,10 @@ pub fn tool_grants_with(rules: &Rules, species: Option<&Species>, class: Option<
         species.zip(species_tools).map(|(s, t)| (t, &s.name)),
         class.map(|c| (&c.tool_proficiencies, &c.name)),
         background.map(|b| (&b.tool_proficiencies, &b.name)),
-        second.map(|c| (&c.multiclass.tools, &c.name)),
     ];
-    for (lines, from) in sources.into_iter().flatten() {
+    // each later class gives only what multiclassing into it gives
+    let later_sources = later.iter().map(|c| Some((&c.multiclass.tools, &c.name)));
+    for (lines, from) in sources.into_iter().chain(later_sources).flatten() {
         for line in lines {
             match read_tool_line(rules, line) {
                 ToolLine::Fixed(name) => {
@@ -597,8 +623,8 @@ pub fn tool_grants_with(rules: &Rules, species: Option<&Species>, class: Option<
 /// The tools a player picked, one per slot in order, checked: each one the
 /// slot allows, not one they already have, none twice. Blank picks (not
 /// chosen yet) are skipped.
-pub fn chosen_tools(rules: &Rules, species: Option<&Species>, class: Option<&Class>, second: Option<&Class>, background: Option<&Background>, picked: &[String]) -> Result<Vec<String>, String> {
-    let (fixed, slots) = tool_grants_with(rules, species, class, second, background);
+pub fn chosen_tools(rules: &Rules, species: Option<&Species>, class: Option<&Class>, later: &[&Class], background: Option<&Background>, picked: &[String]) -> Result<Vec<String>, String> {
+    let (fixed, slots) = tool_grants_with(rules, species, class, later, background);
     if picked.len() > slots.len() && picked.iter().skip(slots.len()).any(|p| !p.trim().is_empty()) {
         return Err(format!("you may choose {} tool(s)", slots.len()));
     }
@@ -1056,7 +1082,7 @@ pub fn prepare_player_character(lib: &Library, campaign: &Campaign, player: &str
     // the languages their race and background let them choose
     ch.languages = chosen_languages(&lib.rules, Some(species), background, &up.languages)?;
     // and the tools they let them choose
-    ch.tool_proficiencies = chosen_tools(&lib.rules, Some(species), Some(class), classes.get(1).copied(), background, &up.tool_proficiencies)?;
+    ch.tool_proficiencies = chosen_tools(&lib.rules, Some(species), Some(class), &classes[1..], background, &up.tool_proficiencies)?;
     // each class with its own levels and hit die; the first class's 1st level takes the whole die
     ch.classes = Vec::new();
     for (i, c) in classes.iter().enumerate() {
@@ -1514,7 +1540,7 @@ mod tests {
         assert_eq!(slots.iter().map(|s| (s.from.as_str(), s.options.len())).collect::<Vec<_>>(), vec![("Dwarf", 3), ("Monk", 17 + 10), ("Criminal", 4)]);
         assert_eq!(slots[1].label, "artisan's tools or a musical instrument");
         assert_eq!(tool_grants(&rules, None, Some(&bard), None).1.len(), 3, "three instruments");
-        let pick = |v: &[&str]| chosen_tools(&rules, Some(&dwarf), Some(&monk), None, Some(&criminal), &v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        let pick = |v: &[&str]| chosen_tools(&rules, Some(&dwarf), Some(&monk), &[], Some(&criminal), &v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
         assert_eq!(pick(&["smith's tools", "Lute", ""]).unwrap(), vec!["Smith's tools", "Lute"]);
         assert!(pick(&["Lute"]).is_err(), "a lute isn't a dwarf's tool");
         assert!(pick(&["Mason's tools", "Mason's tools"]).is_err(), "not twice");

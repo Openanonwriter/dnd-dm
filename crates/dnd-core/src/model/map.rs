@@ -224,6 +224,11 @@ pub struct MapState {
     /// Creatures prepared on this map, waiting while the party is elsewhere.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub parked: Vec<Combatant>,
+    /// Sound for this map (a place's ambience), relative to the campaign's
+    /// save folder (`audio/cellar_drips.ogg`). A copy saved into a book leaves
+    /// them out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub audio: Vec<crate::audio::Track>,
 }
 
 fn thirty() -> u32 {
@@ -276,6 +281,7 @@ impl Default for MapState {
             darkness: 0.0,
             start: None,
             parked: Vec::new(),
+            audio: Vec::new(),
         }
     }
 }

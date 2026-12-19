@@ -304,6 +304,11 @@ fn apply_ops(base: f64, list: &[Resolved]) -> f64 {
     v
 }
 
+/// The die size of a single-die damage roll: 6 for "1d6", None for "2d6" or "5".
+fn die_size(damage: &str) -> Option<i32> {
+    damage.trim().strip_prefix("1d")?.parse().ok()
+}
+
 fn norm(s: &str) -> String {
     s.trim().to_lowercase().replace([' ', '-'], "_")
 }
@@ -509,6 +514,12 @@ impl<'a> Engine<'a> {
         }
         if let Some(bg) = lib.backgrounds.get(&ch.background) {
             self.push_mods(&bg.modifiers, &bg.name);
+            if let Some(f) = bg.skill_pick() {
+                self.push_feature(&f, &bg.name);
+            }
+            if let Some(f) = bg.tool_pick() {
+                self.push_feature(&f, &bg.name);
+            }
             if let Some(f) = &bg.feature {
                 self.push_feature(f, &bg.name);
             }
@@ -546,6 +557,36 @@ impl<'a> Engine<'a> {
                 }
                 None => self.sheet.warnings.push(format!("unknown feat '{feat_id}'")),
             }
+        }
+        // what the setting brings (a dark bargain, a curse): like a feat,
+        // listed under its category
+        for id in &ch.setting_features {
+            match lib.setting_features.get(id) {
+                Some(sf) => self.push_feat(&sf.as_feat(), sf.name.clone(), sf.category_label(), 1, 0),
+                None => self.sheet.warnings.push(format!("unknown setting feature '{id}'")),
+            }
+        }
+        // cards drawn for the character in a Fated Tarot Reading: the card
+        // and what the reader said (the reward it leads to stays the DM's)
+        for id in &ch.fated_tarot {
+            match lib.tarot.card(id) {
+                Some(c) => {
+                    let said = if c.fated_reading.is_empty() { &c.upright } else { &c.fated_reading };
+                    let mut description = String::new();
+                    if !c.figure.is_empty() {
+                        description.push_str(&format!("{} ({}). ", c.name, c.figure));
+                    }
+                    description.push_str(said);
+                    self.sheet.features.push(FeatureLine { name: format!("Fated Tarot: {}", c.name), source: "Fated Tarot Reading".into(), level: 1, description, ..Default::default() });
+                }
+                None => self.sheet.warnings.push(format!("unknown tarot card '{id}'")),
+            }
+        }
+        // a Thread of Fate's Confrontation: +2 to one ability, which may go up to 24
+        if let Some(k) = ch.fate.as_ref().map(|f| norm(&f.ability)).filter(|k| !k.is_empty()) {
+            let source = "Thread of Fate: Confrontation".to_string();
+            self.mods.push(Pending { m: Modifier::new(format!("ability.{k}"), ModOp::Add, "2"), source: source.clone(), past_max: false });
+            self.mods.push(Pending { m: Modifier::new(format!("ability_max.{k}"), ModOp::Max, crate::fateweaving::FATE_ABILITY_MAX.to_string()), source, past_max: false });
         }
         for adv in &ch.advancements {
             for (k, v) in &adv.ability_increases {
@@ -1262,6 +1303,8 @@ impl<'a> Engine<'a> {
         let atk_ranged = self.num("attack.ranged", 0) + atk_all;
         let dmg_melee = self.num("damage.melee", 0) + dmg_all;
         let dmg_ranged = self.num("damage.ranged", 0) + dmg_all;
+        // the martial arts die (4, 6, 8, 10), 0 without Martial Arts
+        let martial_die = self.num("attack.martial_arts", 0).max(0);
         let dmg_text = |extra: &BTreeMap<String, Vec<Resolved>>, key: &str| -> Vec<String> {
             extra.get(key).map(|l| l.iter().filter(|r| !r.text.is_empty()).map(|r| format!("+{} ({})", r.text, r.source)).collect()).unwrap_or_default()
         };
@@ -1279,9 +1322,14 @@ impl<'a> Engine<'a> {
             let ranged = w.kind == "ranged";
             let finesse = props.iter().any(|p| p == "finesse");
             let thrown = props.iter().any(|p| p == "thrown");
+            // Martial Arts: a monk weapon (a shortsword, or a simple melee weapon
+            // that isn't two-handed or heavy) may use Dex and the martial arts die
+            let monk_weapon = martial_die > 0
+                && (norm(&item.id) == "shortsword"
+                    || (norm(&w.category) == "simple" && !ranged && !props.iter().any(|p| p == "two_handed" || p == "heavy")));
             let abil_mod = if ranged && !thrown {
                 dex_mod
-            } else if finesse {
+            } else if finesse || monk_weapon {
                 str_mod.max(dex_mod)
             } else {
                 str_mod
@@ -1296,6 +1344,9 @@ impl<'a> Engine<'a> {
             let bonus = abil_mod + if proficient { pb } else { 0 } + w.bonus + atk_extra;
             let flat = abil_mod + w.bonus + dmg_extra;
             let mut damage = w.damage.clone();
+            if monk_weapon && die_size(&damage).is_some_and(|d| d < martial_die) {
+                damage = format!("1d{martial_die}");
+            }
             if flat != 0 {
                 damage = format!("{damage} {} {}", if flat > 0 { "+" } else { "-" }, flat.abs());
             }
@@ -1331,13 +1382,21 @@ impl<'a> Engine<'a> {
                 notes,
             });
         }
-        // Unarmed strike is always available.
-        let unarmed_dmg = 1 + str_mod + dmg_melee;
+        // Unarmed strike is always available: 1 + Str, or with Martial Arts
+        // the martial arts die + the better of Str and Dex.
         let unarmed_reach = crate::range::Reach::melee(self.num("attack.reach", 5).max(0) as u32);
+        let (unarmed_mod, unarmed_damage) = if martial_die > 0 {
+            let m = str_mod.max(dex_mod);
+            let flat = m + dmg_melee;
+            let dice = format!("1d{martial_die}");
+            (m, if flat == 0 { dice } else { format!("{dice} {} {}", if flat > 0 { "+" } else { "-" }, flat.abs()) })
+        } else {
+            (str_mod, (1 + str_mod + dmg_melee).max(1).to_string())
+        };
         self.sheet.attacks.push(AttackLine {
             name: "Unarmed Strike".into(),
-            bonus: str_mod + pb + atk_melee,
-            damage: unarmed_dmg.max(1).to_string(),
+            bonus: unarmed_mod + pb + atk_melee,
+            damage: unarmed_damage,
             damage_type: "bludgeoning".into(),
             range: unarmed_reach.describe(),
             reach: unarmed_reach,

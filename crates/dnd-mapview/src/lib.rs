@@ -102,6 +102,12 @@ pub struct DrawOpts<'a> {
     pub highlight_color: Option<Color32>,
     /// Draw the fog solid even for the DM ("what the players see").
     pub solid_fog: bool,
+    /// The map's picture (`MapView::picture`), loaded by the app: drawn to
+    /// fill the map in place of the drawn terrain.
+    pub picture: Option<egui::TextureId>,
+    /// Token pictures loaded by the app, by key (`TokenView::picture`). A
+    /// token whose picture isn't here (yet) is drawn as a figure.
+    pub token_pictures: Option<&'a HashMap<String, egui::TextureId>>,
 }
 
 /// Remembered between frames: where each token is on its way to.
@@ -269,19 +275,32 @@ pub fn draw(painter: &Painter, rect: Rect, cam: &Camera, view: &MapView, anim: &
         t != tile::ROCK && t != tile::UNKNOWN
     };
 
-    // ---- terrain
-    for y in y0..=y1 {
-        for x in x0..=x1 {
-            let t = view.tile(x, y);
-            if t != tile::UNKNOWN {
-                draw_tile(&p, cell(x, y), t, x, y, time, detail);
+    // ---- terrain: the map's picture, or squares drawn one by one
+    if let Some(tex) = opts.picture {
+        let whole = Rect::from_min_max(cam.to_screen(rect, 0.0, 0.0), cam.to_screen(rect, view.width as f32, view.height as f32));
+        p.image(tex, whole, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+        // squares the viewer has never seen stay dark under the fog
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                if view.tile(x, y) == tile::UNKNOWN {
+                    p.rect_filled(cell(x, y), 0.0, VOID);
+                }
+            }
+        }
+    } else {
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                let t = view.tile(x, y);
+                if t != tile::UNKNOWN {
+                    draw_tile(&p, cell(x, y), t, x, y, time, detail);
+                }
             }
         }
     }
     // ---- rock depth: a lit face where rock meets floor below it, and shadows on the floor
     let mut shadows = Mesh::default();
     let dark = |a: f32| alpha(Color32::BLACK, a);
-    for y in y0..=y1 {
+    for y in (y0..=y1).filter(|_| opts.picture.is_none()) {
         for x in x0..=x1 {
             let r = cell(x, y);
             if view.tile(x, y) == tile::ROCK {

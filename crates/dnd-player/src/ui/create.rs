@@ -367,7 +367,7 @@ fn grant_lines(
 /// choice allows. The picks of every origin sit on the draft in order,
 /// blank until chosen. Returns how many of this origin's are open.
 fn tools_section(ui: &mut egui::Ui, draft: &mut Character, rules: &dnd_core::Rules, species: Option<&dnd_core::Species>, class: Option<&dnd_core::Class>, second: Option<&dnd_core::Class>, background: Option<&dnd_core::Background>, only: &str) -> usize {
-    let (fixed, slots) = builder::tool_grants_with(rules, species, class, second, background);
+    let (fixed, slots) = builder::tool_grants_with(rules, species, class, &second.into_iter().collect::<Vec<_>>(), background);
     draft.tool_proficiencies.resize(slots.len(), String::new());
     // a pick that no longer fits its slot (another race, class or background) goes
     for (p, slot) in draft.tool_proficiencies.iter_mut().zip(&slots) {

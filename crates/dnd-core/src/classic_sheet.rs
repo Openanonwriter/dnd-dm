@@ -166,7 +166,7 @@ fn dots(on: u32) -> String {
 }
 
 /// The features, one line each with where they come from and their uses.
-fn feature_lines(s: &Sheet) -> Vec<String> {
+fn feature_lines(s: &Sheet, lib: &Library) -> Vec<String> {
     s.features
         .iter()
         .filter(|x| !x.answered_choice())
@@ -178,7 +178,13 @@ fn feature_lines(s: &Sheet) -> Vec<String> {
             if let Some(u) = x.uses {
                 notes.push(format!("{u}/{}", if x.recharge.is_empty() { "rest".to_string() } else { x.recharge.replace('_', " ") }));
             }
-            let picked = if x.chosen.is_empty() { String::new() } else { format!(": {}", x.chosen.join(", ")) };
+            // picks are ids: a spell's for a spell choice, else a feat's (a fighting style...)
+            let name_of = |id: &String| match &x.spell_choice {
+                Some(_) => lib.spells.get(id).map(|sp| sp.name.clone()),
+                None => lib.feats.get(id).map(|f| f.name.clone()),
+            }
+            .unwrap_or_else(|| id.clone());
+            let picked = if x.chosen.is_empty() { String::new() } else { format!(": {}", x.chosen.iter().map(name_of).collect::<Vec<_>>().join(", ")) };
             let notes = if notes.is_empty() { String::new() } else { format!(" <span class=\"k\">({})</span>", esc(&notes.join("; "))) };
             format!("<b>{}</b>{}{notes}", esc(&x.name), esc(&picked))
         })
@@ -219,7 +225,7 @@ fn feature_list_class(lines: &[String]) -> &'static str {
     FEATURE_SIZES[FEATURE_SIZES.len() - 1].0
 }
 
-fn page_one(h: &mut String, s: &Sheet, ch: Option<&Character>) {
+fn page_one(h: &mut String, s: &Sheet, ch: Option<&Character>, lib: &Library) {
     h.push_str("<div class=\"page full\">");
     header(
         h,
@@ -357,7 +363,7 @@ fn page_one(h: &mut String, s: &Sheet, ch: Option<&Character>) {
     h.push_str(&text_box("", &get(|c| &c.bonds), "Bonds"));
     h.push_str(&text_box("", &get(|c| &c.flaws), "Flaws"));
     h.push_str("</div>");
-    let lines = feature_lines(s);
+    let lines = feature_lines(s, lib);
     let feats: String = lines.iter().map(|l| format!("<li>{l}</li>")).collect();
     let _ = write!(h, "<div class=\"box grow\"><ul class=\"list {}\">{feats}</ul><div class=\"lab\">Features &amp; Traits</div></div>", feature_list_class(&lines));
     h.push_str("</div></div></div>");
@@ -528,7 +534,7 @@ pub fn picture_src(mime: &str, bytes: &[u8]) -> String {
 fn sheet_pages(s: &Sheet, ch: Option<&Character>, portrait: Option<&str>, lib: &Library) -> String {
     let mut h = String::new();
     let _ = write!(h, "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>{} - Character Sheet</title><style>{CSS}</style></head><body>", esc(&s.name));
-    page_one(&mut h, s, ch);
+    page_one(&mut h, s, ch, lib);
     page_two(&mut h, s, ch, portrait);
     if !s.spellcasting.is_empty() || !s.spells_known.is_empty() || !s.spells_granted.is_empty() {
         page_three(&mut h, s, ch, lib);

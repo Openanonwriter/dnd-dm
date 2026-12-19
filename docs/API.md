@@ -44,7 +44,7 @@ not changed: a hidden ring still gives its +1.
 | GET | `/api/player/characters/{id}` |
 | GET | `/api/player/characters/{id}/sheet` |
 | GET | `/api/player/encounter` (alias of `/api/encounter`) |
-| PATCH | `/api/player/characters/{id}` — body is a `PlayerPatch` (any of `hp, death_saves, spells, conditions, exhaustion, inspiration, currency, inventory, notes, appearance, personality, ideals, bonds, flaws, backstory, player, custom`); needs the join code; returns the updated player view. Hidden items and DM notes are preserved server-side; an `inventory` list replaces only the visible items. |
+| PATCH | `/api/player/characters/{id}` — body is a `PlayerPatch` (any of `hp, death_saves, spells, conditions, exhaustion, inspiration, currency, inventory, notes, appearance, personality, ideals, bonds, flaws, backstory, player, custom, fate`); `fate` is `{thread, personalization, spend_twist}`: a thread is taken only while the character follows none and no other character follows it, and a Twist can only be spent (stages and rewards are the DM's); needs the join code; returns the updated player view. Hidden items and DM notes are preserved server-side; an `inventory` list replaces only the visible items. |
 
 ## Who is at the table (devices)
 
@@ -86,7 +86,9 @@ built in `[[devices]] made_all` (`made` is the latest).
 
 | method | path | notes |
 |--------|------|-------|
-| GET | `/api/player/builder` | → `{species, classes, subclasses, backgrounds, feats, items, item_entries, rules, start_level, spells}`: every non-hidden choice, item names (id → name) and the full item entries, the rules tables and every visible spell, enough to build and preview a character offline and to explain every pick. |
+| GET | `/api/player/builder` | → `{species, classes, subclasses, backgrounds, feats, items, item_entries, rules, start_level, spells, extras, fateweaving, fateweaving_book, fateweaving_taken}`: every non-hidden choice, item names (id → name) and the full item entries, the rules tables and every visible spell, enough to build and preview a character offline and to explain every pick. `extras` holds the books' own decks, tables and lists players may read, without their DM notes; `fateweaving` holds the Threads of Fate without their touchpoints, `fateweaving_book` the optional book they come from (the player app leaves them out while it is off), `fateweaving_taken` the threads characters already follow. |
+| GET | `/api/player/picture/{kind}/{id}` | The picture of a content entry players may read (`?entry=N`: the Nth entry of an extra). Never a hidden entry's or a creature's, and only a file beside the entry's own; needs the join code. |
+| GET | `/api/player/fate/{id}` | A Thread of Fate's symbol (PNG or JPEG); needs the join code. The player app asks only for threads in the options it shows, so none from a book the player has off. |
 | POST | `/api/player/abilities/roll` | body `{device_id}`. The server rolls 4d6-drop-lowest six times, stores the set on the device, writes it to the campaign log and returns the `Seat`. Calling again returns the same set until the DM clears it (↻ on the device's row). 403 while the game is live. |
 | POST | `/api/player/characters` | body `{device_id, character, gear}`; needs the join code and a registered device. 403 while the game is live, 409 if the DM assigned this device its character, 400 with a readable reason if a choice is not legal. Returns 201 and the new `Seat`; the character is assigned to the device. With `add: true` (current apps) the upload is a new character and the player's others stay; `replace: "<id>"` updates one of the player's own characters instead (409 if it isn't theirs). Without `add` (older apps), if the device already plays a character it made, that one is replaced. The player app calls this by itself whenever a finished draft changes, so a run of replacements under the same name leaves one "updated their character" line in the log instead of one per change. |
 
@@ -139,7 +141,9 @@ See `docs/MAPS.md`. `GET /api/encounter` no longer carries the map's content
 
 | method | path | notes |
 |--------|------|-------|
-| GET | `/api/player/map?device=<device_id>` | → `MapView`: what that device's character may know. `cells` (terrain rows, `?` = never seen), `seen` (`0` never, `1` remembered, `2` in view), `light` (`0` dark, `1` dim, `2` bright), `walls`, `lights`, `props`, `markers`, `tokens` (`mine` = this player may move it). Without a device, the whole party's view. |
+| GET | `/api/player/map?device=<device_id>` | → `MapView`: what that device's character may know. `cells` (terrain rows, `?` = never seen), `seen` (`0` never, `1` remembered, `2` in view), `light` (`0` dark, `1` dim, `2` bright), `walls`, `lights`, `props`, `markers`, `tokens` (`mine` = this player may move it), `picture` (the picture drawn under the map, when it has one). Without a device, the whole party's view. |
+| GET | `/api/player/map/picture` | The picture under the map in play (`picture` in the `MapView` names it), as PNG, JPEG or WebP; needs the join code. 404 when it has none. |
+| GET | `/api/player/token/{key}` | A token's picture (PNG, JPEG or WebP), by the `picture` of a token in the `MapView`; needs the join code. Only for a token on the map that the party can see right now: 404 for a hidden one or any other. In the `MapView`, a token's `picture` is empty for a drawn figure, and `top_down` says the picture is seen from above (turn it the way the token faces) rather than a round portrait. |
 | POST | `/api/player/map/move` | body `{device_id, x, y}`; needs the join code. Walks the device's own character there. 409 with the reason when there is no way, it is too far or someone is standing there; 403 when it is not their turn. → `{feet, map}`. |
 | POST | `/api/player/map/door` | body `{device_id, x, y}` (a point in squares). Opens or closes the door nearest that point if the character is next to it and it is not locked. → `{feet: 0, map}`. |
 

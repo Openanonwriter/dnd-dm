@@ -4,8 +4,14 @@ pub mod content;
 pub mod dashboard;
 pub mod editors;
 pub mod encounter;
+pub mod fateweaving;
+pub mod pictures;
+pub mod soundboard;
+pub mod sounds;
 pub mod map;
 pub mod setting;
+pub mod setting_maps;
+pub mod tarot;
 pub mod theme;
 
 use eframe::egui;

@@ -70,6 +70,7 @@ fn a_character_exports_as_a_5e_sheet_a_cheat_sheet_and_a_stat_block() {
         assert!(block.contains(part), "missing {part:?}");
     }
     assert!(block.contains("(3d6"), "hit points with their dice: {}", &block[block.find("Hit Points").unwrap()..][..80]);
+    assert!(block.contains("<body><div class=\"block\">"), "a short stat block keeps the full size");
     if let Ok(dir) = std::env::var("DND_EXPORT_SAMPLES") {
         let dir = std::path::PathBuf::from(dir);
         std::fs::write(dir.join("sheet.html"), &sheet).unwrap();
@@ -238,7 +239,12 @@ fn every_class_has_a_subclass_and_every_reference_resolves() {
             assert!(lib.spells.contains_key(sp), "{owner}: {} grants unknown spell {sp}", f.name);
         }
         if !f.options.is_empty() {
-            assert!(lib.feats.values().any(|x| x.tags.contains(&f.options)), "{owner}: {} has no '{}' options", f.name, f.options);
+            assert!(!dnd_core::builder::feature_options(&lib, &f.options).is_empty(), "{owner}: {} has no '{}' options", f.name, f.options);
+            if let Some(list) = f.options.strip_prefix("feat:") {
+                for id in list.split(',').map(str::trim) {
+                    assert!(lib.feats.contains_key(id), "{owner}: {} offers unknown option {id}", f.name);
+                }
+            }
         }
     }
     for feat in lib.feats.values() {
@@ -677,4 +683,216 @@ fn a_packs_setting_reaches_the_player_app_with_its_entries() {
     // the phone rebuilds a library from the options it was sent, settings and all
     let back = dnd_core::builder::library_from_options(&opts);
     assert_eq!(back.setting_of(Kind::Species, "giff"), "Spelljammer");
+}
+
+#[test]
+fn an_optional_book_stays_out_of_the_builder_until_it_is_turned_on() {
+    let root = std::env::temp_dir().join(format!("dnd-optional-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let hb = root.join("homebrew");
+    // a Kickstarter book in a folder of optional books: the folder's pack.toml says optional
+    std::fs::create_dir_all(hb.join("Optional/KICK/species")).unwrap();
+    std::fs::create_dir_all(hb.join("Optional/KICK/feats")).unwrap();
+    std::fs::write(hb.join("Optional/pack.toml"), "name = \"Optional\"\noptional = true\n").unwrap();
+    std::fs::write(hb.join("Optional/KICK/pack.toml"), "name = \"Kickstarter Book\"\n").unwrap();
+    std::fs::write(hb.join("Optional/KICK/species/moth.toml"), "id = \"mothfolk\"\nname = \"Mothfolk\"\n").unwrap();
+    std::fs::write(hb.join("Optional/KICK/feats/glow.toml"), "id = \"glow\"\nname = \"Glow\"\n").unwrap();
+    // a book that replaces a base entry by id keeps the replacement in, or both would be gone
+    std::fs::write(hb.join("Optional/KICK/species/human.toml"), "id = \"human\"\nname = \"Human (Kickstarter)\"\n").unwrap();
+    let lib = Library::load_packs(&[content_dir(), hb.clone()]);
+    let _ = std::fs::remove_dir_all(&root);
+
+    assert_eq!(lib.optional_book(Kind::Species, "mothfolk"), "Kickstarter Book");
+    assert_eq!(lib.optional_book(Kind::Feat, "glow"), "Kickstarter Book");
+    assert_eq!(lib.optional_book(Kind::Species, "human"), "", "a replacement is never left out");
+    assert_eq!(lib.optional_book(Kind::Species, "elf"), "");
+
+    let opts = dnd_core::builder::builder_options(&lib, 1);
+    assert_eq!(opts.optional_books().into_iter().collect::<Vec<_>>(), ["Kickstarter Book"]);
+    let has = |o: &dnd_core::api::BuilderOptions, id: &str| o.species.iter().any(|s| s.id == id);
+    // off: gone from what the builder offers; the rest stays
+    let off = opts.with_books(&[]);
+    assert!(!has(&off, "mothfolk") && !off.feats.iter().any(|f| f.id == "glow"));
+    assert!(has(&off, "human") && has(&off, "elf"));
+    // on: there
+    let on = opts.with_books(&["Kickstarter Book".to_string()]);
+    assert!(has(&on, "mothfolk") && on.feats.iter().any(|f| f.id == "glow"));
+    // the phone rebuilds a library from the options it was sent, books and all
+    let back = dnd_core::builder::library_from_options(&opts);
+    assert_eq!(back.optional_book(Kind::Species, "mothfolk"), "Kickstarter Book");
+}
+
+#[test]
+fn a_background_skill_pick_is_offered_checked_and_granted() {
+    let mut lib = Library::load_packs(&[content_dir()]);
+    let mut bg = lib.backgrounds.get("acolyte").unwrap().clone();
+    bg.id = "stalker".into();
+    bg.name = "Stalker".into();
+    bg.skill_proficiencies = vec!["stealth".into()];
+    bg.skill_choices = SkillChoice { count: 1, from: vec!["arcana".into(), "history".into(), "religion".into(), "nature".into()] };
+    lib.insert(Entry::Background(bg), None);
+
+    let camp = Campaign::new("T");
+    let mut up = Character::new("", "Bran");
+    up.species = "human".into();
+    up.background = "stalker".into();
+    up.classes = vec![ClassLevel { class: "fighter".into(), level: 1, ..Default::default() }];
+    up.base_abilities = Abilities { str: 15, dex: 14, con: 13, int: 12, wis: 10, cha: 8 };
+    up.ability_method = "standard_array".into();
+    up.skill_proficiencies = vec!["athletics".into(), "perception".into()];
+    let cx = dnd_core::builder::UploadContext { start_level: 1, ..Default::default() };
+
+    // the pick shows on the sheet, offering only the four skills
+    let ch = dnd_core::builder::prepare_player_character(&lib, &camp, "Sam", &up, &cx).unwrap();
+    let s = derive(&ch, &lib);
+    let line = s.features.iter().find(|f| f.name == "Stalker Skill").expect("the skill pick");
+    let offered: Vec<String> = dnd_core::builder::feature_options(&lib, &line.options).iter().map(|f| f.id.clone()).collect();
+    assert_eq!(offered, ["skill_arcana", "skill_history", "skill_nature", "skill_religion"]);
+
+    // a skill off the list is dropped, one on it is kept and trained
+    up.choices.insert("Stalker Skill".into(), vec!["skill_acrobatics".into()]);
+    let r = dnd_core::builder::prepare_player_character(&lib, &camp, "Sam", &up, &cx);
+    assert!(r.map(|ch| ch.choices.get("Stalker Skill").map_or(true, |v| v.is_empty())).unwrap_or(true));
+    up.choices.insert("Stalker Skill".into(), vec!["skill_history".into()]);
+    let ch = dnd_core::builder::prepare_player_character(&lib, &camp, "Sam", &up, &cx).unwrap();
+    let s = derive(&ch, &lib);
+    assert!(s.warnings.is_empty(), "{:?}", s.warnings);
+    for k in ["stealth", "history", "athletics", "perception"] {
+        assert!(s.skills.iter().any(|x| x.key == k && x.trained), "{k}");
+    }
+    assert!(!s.skills.iter().any(|x| x.key == "arcana" && x.trained));
+}
+
+#[test]
+fn a_background_tool_pick_is_offered_and_granted() {
+    let mut lib = Library::load_packs(&[content_dir()]);
+    let mut bg = lib.backgrounds.get("acolyte").unwrap().clone();
+    bg.id = "dweller".into();
+    bg.name = "Dweller".into();
+    bg.tool_choices = ToolChoice { count: 1, from: vec![] };
+    lib.insert(Entry::Background(bg.clone()), None);
+
+    let mut ch = Character::new("x", "X");
+    ch.species = "human".into();
+    ch.background = "dweller".into();
+    ch.classes = vec![ClassLevel { class: "fighter".into(), level: 1, ..Default::default() }];
+    let s = derive(&ch, &lib);
+    let line = s.features.iter().find(|f| f.name == "Dweller Tool").expect("the tool pick");
+    // any tool of the rules
+    assert_eq!(dnd_core::builder::feature_options(&lib, &line.options).len(), lib.rules.tools.len());
+    ch.choices.insert("Dweller Tool".into(), vec!["tool_navigators_tools".into()]);
+    let s = derive(&ch, &lib);
+    assert!(s.warnings.is_empty(), "{:?}", s.warnings);
+    assert!(s.proficiencies.tools.iter().any(|t| t.to_lowercase().contains("navigator")), "{:?}", s.proficiencies.tools);
+
+    // a list of tools offers only those
+    bg.tool_choices.from = vec!["Herbalism kit".into(), "Navigator's tools".into()];
+    lib.insert(Entry::Background(bg), None);
+    let s = derive(&ch, &lib);
+    let line = s.features.iter().find(|f| f.name == "Dweller Tool").unwrap();
+    let ids: Vec<String> = dnd_core::builder::feature_options(&lib, &line.options).iter().map(|f| f.id.clone()).collect();
+    assert_eq!(ids, ["tool_herbalism_kit", "tool_navigators_tools"]);
+}
+
+#[test]
+fn magical_secrets_offers_any_list_up_to_the_level_it_names() {
+    let lib = Library::load_packs(&[content_dir()]);
+    let mut ch = Character::new("x", "X");
+    ch.species = "human".into();
+    ch.classes = vec![ClassLevel { class: "bard".into(), subclass: Some("lore".into()), level: 18, ..Default::default() }];
+    let s = derive(&ch, &lib);
+    let picks: Vec<&dnd_core::sheet::FeatureLine> = s.features.iter().filter(|f| f.name.contains("Magical Secrets")).collect();
+    assert_eq!(picks.len(), 4, "10th, 14th, 18th and the College of Lore's");
+    let secrets = picks.iter().find(|f| f.name == "Magical Secrets").unwrap().spell_choice.clone().unwrap();
+    assert_eq!(secrets.describe(), "2 spells of 5th level or lower");
+    let offered = dnd_core::builder::spell_choice_options(&lib, &secrets);
+    assert!(offered.iter().any(|sp| sp.level == 0) && offered.iter().any(|sp| sp.level == 5));
+    assert!(offered.iter().all(|sp| sp.level <= 5));
+    assert!(offered.iter().any(|sp| sp.id == "fireball"), "from any class's list");
+    // a warlock's arcana: one pick per spell level
+    ch.classes = vec![ClassLevel { class: "warlock".into(), level: 17, ..Default::default() }];
+    let s = derive(&ch, &lib);
+    let levels: Vec<u32> = s.features.iter().filter(|f| f.name.starts_with("Mystic Arcanum")).filter_map(|f| f.spell_choice.as_ref().map(|c| c.level)).collect();
+    assert_eq!(levels, [6, 7, 8, 9]);
+}
+
+/// The rules' multiclassing table, class by class: taking a 1st level in a
+/// class as a later class gives only these proficiencies, and the first
+/// class's saving throws stay the only ones.
+#[test]
+fn multiclassing_into_each_class_gives_only_what_the_rules_say() {
+    let lib = Library::load_packs(&[content_dir()]);
+    const LMS: &[&str] = &["light", "medium", "shields"];
+    const SM: &[&str] = &["martial", "simple"];
+    // class, armor, weapons, tools given, tool picks, skill picks, prerequisite
+    let table: &[(&str, &[&str], &[&str], &[&str], usize, usize, &str)] = &[
+        ("barbarian", &["shields"], SM, &[], 0, 0, "Strength 13"),
+        ("bard", &["light"], &[], &[], 1, 1, "Charisma 13"),
+        ("cleric", LMS, &[], &[], 0, 0, "Wisdom 13"),
+        ("druid", LMS, &[], &[], 0, 0, "Wisdom 13"),
+        ("fighter", LMS, SM, &[], 0, 0, "Strength 13 or Dexterity 13"),
+        ("monk", &[], &["shortsword", "simple"], &[], 0, 0, "Dexterity 13 and Wisdom 13"),
+        ("paladin", LMS, SM, &[], 0, 0, "Strength 13 and Charisma 13"),
+        ("ranger", LMS, SM, &[], 0, 1, "Dexterity 13 and Wisdom 13"),
+        ("rogue", &["light"], &[], &["thieves'_tools"], 0, 1, "Dexterity 13"),
+        ("sorcerer", &[], &[], &[], 0, 0, "Charisma 13"),
+        ("warlock", &["light"], &["simple"], &[], 0, 0, "Charisma 13"),
+        ("wizard", &[], &[], &[], 0, 0, "Intelligence 13"),
+    ];
+    assert_eq!(table.len(), lib.classes.len(), "every class is in the table");
+    let lower = |v: &[String]| -> std::collections::BTreeSet<String> { v.iter().map(|s| s.to_lowercase()).collect() };
+    for (id, armor, weapons, tools, tool_picks, skills, prereq) in table {
+        let class = lib.classes.get(*id).unwrap_or_else(|| panic!("no class {id}"));
+        let first_id = if *id == "wizard" { "sorcerer" } else { "wizard" };
+        let mut ch = Character::new("x", "X");
+        ch.species = "human".into();
+        ch.classes = vec![ClassLevel { class: first_id.into(), level: 1, ..Default::default() }];
+        let alone = derive(&ch, &lib);
+        ch.classes.push(ClassLevel { class: id.to_string(), level: 1, ..Default::default() });
+        let both = derive(&ch, &lib);
+        let added = |a: &[String], b: &[String]| -> Vec<String> { lower(b).difference(&lower(a)).cloned().collect() };
+        assert_eq!(added(&alone.proficiencies.armor, &both.proficiencies.armor), *armor, "{id}: armor");
+        assert_eq!(added(&alone.proficiencies.weapons, &both.proficiencies.weapons), *weapons, "{id}: weapons");
+        assert_eq!(added(&alone.proficiencies.tools, &both.proficiencies.tools), *tools, "{id}: tools");
+        let first = lib.classes.get(first_id).unwrap();
+        let (_, slots) = dnd_core::builder::tool_grants_with(&lib.rules, None, Some(first), &[class], None);
+        assert_eq!(slots.iter().filter(|s| s.from == class.name).count(), *tool_picks, "{id}: tool picks");
+        assert_eq!(dnd_core::builder::class_skill_picks(class, false, &lib.rules).0, *skills, "{id}: skill picks");
+        assert_eq!(class.multiclass_prerequisite, *prereq, "{id}: prerequisite");
+        let saves = |s: &dnd_core::sheet::Sheet| -> Vec<String> { s.saves.iter().filter(|x| x.proficient).map(|x| x.key.clone()).collect() };
+        assert_eq!(saves(&both), saves(&alone), "{id}: only the first class's saving throws");
+        // a later class's 1st level: the hit die's average, not the whole die
+        let con = both.abilities.modifier("con");
+        assert_eq!(both.hp_max - alone.hp_max, dnd_core::builder::hit_die_average(class.hit_die) as i32 + con, "{id}: hit points");
+        // no class feature of 1st level hands out a proficiency pick of its own
+        for f in class.features.iter().filter(|f| f.level == 1) {
+            assert!(!f.options.contains("tool_") && !f.options.contains("skill_") && !f.options.contains("language_"), "{id}: {} gives proficiencies to every multiclass", f.name);
+        }
+    }
+
+    // the bard's three instruments are for a 1st-level bard; a third class gets its own one too
+    let bard = lib.classes.get("bard").unwrap();
+    let (wizard, fighter) = (lib.classes.get("wizard").unwrap(), lib.classes.get("fighter").unwrap());
+    assert_eq!(dnd_core::builder::tool_grants(&lib.rules, None, Some(bard), None).1.len(), 3);
+    let (_, slots) = dnd_core::builder::tool_grants_with(&lib.rules, None, Some(wizard), &[fighter, bard], None);
+    assert_eq!(slots.len(), 1);
+    assert_eq!(slots[0].options.len(), 10, "one musical instrument");
+}
+
+/// Spell slots of a multiclassed caster: full casters count every level,
+/// paladins and rangers half (rounded down), warlocks keep their own pact
+/// slots apart.
+#[test]
+fn a_multiclassed_caster_shares_one_table_of_slots() {
+    let lib = Library::load_packs(&[content_dir()]);
+    let slots = |classes: &[(&str, Option<&str>, u32)]| -> Vec<u32> {
+        let mut ch = Character::new("x", "X");
+        ch.species = "human".into();
+        ch.classes = classes.iter().map(|(c, s, l)| ClassLevel { class: c.to_string(), subclass: s.map(|s| s.to_string()), level: *l, ..Default::default() }).collect();
+        derive(&ch, &lib).spell_slots.into_iter().filter(|n| *n > 0).collect()
+    };
+    assert_eq!(slots(&[("paladin", None, 2), ("sorcerer", None, 3)]), [4, 3], "1 + 3: a 4th-level caster");
+    assert_eq!(slots(&[("ranger", None, 1), ("wizard", None, 1)]), [2], "a 1st-level ranger adds nothing");
+    assert_eq!(slots(&[("paladin", None, 5), ("ranger", None, 5)]), [4, 3], "2 + 2");
+    assert_eq!(slots(&[("warlock", None, 2), ("sorcerer", None, 1)]), [2], "pact slots stay apart");
 }

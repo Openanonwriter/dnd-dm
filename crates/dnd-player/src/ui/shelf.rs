@@ -223,6 +223,25 @@ pub fn homebrew(app: &mut PlayerApp, ui: &mut egui::Ui) {
     if !app.homebrew_files.is_empty() {
         ui.label(theme::muted("A DM's server only takes a character that uses homebrew if the DM has the same homebrew.").small());
     }
+    optional_books(app, ui);
+}
+
+/// The optional books (a Kickstarter supplement, a friend's homebrew): off
+/// until the player turns one on, then its races, classes, feats, spells and
+/// items show in the builder and Browse.
+fn optional_books(app: &mut PlayerApp, ui: &mut egui::Ui) {
+    if app.optional_books.is_empty() {
+        return;
+    }
+    theme::section(ui, "Optional books");
+    ui.label(theme::muted("Off until you turn them on. A book that is on shows in the builder and Browse for every game; the DM still decides what their campaign allows.").small());
+    let books: Vec<String> = app.optional_books.iter().cloned().collect();
+    for book in books {
+        let mut on = app.book_on(&book);
+        if ui.checkbox(&mut on, egui::RichText::new(&book).size(16.0)).changed() {
+            app.set_book(&book, on);
+        }
+    }
 }
 
 /// The Export pop-up of a character: print (or save as PDF) a stat block

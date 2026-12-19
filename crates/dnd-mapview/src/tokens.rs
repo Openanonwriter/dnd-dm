@@ -96,12 +96,50 @@ fn outfit(t: &TokenView) -> (Color32, Color32) {
     }
 }
 
-fn draw_one(p: &Painter, c: Pos2, s: f32, t: &TokenView, facing: f32, walking: bool, time: f64, selected: bool, held: bool) {
+/// A picture filling a circle of radius `r` around `c` (whatever its shape,
+/// the corners are left off), tinted.
+fn picture_circle(p: &Painter, tex: egui::TextureId, c: Pos2, r: f32, tint: Color32) {
+    let mut mesh = egui::Mesh::with_texture(tex);
+    mesh.colored_vertex(c, tint);
+    mesh.vertices[0].uv = egui::pos2(0.5, 0.5);
+    let n = 48u32;
+    for i in 0..=n {
+        let a = i as f32 / n as f32 * std::f32::consts::TAU;
+        let (dx, dy) = (a.cos(), a.sin());
+        mesh.vertices.push(egui::epaint::Vertex { pos: c + vec2(dx, dy) * r, uv: egui::pos2(0.5 + dx * 0.5, 0.5 + dy * 0.5), color: tint });
+        if i > 0 {
+            mesh.add_triangle(0, i, i + 1);
+        }
+    }
+    p.add(Shape::mesh(mesh));
+}
+
+/// A picture `side` across, centred on `c`, turned by `angle` (radians).
+fn picture_turned(p: &Painter, tex: egui::TextureId, c: Pos2, side: f32, angle: f32, tint: Color32) {
+    let mut mesh = egui::Mesh::with_texture(tex);
+    let (cos, sin) = (angle.cos(), angle.sin());
+    let h = side / 2.0;
+    for (dx, dy, u, v) in [(-h, -h, 0.0, 0.0), (h, -h, 1.0, 0.0), (h, h, 1.0, 1.0), (-h, h, 0.0, 1.0)] {
+        let pos = c + vec2(dx * cos - dy * sin, dx * sin + dy * cos);
+        mesh.vertices.push(egui::epaint::Vertex { pos, uv: egui::pos2(u, v), color: tint });
+    }
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    p.add(Shape::mesh(mesh));
+}
+
+/// Which way a top-down picture faces before it is turned: down the map,
+/// toward whoever looks at it, as top-down token art is drawn.
+const PICTURE_FACING: f32 = std::f32::consts::FRAC_PI_2;
+
+#[allow(clippy::too_many_arguments)]
+fn draw_one(p: &Painter, c: Pos2, s: f32, t: &TokenView, pic: Option<egui::TextureId>, facing: f32, walking: bool, time: f64, selected: bool, held: bool) {
     let seed = key_of(&t.id);
     let wob = hash01(seed as i32, (seed >> 32) as i32, 3) * std::f32::consts::TAU;
-    let breathe = 1.0 + 0.018 * (time as f32 * 2.2 + wob).sin();
+    // a picture doesn't breathe: it is a printed token, not a figure
+    let breathe = if pic.is_some() { 1.0 } else { 1.0 + 0.018 * (time as f32 * 2.2 + wob).sin() };
     let step = if walking { (time as f32 * 14.0).sin() } else { 0.0 };
-    let r = s * t.size as f32 * 0.43 * breathe * if held { 1.12 } else { 1.0 };
+    let r = s * t.size as f32 * if pic.is_some() { 0.47 } else { 0.43 } * breathe * if held { 1.12 } else { 1.0 };
     let fade = if t.hidden { 0.45 } else { 1.0 };
     let team = match t.kind.as_str() {
         "pc" => Color32::from_rgb(64, 138, 236),
@@ -124,6 +162,19 @@ fn draw_one(p: &Painter, c: Pos2, s: f32, t: &TokenView, facing: f32, walking: b
     // shadow, further away while it is held in the air
     let lift = if held { 0.24 } else { 0.1 };
     p.add(Shape::convex_polygon(ellipse(c + vec2(r * lift, r * (lift + 0.06)), r, r * 0.92, 0.0), alpha(Color32::BLACK, 0.4 * fade), Stroke::NONE));
+    if let Some(tex) = pic {
+        let edge = Stroke::new((s * 0.04).max(1.5), dim(team));
+        if t.top_down {
+            // a miniature on a thin base of its side's colour, turned the way it goes
+            p.circle_filled(c, r * 0.92, alpha(shade(team, 0.42), 0.55 * fade));
+            p.circle_stroke(c, r * 0.92, edge);
+            picture_turned(p, tex, c + vec2(0.0, -r * 0.04 * step.abs()), r * 2.0 / 0.94, facing - PICTURE_FACING, dim(Color32::WHITE));
+        } else {
+            // a printed round token, edged in its side's colour
+            picture_circle(p, tex, c, r, dim(Color32::WHITE));
+            p.circle_stroke(c, r, edge);
+        }
+    } else {
     // base
     p.circle_filled(c, r, dim(shade(team, 0.42)));
     p.circle_stroke(c, r, Stroke::new((s * 0.06).max(2.0), dim(team)));
@@ -151,6 +202,7 @@ fn draw_one(p: &Painter, c: Pos2, s: f32, t: &TokenView, facing: f32, walking: b
         p.circle_filled(body + fwd * r * 0.06, r * 0.23, dim(skin));
         // hair at the back of the head
         p.add(Shape::convex_polygon(ellipse(body - fwd * r * 0.03, r * 0.16, r * 0.22, facing), dim(shade(cloth, 0.5)), Stroke::NONE));
+    }
     }
 
     // health ring
@@ -249,6 +301,7 @@ pub fn draw_all(p: &Painter, rect: Rect, cam: &Camera, view: &MapView, anim: &mu
             continue;
         }
         let _: Vec2 = c.to_vec2();
-        draw_one(p, c, cam.zoom, t, a.facing, a.moving(time), time, opts.selected == Some(t.id.as_str()), held.is_some());
+        let pic = if t.picture.is_empty() { None } else { opts.token_pictures.and_then(|m| m.get(&t.picture)).copied() };
+        draw_one(p, c, cam.zoom, t, pic, a.facing, a.moving(time), time, opts.selected == Some(t.id.as_str()), held.is_some());
     }
 }

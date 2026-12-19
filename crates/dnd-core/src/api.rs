@@ -227,12 +227,70 @@ pub struct BuilderOptions {
     /// then the id). The apps group these after the general options.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub settings: BTreeMap<String, String>,
+    /// The optional book of each entry from one (a pack with `optional =
+    /// true`), keyed like `settings`. The player app leaves these out until
+    /// the player turns their book on.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub optional: BTreeMap<String, String>,
+    /// Books' own decks, tables and lists players may read (not DM only),
+    /// without their DM notes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extras: Vec<crate::model::Extra>,
+    /// The Threads of Fate as players may see them: no touchpoints, no
+    /// placements (see [`crate::fateweaving`]).
+    #[serde(default, skip_serializing_if = "crate::fateweaving::Fateweaving::is_empty")]
+    pub fateweaving: crate::fateweaving::Fateweaving,
+    /// The optional book the Threads of Fate come from, or "" when they
+    /// aren't from one. Like the book's entries, they stay out until the
+    /// player turns it on.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub fateweaving_book: String,
+    /// Threads of Fate characters in the campaign already follow (filled
+    /// by the server, which also refuses them).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fateweaving_taken: Vec<String>,
 }
 
 impl BuilderOptions {
     /// The setting an entry belongs to, or "" for general content.
     pub fn setting(&self, kind: crate::model::Kind, id: &str) -> &str {
         self.settings.get(&format!("{}:{id}", kind.folder())).map(String::as_str).unwrap_or("")
+    }
+
+    /// The optional book an entry comes from, or "" when it isn't from one.
+    pub fn optional_book(&self, kind: crate::model::Kind, id: &str) -> &str {
+        self.optional.get(&format!("{}:{id}", kind.folder())).map(String::as_str).unwrap_or("")
+    }
+
+    /// Every optional book these options have entries from, by name.
+    pub fn optional_books(&self) -> std::collections::BTreeSet<String> {
+        self.optional.values().chain(std::iter::once(&self.fateweaving_book).filter(|b| !b.is_empty())).cloned().collect()
+    }
+
+    /// These options without the entries of the optional books not in `on`.
+    /// A class's spell list, a feature's picks and the starting gear only
+    /// ever name what is left, so nothing from a book that is off shows.
+    pub fn with_books(&self, on: &[String]) -> BuilderOptions {
+        use crate::model::Kind;
+        let keep = |kind: Kind, id: &str| {
+            let b = self.optional_book(kind, id);
+            b.is_empty() || on.iter().any(|o| o == b)
+        };
+        let mut o = self.clone();
+        o.species.retain(|x| keep(Kind::Species, &x.id));
+        o.classes.retain(|x| keep(Kind::Class, &x.id));
+        o.subclasses.retain(|x| keep(Kind::Subclass, &x.id));
+        o.backgrounds.retain(|x| keep(Kind::Background, &x.id));
+        o.feats.retain(|x| keep(Kind::Feat, &x.id));
+        o.spells.retain(|x| keep(Kind::Spell, &x.id));
+        o.item_entries.retain(|x| keep(Kind::Item, &x.id));
+        o.items.retain(|id, _| keep(Kind::Item, id));
+        o.extras.retain(|x| keep(Kind::Extra, &x.id));
+        // the Threads of Fate go with their book
+        if !self.fateweaving_book.is_empty() && !on.iter().any(|b| *b == self.fateweaving_book) {
+            o.fateweaving = Default::default();
+        }
+        o
     }
 }
 
@@ -342,6 +400,10 @@ pub struct PlayerPatch {
     /// Uses spent of limited features.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub uses: Option<BTreeMap<String, u32>>,
+    /// Their Thread of Fate: pick one, answer its questions, spend a Twist.
+    /// Applied by the server, which knows which threads are taken.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fate: Option<crate::fateweaving::FatePatch>,
 }
 
 impl PlayerPatch {
@@ -366,6 +428,8 @@ impl PlayerPatch {
             backstory: Some(c.backstory.clone()),
             player: Some(c.player.clone()),
             custom: Some(c.custom.clone()),
+            // fate goes as what changed (see `diff`): the server checks it
+            fate: None,
         }
     }
 }
@@ -379,7 +443,9 @@ impl PlayerPatch {
         macro_rules! changed {
             ($($f:ident),*) => { Self { $($f: if all.$f != was.$f { all.$f } else { None }),* } };
         }
-        changed!(hp, death_saves, spells, conditions, exhaustion, inspiration, currency, inventory, notes, appearance, personality, ideals, bonds, flaws, backstory, player, custom, uses)
+        let mut p = changed!(hp, death_saves, spells, conditions, exhaustion, inspiration, currency, inventory, notes, appearance, personality, ideals, bonds, flaws, backstory, player, custom, uses, fate);
+        p.fate = fate_diff(old.fate.as_ref(), new.fate.as_ref());
+        p
     }
 }
 
@@ -502,4 +568,25 @@ mod tests {
         assert_eq!(c.inventory[0].dm_notes, "nicked");
         assert!(c.inventory[1].hidden);
     }
+}
+
+/// A picture the DM is showing the table (`/api/player/shown`); its bytes
+/// are at `/api/player/shown/picture`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct ShownInfo {
+    pub seq: u64,
+    pub title: String,
+}
+
+/// What a player changed of their Thread of Fate: a thread picked, their
+/// answer, a Twist spent. Anything else of it is the DM's.
+fn fate_diff(old: Option<&crate::fateweaving::Fate>, new: Option<&crate::fateweaving::Fate>) -> Option<crate::fateweaving::FatePatch> {
+    let new = new?;
+    let old_thread = old.map(|f| f.thread.as_str()).unwrap_or("");
+    let p = crate::fateweaving::FatePatch {
+        thread: (old_thread.is_empty() && !new.thread.is_empty()).then(|| new.thread.clone()),
+        personalization: (old.map(|f| f.personalization.as_str()).unwrap_or("") != new.personalization).then(|| new.personalization.clone()),
+        spend_twist: new.twists < old.map(|f| f.twists).unwrap_or(0),
+    };
+    (p != Default::default()).then_some(p)
 }

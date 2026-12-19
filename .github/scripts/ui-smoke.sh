@@ -57,7 +57,7 @@ shot() {
     echo "FAIL  $name"
 }
 
-for view in dashboard content characters encounter map campaign; do
+for view in dashboard content characters encounter map setting campaign; do
     shot "dm-$view" DND_DM_CAMPAIGN="$work/campaign" DND_DM_VIEW="$view" "$dm"
 done
 for tab in build sheet inventory spells modifiers notes; do

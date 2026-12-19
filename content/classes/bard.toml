@@ -68,7 +68,20 @@ description = "Action: start a performance that lasts until the end of your next
 [[features]]
 name = "Magical Secrets"
 level = 10
-description = "Choose two spells from any class's spell list (cantrips allowed) of a level you can cast. They count as bard spells and toward your spells known. Two more at 14th level and two more at 18th. Ask the DM to add them to your known spells."
+description = "Choose two spells from any class's spell list (cantrips allowed) of a level you can cast. They count as bard spells and toward your spells known. Two more at 14th level and two more at 18th."
+spell_choice = { count = 2, level = 5, up_to = true }
+
+[[features]]
+name = "Magical Secrets (14th level)"
+level = 14
+description = "Two more spells from any class's spell list, of a level you can cast."
+spell_choice = { count = 2, level = 7, up_to = true }
+
+[[features]]
+name = "Magical Secrets (18th level)"
+level = 18
+description = "Two more spells from any class's spell list, of a level you can cast."
+spell_choice = { count = 2, level = 9, up_to = true }
 
 [[features]]
 name = "Superior Inspiration"

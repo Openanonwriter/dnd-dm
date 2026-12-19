@@ -5,7 +5,7 @@
 use crate::app::{PlayerApp, Screen};
 use crate::theme;
 use dnd_core::api::BuilderOptions;
-use dnd_core::model::ModOp;
+use dnd_core::model::{ExtraMode, ModOp};
 use dnd_core::sheet::ability_name;
 use dnd_core::{Feature, Kind, ABILITY_KEYS};
 
@@ -17,10 +17,12 @@ pub enum Topic {
     Class,
     Feats,
     Spells,
+    /// Books' own decks, tables and lists the DM lets players read.
+    Extras,
 }
 
 impl Topic {
-    pub const ALL: [Topic; 5] = [Topic::Background, Topic::Race, Topic::Class, Topic::Feats, Topic::Spells];
+    pub const ALL: [Topic; 6] = [Topic::Background, Topic::Race, Topic::Class, Topic::Feats, Topic::Spells, Topic::Extras];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -29,6 +31,7 @@ impl Topic {
             Topic::Class => "Class",
             Topic::Feats => "Feats",
             Topic::Spells => "Spells",
+            Topic::Extras => "Extras",
         }
     }
 
@@ -39,6 +42,7 @@ impl Topic {
             Topic::Class => "What your character does in a fight and how they grow with each level.",
             Topic::Feats => "Special talents you can take instead of raising your abilities.",
             Topic::Spells => "Magic, sorted by level, and which classes can learn each spell.",
+            Topic::Extras => "Decks, tables and lists from the books your DM uses.",
         }
     }
 }
@@ -67,6 +71,7 @@ pub fn open_at(app: &mut PlayerApp, spec: &str) {
         Some(Topic::Class) => "class",
         Some(Topic::Feats) => "feat",
         Some(Topic::Spells) => "spell",
+        Some(Topic::Extras) => "extra",
         None => return,
     };
     if !id.is_empty() {
@@ -106,18 +111,22 @@ pub fn show(app: &mut PlayerApp, ctx: &egui::Context) {
             area = area.vertical_scroll_offset(y);
         }
         theme::page_scroll(ui, area, 14, |ui| match app.browse_topic {
-            None => menu(app, ui),
+            None => menu(app, ui, !opts.extras.is_empty()),
             Some(t) => list(app, ui, &opts, t),
         });
         app.builder = Some(opts);
     });
 }
 
-fn menu(app: &mut PlayerApp, ui: &mut egui::Ui) {
+fn menu(app: &mut PlayerApp, ui: &mut egui::Ui, extras: bool) {
     ui.label(theme::muted("Not sure what to make? Read about everything a character can be built from.").small());
     ui.add_space(8.0);
     let wide = ui.available_width();
     for t in Topic::ALL {
+        // only when a book brings some players may read
+        if t == Topic::Extras && !extras {
+            continue;
+        }
         if ui.add(egui::Button::new(egui::RichText::new(t.label()).size(18.0)).min_size(egui::vec2(wide, 52.0))).clicked() {
             app.browse_topic = Some(t);
             app.browse_search.clear();
@@ -160,11 +169,21 @@ fn list(app: &mut PlayerApp, ui: &mut egui::Ui, opts: &BuilderOptions, topic: To
                 }
                 for b in idx.into_iter().map(|i| &opts.backgrounds[i]) {
                     shown += 1;
-                    let skills = names(&b.skill_proficiencies, |k| opts.rules.skill(k).map(|s| s.name.clone()));
+                    let mut skills = names(&b.skill_proficiencies, |k| opts.rules.skill(k).map(|s| s.name.clone()));
+                    if !b.skill_choices.is_none() {
+                        let from = names(&b.skill_choices.from, |k| opts.rules.skill(k).map(|s| s.name.clone()));
+                        let more = format!("{} more from {}", b.skill_choices.count, if from.is_empty() { "any".into() } else { from });
+                        skills = if skills.is_empty() { more } else { format!("{skills}; {more}") };
+                    }
                     let summary = if skills.is_empty() { String::new() } else { format!("skills: {skills}") };
-                    entry(app, ui, &format!("bg:{}", b.id), &b.name, &summary, |ui| {
+                    entry(app, ui, &format!("bg:{}", b.id), pic("backgrounds", &b.id, &b.picture), &b.name, &summary, |ui| {
                         para(ui, &b.description);
-                        fact(ui, "Tools", &b.tool_proficiencies.join(", "));
+                        let mut tools = b.tool_proficiencies.join(", ");
+                        if !b.tool_choices.is_none() {
+                            let more = format!("{} of your choice{}", b.tool_choices.count, if b.tool_choices.from.is_empty() { String::new() } else { format!(" from {}", b.tool_choices.from.join(", ")) });
+                            tools = if tools.is_empty() { more } else { format!("{tools}; {more}") };
+                        }
+                        fact(ui, "Tools", &tools);
                         let mut langs = b.languages.join(", ");
                         if b.language_choices > 0 {
                             let more = format!("{} of your choice", b.language_choices);
@@ -204,7 +223,7 @@ fn list(app: &mut PlayerApp, ui: &mut egui::Ui, opts: &BuilderOptions, topic: To
                     if s.darkvision > 0 {
                         summary.push(format!("darkvision {} ft.", s.darkvision));
                     }
-                    entry(app, ui, &format!("race:{}", s.id), &s.name, &summary.join(" · "), |ui| {
+                    entry(app, ui, &format!("race:{}", s.id), pic("species", &s.id, &s.picture), &s.name, &summary.join(" · "), |ui| {
                         para(ui, &s.description);
                         fact(ui, "Ability bonuses", &bonuses.join(", "));
                         fact(ui, "Size", &s.size);
@@ -234,7 +253,7 @@ fn list(app: &mut PlayerApp, ui: &mut egui::Ui, opts: &BuilderOptions, topic: To
                     if c.spellcasting.is_some() {
                         summary.push("casts spells".into());
                     }
-                    entry(app, ui, &format!("class:{}", c.id), &c.name, &summary.join(" · "), |ui| {
+                    entry(app, ui, &format!("class:{}", c.id), pic("classes", &c.id, &c.picture), &c.name, &summary.join(" · "), |ui| {
                         para(ui, &c.description);
                         fact(ui, "Saving throws", &c.saving_throws.iter().map(|a| ability_name(a)).collect::<Vec<_>>().join(", "));
                         fact(ui, "Armor", &c.armor_proficiencies.join(", "));
@@ -281,6 +300,43 @@ fn list(app: &mut PlayerApp, ui: &mut egui::Ui, opts: &BuilderOptions, topic: To
                 }
             }
         }
+        Topic::Extras => {
+            let items = opts.extras.iter().enumerate().filter(|(_, x)| hit(&x.name)).map(|(i, x)| (x.id.clone(), i)).collect();
+            for (gi, (world, idx)) in groups(Kind::Extra, items).into_iter().enumerate() {
+                if !world.is_empty() {
+                    crate::ui::setting_heading(ui, &world, gi == 1);
+                }
+                for x in idx.into_iter().map(|i| &opts.extras[i]) {
+                    shown += 1;
+                    let key = format!("extra:{}", x.id);
+                    let summary = match x.mode {
+                        ExtraMode::Table => format!("a table rolled with {} · {} entries", x.table_die(), x.entries.len()),
+                        ExtraMode::Deck => format!("a deck of {}", x.entries.len()),
+                        ExtraMode::List => format!("a list of {}", x.entries.len()),
+                    };
+                    // its entries' pictures, once it is open
+                    let pics: Vec<Option<egui::TextureHandle>> = if app.browse_open.contains(&key) {
+                        x.entries.iter().enumerate().map(|(n, e)| if e.picture.is_empty() { None } else { entry_picture(app, ui.ctx(), ("extras", &x.id, Some(n))) }).collect()
+                    } else {
+                        Vec::new()
+                    };
+                    entry(app, ui, &key, pic("extras", &x.id, &x.picture), &x.name, &summary, |ui| {
+                        para(ui, &x.description);
+                        for (n, e) in x.entries.iter().enumerate() {
+                            ui.add_space(4.0);
+                            let roll = if x.mode == ExtraMode::Table && !e.roll.is_empty() { format!("{}  ", e.roll) } else { String::new() };
+                            ui.label(egui::RichText::new(format!("{roll}{}", e.name)).strong().color(theme::ORANGE));
+                            if let Some(Some(t)) = pics.get(n) {
+                                let s = t.size_vec2();
+                                let fit = (ui.available_width().min(200.0) / s.x).min(240.0 / s.y).min(1.0);
+                                ui.add(egui::Image::new(t).fit_to_exact_size(s * fit).corner_radius(6.0));
+                            }
+                            para(ui, &e.text);
+                        }
+                    });
+                }
+            }
+        }
         Topic::Feats => {
             let items = opts.feats.iter().enumerate().filter(|(_, f)| !dnd_core::builder::is_option_feat(f) && hit(&f.name)).map(|(i, f)| (f.id.clone(), i)).collect();
             for (gi, (world, idx)) in groups(Kind::Feat, items).into_iter().enumerate() {
@@ -290,7 +346,7 @@ fn list(app: &mut PlayerApp, ui: &mut egui::Ui, opts: &BuilderOptions, topic: To
                 for f in idx.into_iter().map(|i| &opts.feats[i]) {
                     shown += 1;
                     let summary = if f.prerequisite.is_empty() { String::new() } else { format!("needs {}", f.prerequisite) };
-                    entry(app, ui, &format!("feat:{}", f.id), &f.name, &summary, |ui| {
+                    entry(app, ui, &format!("feat:{}", f.id), pic("feats", &f.id, &f.picture), &f.name, &summary, |ui| {
                         fact(ui, "Prerequisite", &f.prerequisite);
                         para(ui, &f.description);
                     });
@@ -355,7 +411,7 @@ fn list(app: &mut PlayerApp, ui: &mut egui::Ui, opts: &BuilderOptions, topic: To
                     summary.push(world.to_string());
                 }
                 let who = names(&s.classes, |k| opts.classes.iter().find(|c| c.id == *k).map(|c| c.name.clone()));
-                entry(app, ui, &format!("spell:{}", s.id), &s.name, &summary.join(" · "), |ui| {
+                entry(app, ui, &format!("spell:{}", s.id), pic("spells", &s.id, &s.picture), &s.name, &summary.join(" · "), |ui| {
                     fact(ui, "Casting time", &s.casting_time);
                     fact(ui, "Range", &s.range);
                     fact(ui, "Components", &s.components);
@@ -373,6 +429,21 @@ fn list(app: &mut PlayerApp, ui: &mut egui::Ui, opts: &BuilderOptions, topic: To
     }
 }
 
+/// A content entry's picture to ask for: its kind's folder, its id, and
+/// for an extra the place of its entry.
+type Pic<'a> = (&'a str, &'a str, Option<usize>);
+
+/// The picture an entry has, if it has one.
+fn pic<'a>(kind: &'a str, id: &'a str, file: &str) -> Option<Pic<'a>> {
+    (!file.is_empty()).then_some((kind, id, None))
+}
+
+/// An entry's picture, fetched from the DM's server the first time.
+fn entry_picture(app: &mut PlayerApp, ctx: &egui::Context, (kind, id, n): Pic) -> Option<egui::TextureHandle> {
+    let key = crate::client::picture_key(kind, id, n);
+    crate::ui::sheet::picture(app, ctx, &key, || crate::client::Cmd::EntryPicture { kind: kind.to_string(), id: id.to_string(), entry: n })
+}
+
 /// Names for ids, joined with commas; unknown ids are shown as they are.
 fn names(ids: &[String], name: impl Fn(&String) -> Option<String>) -> String {
     ids.iter().map(|k| name(k).unwrap_or_else(|| k.clone())).collect::<Vec<_>>().join(", ")
@@ -380,8 +451,19 @@ fn names(ids: &[String], name: impl Fn(&String) -> Option<String>) -> String {
 
 /// One entry: a card with its name and a short line; tapping anywhere on
 /// the card shows the rest, and tapping it again hides it.
-fn entry(app: &mut PlayerApp, ui: &mut egui::Ui, key: &str, name: &str, summary: &str, body: impl FnOnce(&mut egui::Ui)) {
+fn entry(app: &mut PlayerApp, ui: &mut egui::Ui, key: &str, picture: Option<Pic>, name: &str, summary: &str, body: impl FnOnce(&mut egui::Ui)) {
     let open = app.browse_open.contains(key);
+    // its picture, asked of the server once the card is first opened
+    let tex = picture.filter(|_| open).and_then(|p| entry_picture(app, ui.ctx(), p));
+    let body = |ui: &mut egui::Ui| {
+        if let Some(t) = &tex {
+            let s = t.size_vec2();
+            let fit = (ui.available_width().min(280.0) / s.x).min(320.0 / s.y).min(1.0);
+            ui.add(egui::Image::new(t).fit_to_exact_size(s * fit).corner_radius(6.0));
+            ui.add_space(4.0);
+        }
+        body(ui)
+    };
     let frame = if open { theme::card_hi() } else { theme::card() };
     let r = frame.show(ui, |ui| {
         ui.set_width(ui.available_width());

@@ -436,7 +436,20 @@ pub fn background(ui: &mut egui::Ui, b: &mut Background, lib: &Library) {
     section(ui, "Basics");
     text_w(ui, "Name", &mut b.name, 300.0);
     skill_picker(ui, "Skill proficiencies", &mut b.skill_proficiencies, lib);
+    row(ui, "Skill choices", |ui| {
+        ui.label(theme::muted("choose"));
+        ui.add(egui::DragValue::new(&mut b.skill_choices.count).range(0..=5));
+        ui.label(theme::muted("more from (none = any)"));
+    });
+    skill_picker(ui, "", &mut b.skill_choices.from, lib);
     chips(ui, "Tool proficiencies", &mut b.tool_proficiencies, &["thieves' tools", "gaming set", "musical instrument", "vehicles (land)", "disguise kit", "forgery kit"]);
+    row(ui, "Tool choices", |ui| {
+        ui.label(theme::muted("choose"));
+        ui.add(egui::DragValue::new(&mut b.tool_choices.count).range(0..=5));
+        ui.label(theme::muted("more from (none = any)"));
+    });
+    let tool_names: Vec<&str> = lib.rules.tools.iter().map(|t| t.name.as_str()).collect();
+    chips(ui, "Choose tools from", &mut b.tool_choices.from, &tool_names);
     chips(ui, "Languages", &mut b.languages, &["Common", "Elvish", "Dwarvish"]);
     num_u32(ui, "Language choices", &mut b.language_choices, 0..=5);
     chips(ui, "Starting equipment", &mut b.starting_equipment, &[]);
@@ -570,6 +583,39 @@ pub fn feat(ui: &mut egui::Ui, f: &mut Feat) {
     modifiers(ui, &mut f.modifiers);
 }
 
+/// A setting's own feature: a dark bargain, a curse, a tarot card's boon.
+pub fn setting_feature(ui: &mut egui::Ui, f: &mut SettingFeature, lib: &Library) {
+    section(ui, "Basics");
+    text_w(ui, "Name", &mut f.name, 300.0);
+    text_w(ui, "Category", &mut f.category, 300.0);
+    // the categories other entries use, to keep one spelling
+    let mut used: Vec<&str> = lib.setting_features.values().map(|x| x.category.trim()).filter(|c| !c.is_empty()).collect();
+    used.sort_unstable();
+    used.dedup();
+    if !used.is_empty() {
+        row(ui, "", |ui| {
+            ui.horizontal_wrapped(|ui| {
+                for c in used {
+                    if ui.small_button(c).clicked() {
+                        f.category = c.to_string();
+                    }
+                }
+            });
+        });
+    }
+    text(ui, "Prerequisite", &mut f.prerequisite);
+    chips(ui, "Tags", &mut f.tags, &[]);
+    row(ui, "", |ui| hidden_box(ui, &mut f.hidden));
+    multiline(ui, "Description", &mut f.description, 5);
+    multiline(ui, "Cost / drawback", &mut f.cost, 2);
+    list_edit(ui, "Granted spells (ids)", &mut f.spells);
+    text_w(ui, "Spells cast with", &mut f.spellcasting_ability, 120.0);
+    row(ui, "In a fight", |ui| fight_cost(ui, "sf_action", &mut f.action));
+    section(ui, "Modifiers");
+    modifiers(ui, &mut f.modifiers);
+    features(ui, "What it gives (picks, uses, attacks)", &mut f.features, None, true);
+}
+
 pub fn spell(ui: &mut egui::Ui, s: &mut Spell, lib: &Library) {
     section(ui, "Basics");
     text_w(ui, "Name", &mut s.name, 300.0);
@@ -691,8 +737,106 @@ pub fn creature(ui: &mut egui::Ui, c: &mut Creature, lib: &Library) {
     features(ui, "Legendary actions", &mut c.legendary_actions, None, true);
 }
 
+/// A book's own deck, table or list: how it is used, and its entries, each
+/// with its text, a picture and notes for the DM.
+pub fn extra(ui: &mut egui::Ui, x: &mut Extra, pics: &mut crate::ui::pictures::PicCtx) {
+    use crate::ui::pictures::Slot;
+    text(ui, "Name", &mut x.name);
+    multiline(ui, "What it is and how it is used", &mut x.description, 3);
+    row(ui, "Used as", |ui| {
+        for m in ExtraMode::ALL {
+            if theme::chip(ui, x.mode == m, m.label()).clicked() {
+                x.mode = m;
+            }
+        }
+    });
+    ui.label(theme::muted(match x.mode {
+        ExtraMode::List => "Entries to read and pick from.",
+        ExtraMode::Deck => "Draw one at random; drawn ones stay out until shuffled back.",
+        ExtraMode::Table => "Roll the dice; each entry covers the rolls written beside it (\"4\" or \"1-3\").",
+    }));
+    if x.mode == ExtraMode::Table {
+        let auto = Extra { die: String::new(), ..x.clone() }.table_die();
+        row(ui, "Dice", |ui| {
+            ui.add(theme::line_edit(&mut x.die).hint_text(format!("{auto} (from the rolls)")).desired_width(140.0));
+        });
+    }
+    let mut dm_only = x.hidden;
+    row(ui, "Who may read it", |ui| {
+        if theme::chip(ui, dm_only, "DM only").clicked() {
+            dm_only = true;
+        }
+        if theme::chip(ui, !dm_only, "Players too").clicked() {
+            dm_only = false;
+        }
+    });
+    x.hidden = dm_only;
+    if !x.hidden {
+        ui.label(theme::muted("Players read it in their app's Browse, once its book is turned on. DM notes never reach them."));
+    }
+    chips(ui, "Tags", &mut x.tags, &[]);
+
+    section(ui, &format!("Entries ({})", x.entries.len()));
+    let (mut remove, mut up) = (None, None);
+    let n = x.entries.len();
+    for (i, e) in x.entries.iter_mut().enumerate() {
+        egui::Frame::group(ui.style()).corner_radius(6.0).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                if x.mode == ExtraMode::Table {
+                    ui.add(theme::line_edit(&mut e.roll).hint_text("roll").desired_width(56.0));
+                }
+                // the buttons from the right, the name in what is left
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.small_button("🗑").on_hover_text("Remove this entry").clicked() {
+                        remove = Some(i);
+                    }
+                    if ui.add_enabled(i + 1 < n, egui::Button::new("⬇").small()).on_hover_text("Move down").clicked() {
+                        up = Some(i + 1);
+                    }
+                    if ui.add_enabled(i > 0, egui::Button::new("⬆").small()).on_hover_text("Move up").clicked() {
+                        up = Some(i);
+                    }
+                    ui.add(theme::line_edit(&mut e.name).hint_text("name").desired_width(ui.available_width()));
+                });
+            });
+            ui.add(egui::TextEdit::multiline(&mut e.text).hint_text("what it says").desired_rows(2).desired_width(f32::INFINITY));
+            ui.add(egui::TextEdit::multiline(&mut e.dm_notes).hint_text("DM notes (never shown to players)").desired_rows(1).desired_width(f32::INFINITY));
+            ui.horizontal(|ui| {
+                pics.thumb(ui, &e.picture, 56.0);
+                let armed = *pics.slot == Slot::ExtraEntry(i);
+                if armed {
+                    ui.label(theme::accent("Now drop a picture on the window"));
+                    if ui.small_button("Cancel").clicked() {
+                        *pics.slot = Slot::Main;
+                    }
+                } else if ui.small_button(if e.picture.is_empty() { "🖼 Add picture" } else { "🖼 Change picture" }).clicked() {
+                    *pics.slot = Slot::ExtraEntry(i);
+                }
+                if !e.picture.is_empty() && ui.small_button("Remove picture").on_hover_text("The file stays in the book's folder").clicked() {
+                    e.picture.clear();
+                }
+            });
+        });
+    }
+    if let Some(i) = remove {
+        x.entries.remove(i);
+        *pics.slot = Slot::Main;
+    }
+    if let Some(i) = up {
+        x.entries.swap(i - 1, i);
+        *pics.slot = Slot::Main;
+    }
+    if ui.button("➕ Add entry").clicked() {
+        // a table's next row starts after the last one
+        let next = x.entries.iter().filter_map(|e| e.rolls()).map(|(_, b)| b + 1).max().unwrap_or(1);
+        let roll = if x.mode == ExtraMode::Table { next.to_string() } else { String::new() };
+        x.entries.push(ExtraEntry { roll, ..Default::default() });
+    }
+}
+
 /// Dispatch to the right form. Returns nothing; the caller diffs the entry.
-pub fn entry_form(ui: &mut egui::Ui, e: &mut Entry, lib: &Library) {
+pub fn entry_form(ui: &mut egui::Ui, e: &mut Entry, lib: &Library, pics: &mut crate::ui::pictures::PicCtx) {
     match e {
         Entry::Species(x) => species(ui, x),
         Entry::Class(x) => class(ui, x, lib),
@@ -702,6 +846,8 @@ pub fn entry_form(ui: &mut egui::Ui, e: &mut Entry, lib: &Library) {
         Entry::Feat(x) => feat(ui, x),
         Entry::Spell(x) => spell(ui, x, lib),
         Entry::Creature(x) => creature(ui, x, lib),
+        Entry::SettingFeature(x) => setting_feature(ui, x, lib),
+        Entry::Extra(x) => extra(ui, x, pics),
     }
 }
 
@@ -718,6 +864,9 @@ pub fn blank(kind: Kind, id: &str, name: &str) -> Entry {
         Kind::Feat => Entry::Feat(Feat { id, name, ..Default::default() }),
         Kind::Spell => Entry::Spell(Spell { id, name, level: 1, casting_time: "1 action".into(), range: "60 feet".into(), components: "V, S".into(), duration: "Instantaneous".into(), ..Default::default() }),
         Kind::Creature => Entry::Creature(Creature { id, name, size: "Medium".into(), ac: 10, hp: 10, cr: "1/4".into(), speed: [("walk".to_string(), 30u32)].into_iter().collect(), ..Default::default() }),
+        Kind::SettingFeature => Entry::SettingFeature(SettingFeature { id, name, ..Default::default() }),
+        // DM only until the DM lets players read it
+        Kind::Extra => Entry::Extra(Extra { id, name, mode: ExtraMode::Table, hidden: true, ..Default::default() }),
     }
 }
 

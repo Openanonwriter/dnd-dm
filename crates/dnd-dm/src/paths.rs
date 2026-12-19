@@ -14,6 +14,9 @@ pub struct Config {
     /// Campaign settings (worlds), one folder each.
     #[serde(default = "default_settings")]
     pub settings_dir: String,
+    /// Every character, one file each, whether or not a campaign uses it.
+    #[serde(default = "default_characters")]
+    pub characters_dir: String,
     #[serde(default = "default_exports")]
     pub exports_dir: String,
     #[serde(default = "default_port")]
@@ -35,6 +38,9 @@ fn default_saves() -> String {
 fn default_settings() -> String {
     "campaigns".into()
 }
+fn default_characters() -> String {
+    "characters".into()
+}
 fn default_exports() -> String {
     "exports".into()
 }
@@ -44,7 +50,7 @@ fn default_port() -> u16 {
 
 impl Default for Config {
     fn default() -> Self {
-        Self { content_dirs: default_content(), saves_dir: default_saves(), settings_dir: default_settings(), exports_dir: default_exports(), port: 8420, autostart_server: true }
+        Self { content_dirs: default_content(), saves_dir: default_saves(), settings_dir: default_settings(), characters_dir: default_characters(), exports_dir: default_exports(), port: 8420, autostart_server: true }
     }
 }
 
@@ -56,6 +62,7 @@ pub struct Paths {
     pub content_dirs: Vec<PathBuf>,
     pub saves_dir: PathBuf,
     pub settings_dir: PathBuf,
+    pub characters_dir: PathBuf,
     pub exports_dir: PathBuf,
 }
 
@@ -108,12 +115,13 @@ impl Paths {
         }
         let saves_dir = abs(&config.saves_dir);
         let settings_dir = abs(&config.settings_dir);
+        let characters_dir = abs(&config.characters_dir);
         let exports_dir = abs(&config.exports_dir);
         let _ = std::fs::create_dir_all(&saves_dir);
         let _ = std::fs::create_dir_all(&exports_dir);
         if !config_path.exists() {
             let _ = std::fs::write(&config_path, toml::to_string_pretty(&config).unwrap_or_default());
         }
-        Self { root, config_path, config, content_dirs, saves_dir, settings_dir, exports_dir }
+        Self { root, config_path, config, content_dirs, saves_dir, settings_dir, characters_dir, exports_dir }
     }
 }

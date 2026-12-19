@@ -76,6 +76,17 @@ pub struct MapViewState {
     pub confirm_delete: bool,
     pub creature_pick: String,
     pub hover: Option<(i32, i32)>,
+    /// Map pictures loaded for drawing.
+    pub pictures: crate::ui::tarot::Textures,
+    /// A picture dropped on the window, waiting for the DM to say what it is
+    /// for, with its size in pixels.
+    pub dropped: Option<(std::path::PathBuf, u32, u32)>,
+    /// The book "Save to a book" writes to, by name ("" for Homebrew), and
+    /// what the last save said.
+    pub to_book: String,
+    pub book_note: String,
+    /// The search in the selected token's picture list.
+    pub token_search: String,
 }
 
 const DOOR_KINDS: [(WallKind, &str); 3] = [(WallKind::Door, "Door"), (WallKind::SecretDoor, "Secret door"), (WallKind::Window, "Window")];
@@ -107,6 +118,7 @@ fn remember(st: &mut MapViewState, map: &MapState) {
 
 pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
     ui.ctx().request_repaint_after(std::time::Duration::from_millis(33));
+    let books = book_places(app);
     let world = app.world.clone();
     let mut guard = world.write().unwrap();
     let w = &mut *guard;
@@ -129,6 +141,18 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
     }
     let mut status: Option<(String, bool)> = None;
 
+    // a picture dropped on the window: ask what it is for
+    let files: Vec<std::path::PathBuf> = ui.ctx().input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).filter(|p| !dnd_core::audio::is_audio(p)).collect());
+    if let Some(f) = files.first() {
+        match image::image_dimensions(f) {
+            Ok((pw, ph)) if crate::ui::pictures::is_picture(f) => app.map.dropped = Some((f.clone(), pw, ph)),
+            _ => status = Some((format!("{} isn't a PNG, JPEG or WebP picture", f.display()), true)),
+        }
+    }
+    if app.map.dropped.is_some() {
+        dropped_picture(app, w, ui, &mut status);
+    }
+
     shelf_panel(app, w, ui, &mut status);
 
     let before_rev = w.revision;
@@ -139,7 +163,7 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
     let before = (w.campaign.map.clone(), w.campaign.encounter.combatants.clone());
     // everything sits to the right of the map: settings and tokens on the
     // outside, the tool strip against the canvas
-    side_panel(app, w, ui, shelf_index.is_some());
+    side_panel(app, w, ui, shelf_index.is_some(), &books);
     tool_strip(app, w, ui);
     egui::CentralPanel::default().frame(egui::Frame::new().fill(theme::PANEL)).show_inside(ui, |ui| {
         canvas(app, w, ui, &mut status);
@@ -164,6 +188,132 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
     }
 }
 
+/// Homebrew and every book in it, as (name, folder): where "Save to a book"
+/// can put a map.
+fn book_places(app: &DmApp) -> Vec<(String, std::path::PathBuf)> {
+    let homebrew = crate::ui::content::homebrew_dir(app);
+    let optional = crate::ui::content::optional_dir(&homebrew);
+    let mut places = vec![("Homebrew".to_string(), homebrew)];
+    places.extend(crate::ui::content::list_books(&optional).into_iter().map(|(folder, name)| (name, optional.join(folder))));
+    places
+}
+
+/// The question a dropped picture asks: a new map made from it, or the
+/// picture under the map open. Either way it is copied into the campaign's
+/// `maps/pictures/` folder first, so moving the file later loses nothing.
+fn dropped_picture(app: &mut DmApp, w: &mut World, ui: &mut egui::Ui, status: &mut Option<(String, bool)>) {
+    let st = &mut app.map;
+    let Some((file, pw, ph)) = st.dropped.clone() else { return };
+    let (sw, sh) = crate::ui::pictures::squares_for(pw, ph);
+    let open_name = st.editing.as_ref().and_then(|id| w.campaign.maps.iter().find(|m| &m.id == id)).unwrap_or(&w.campaign.map).name.clone();
+    let stem = file.file_stem().map(|s| s.to_string_lossy().replace(['_', '-'], " ").trim().to_string()).unwrap_or_default();
+    #[derive(PartialEq)]
+    enum Do {
+        New,
+        Under,
+        Cancel,
+    }
+    let mut choice: Option<Do> = None;
+    egui::Window::new("A picture for a map").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ui.ctx(), |ui| {
+        ui.label(egui::RichText::new(file.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default()).strong());
+        ui.label(theme::muted(format!("{pw} × {ph} pixels: about {sw} × {sh} squares at {} pixels a square.", crate::ui::pictures::PIXELS_PER_SQUARE)));
+        ui.add_space(6.0);
+        if ui.add(egui::Button::new(format!("🗺 New map from it ({sw} × {sh} squares)")).min_size(egui::vec2(320.0, 28.0))).on_hover_text("A new map on the shelf with this picture under it. The party stays where it is.").clicked() {
+            choice = Some(Do::New);
+        }
+        if ui.add(egui::Button::new(format!("🖼 Put it under '{open_name}'")).min_size(egui::vec2(320.0, 28.0))).on_hover_text("The map open keeps its size, walls and everything on it; only its picture changes").clicked() {
+            choice = Some(Do::Under);
+        }
+        if ui.button("Cancel").clicked() {
+            choice = Some(Do::Cancel);
+        }
+        ui.add_space(4.0);
+        ui.label(theme::muted("The picture is copied into the campaign's folder (maps/pictures). Pictures over 4096 pixels a side are made smaller.").small());
+    });
+    // picture-taking runs: DND_DM_DROP_CHOICE=new|under answers for the DM
+    if choice.is_none() && std::env::var("DND_DM_SHOT").is_ok() {
+        choice = match std::env::var("DND_DM_DROP_CHOICE").as_deref() {
+            Ok("new") => Some(Do::New),
+            Ok("under") => Some(Do::Under),
+            _ => None,
+        };
+    }
+    let Some(choice) = choice else { return };
+    st.dropped = None;
+    if choice == Do::Cancel {
+        return;
+    }
+    let Some(dir) = w.save_dir.clone() else {
+        *status = Some(("Give the campaign a name first: its pictures are kept in its folder.".into(), true));
+        return;
+    };
+    let (name, pw, ph) = match crate::ui::pictures::import_map(&file, &dir.join("maps").join("pictures")) {
+        Ok(r) => r,
+        Err(e) => {
+            *status = Some((e, true));
+            return;
+        }
+    };
+    let image = format!("pictures/{name}");
+    st.cache = None;
+    st.undo.clear();
+    st.redo.clear();
+    if choice == Do::New {
+        let (sw, sh) = crate::ui::pictures::squares_for(pw, ph);
+        let mut m = MapState::new(if stem.is_empty() { "New map".to_string() } else { stem }, sw, sh);
+        m.image = image;
+        m.chapter = open_chapter(st, w);
+        let id = w.campaign.add_map(m);
+        st.editing = Some(id);
+        *status = Some((format!("New map, {sw} × {sh} squares"), false));
+    } else {
+        let map = match st.editing.as_ref().and_then(|id| w.campaign.maps.iter_mut().find(|m| &m.id == id)) {
+            Some(m) => m,
+            None => &mut w.campaign.map,
+        };
+        map.image = image;
+        *status = Some((format!("New picture under '{}'", map.name), false));
+    }
+    w.touch();
+}
+
+/// The chapter of the map open.
+fn open_chapter(st: &MapViewState, w: &World) -> String {
+    st.editing.as_ref().and_then(|id| w.campaign.maps.iter().find(|m| &m.id == id)).unwrap_or(&w.campaign.map).chapter.clone()
+}
+
+/// Copy the map open, and its picture, into a book's `maps/` folder: it is
+/// then under "From a book" for any campaign. Prepared creatures and what
+/// the party has seen stay behind.
+fn save_to_book(map: &MapState, picture: Option<&std::path::Path>, book_dir: &std::path::Path) -> Result<String, String> {
+    use crate::ui::pictures::free_name;
+    let dir = book_dir.join(dnd_core::book_maps::MAPS_FOLDER);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("can't make {}: {e}", dir.display()))?;
+    let mut m = map.clone();
+    m.id.clear();
+    m.parked.clear();
+    m.explored.clear();
+    m.audio.clear();
+    m.image.clear();
+    if let Some(p) = picture {
+        let stem = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+        let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+        let same = dir.join(p.file_name().unwrap_or_default());
+        // the same picture already there (saved before) is used again
+        m.image = if same.is_file() && std::fs::read(&same).ok() == std::fs::read(p).ok() {
+            same.file_name().unwrap_or_default().to_string_lossy().to_string()
+        } else {
+            let name = free_name(&dir, &stem, &ext);
+            std::fs::copy(p, dir.join(&name)).map_err(|e| format!("can't copy {}: {e}", p.display()))?;
+            name
+        };
+    }
+    let slug = dnd_core::Character::slug(&map.name);
+    let file = free_name(&dir, if slug.is_empty() { "map" } else { &slug }, "toml");
+    dnd_core::save::save_map(&m, &dir.join(&file)).map_err(|e| format!("can't write {file}: {e}"))?;
+    Ok(file)
+}
+
 /// Left: every map of the campaign, grouped by chapter.
 fn shelf_panel(app: &mut DmApp, w: &mut World, ui: &mut egui::Ui, status: &mut Option<(String, bool)>) {
     let st = &mut app.map;
@@ -172,7 +322,7 @@ fn shelf_panel(app: &mut DmApp, w: &mut World, ui: &mut egui::Ui, status: &mut O
             theme::section(ui, "Maps");
             let mut rows: Vec<(String, String, String, bool)> = vec![(w.campaign.map.chapter.clone(), w.campaign.map.id.clone(), w.campaign.map.name.clone(), true)];
             rows.extend(w.campaign.maps.iter().map(|m| (m.chapter.clone(), m.id.clone(), m.name.clone(), false)));
-            rows.sort_by(|a, b| (a.0.to_lowercase(), a.2.to_lowercase()).cmp(&(b.0.to_lowercase(), b.2.to_lowercase())));
+            rows.sort_by(|a, b| (chapter_order(&a.0), a.2.to_lowercase()).cmp(&(chapter_order(&b.0), b.2.to_lowercase())));
             let mut chapter: Option<String> = None;
             let mut go: Option<String> = None;
             for (ch, id, name, live) in &rows {
@@ -255,6 +405,41 @@ fn shelf_panel(app: &mut DmApp, w: &mut World, ui: &mut egui::Ui, status: &mut O
                 *status = Some(("New map added. The party has not moved; press ▶ next to it when they go there.".into(), false));
             }
 
+            // ready-made maps from the books, by book and chapter
+            if !w.library.maps.is_empty() {
+                theme::section(ui, "From a book");
+                let mut take: Option<MapState> = None;
+                let mut books: Vec<&str> = w.library.maps.iter().map(|m| m.book.as_str()).collect();
+                books.dedup();
+                for book in books {
+                    let maps: Vec<&dnd_core::book_maps::BookMap> = w.library.maps.iter().filter(|m| m.book == book).collect();
+                    egui::CollapsingHeader::new(format!("{book} ({})", maps.len())).id_salt(("book_maps", book)).show(ui, |ui| {
+                        let mut chapters: Vec<&str> = maps.iter().map(|m| m.map.chapter.as_str()).collect();
+                        chapters.sort_by_key(|c| chapter_order(c));
+                        chapters.dedup();
+                        for ch in chapters {
+                            egui::CollapsingHeader::new(if ch.is_empty() { "No chapter" } else { ch }).id_salt(("book_chapter", book, ch)).show(ui, |ui| {
+                                for m in maps.iter().filter(|m| m.map.chapter == ch) {
+                                    let hover = format!("Put a copy on this campaign's shelf ({} × {} squares)", m.map.width, m.map.height);
+                                    if ui.add(egui::Button::new(&m.map.name).min_size(egui::vec2(ui.available_width(), 20.0))).on_hover_text(hover).clicked() {
+                                        take = Some(m.map.clone());
+                                    }
+                                }
+                            });
+                        }
+                    });
+                }
+                if let Some(m) = take {
+                    let name = m.name.clone();
+                    let id = w.campaign.add_map(m);
+                    w.touch();
+                    st.editing = Some(id);
+                    st.undo.clear();
+                    st.cache = None;
+                    *status = Some((format!("'{name}' is on the shelf. The party has not moved; press ▶ next to it when they go there."), false));
+                }
+            }
+
             if let Some(id) = st.editing.clone() {
                 theme::section(ui, "This map");
                 if !st.confirm_delete {
@@ -281,6 +466,12 @@ fn shelf_panel(app: &mut DmApp, w: &mut World, ui: &mut egui::Ui, status: &mut O
             ui.label(theme::muted("Each map is a text file in the campaign's maps folder; they save with the campaign.").small());
         });
     });
+}
+
+/// Chapters in book order: "9. …" before "10. …", then by name.
+fn chapter_order(c: &str) -> (u32, String) {
+    let n: String = c.chars().take_while(|ch| ch.is_ascii_digit()).collect();
+    (n.parse().unwrap_or(u32::MAX), c.to_lowercase())
 }
 
 /// One square button of the tool strip: a symbol with its name under it.
@@ -410,7 +601,7 @@ fn tool_options(st: &mut MapViewState, map: &mut MapState, ui: &mut egui::Ui) {
 }
 
 /// Name, size, fog and darkness of the map on the canvas.
-fn map_settings(st: &mut MapViewState, map: &mut MapState, ui: &mut egui::Ui) {
+fn map_settings(st: &mut MapViewState, map: &mut MapState, picture: Option<&std::path::Path>, ui: &mut egui::Ui) {
     theme::section(ui, "Map");
     ui.add(crate::ui::theme::line_edit(&mut map.name).desired_width(f32::INFINITY).hint_text("map name"));
     ui.add(crate::ui::theme::line_edit(&mut map.chapter).desired_width(f32::INFINITY).hint_text("chapter / place")).on_hover_text("Which part of the campaign this map belongs to; maps are grouped by it");
@@ -423,6 +614,30 @@ fn map_settings(st: &mut MapViewState, map: &mut MapState, ui: &mut egui::Ui) {
         }
         ui.add(egui::DragValue::new(&mut map.feet_per_square).range(1..=100).suffix(" ft/sq"));
     });
+    ui.add(crate::ui::theme::line_edit(&mut map.image).desired_width(f32::INFINITY).hint_text("picture: drop one on the window"))
+        .on_hover_text("A picture drawn under the grid, stretched to the map's width and height in squares. Drop a picture on the window to set it; or type a file's full path, or the file name of a book map's picture");
+    if !map.image.is_empty() {
+        ui.horizontal_wrapped(|ui| {
+            match picture.and_then(|p| image::image_dimensions(p).ok()) {
+                Some((pw, ph)) => {
+                    let (sw, sh) = crate::ui::pictures::squares_for(pw, ph);
+                    if (sw, sh) != (map.width, map.height)
+                        && ui.small_button(format!("Size to picture ({sw} × {sh})")).on_hover_text(format!("{pw} × {ph} pixels at {} pixels a square", crate::ui::pictures::PIXELS_PER_SQUARE)).clicked()
+                    {
+                        remember(st, map);
+                        map.resize(sw, sh);
+                    }
+                }
+                None => {
+                    ui.colored_label(theme::BAD, "picture not found");
+                }
+            }
+            if ui.small_button("Remove picture").on_hover_text("The map goes back to its own terrain. The picture's file stays where it is.").clicked() {
+                remember(st, map);
+                map.image.clear();
+            }
+        });
+    }
     ui.horizontal(|ui| {
         ui.label("Fog");
         egui::ComboBox::from_id_salt("fogmode")
@@ -452,6 +667,66 @@ fn map_settings(st: &mut MapViewState, map: &mut MapState, ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
         ui.label("Darkness");
         ui.add(egui::Slider::new(&mut map.darkness, 0.0..=1.0).show_value(false)).on_hover_text("Left: daylight. Middle: dim. Right: pitch black, only lights and darkvision help.");
+    });
+}
+
+/// The selected token's picture: the one matched by name, a drawn figure,
+/// or one the DM picks from every book's tokens.
+fn token_picker(st: &mut MapViewState, c: &mut Combatant, current: Option<(String, std::path::PathBuf)>, all: &[(String, String, String)], ui: &mut egui::Ui) {
+    ui.horizontal(|ui| {
+        match &current {
+            Some((_, path)) => match st.pictures.get(ui.ctx(), path) {
+                Some(tex) => {
+                    ui.add(egui::Image::new(&tex).fit_to_exact_size(egui::vec2(40.0, 40.0)));
+                }
+                None => {
+                    ui.label(theme::muted("?"));
+                }
+            },
+            None => {
+                ui.label(theme::muted("figure"));
+            }
+        }
+        ui.vertical(|ui| {
+            let how = match &c.token {
+                None => "matched by name",
+                Some(t) if t.is_empty() => "drawn figure, chosen",
+                Some(_) => "chosen",
+            };
+            ui.label(egui::RichText::new(current.as_ref().map(|(n, _)| n.as_str()).unwrap_or("Drawn figure")).small());
+            ui.label(theme::muted(how).small());
+        });
+    });
+    let shown = match &c.token {
+        None => "Token: matched by name".to_string(),
+        Some(t) if t.is_empty() => "Token: drawn figure".to_string(),
+        Some(t) => format!("Token: {}", all.iter().find(|(id, _, _)| id == t).map(|(_, n, _)| n.as_str()).unwrap_or(t)),
+    };
+    egui::ComboBox::from_id_salt("token_pick").selected_text(shown).width(210.0).height(360.0).show_ui(ui, |ui| {
+        ui.add(theme::line_edit(&mut st.token_search).hint_text("search tokens").desired_width(200.0));
+        if ui.selectable_label(c.token.is_none(), "Matched by name").on_hover_text("The token named like this creature or character, in the campaign's token style").clicked() {
+            c.token = None;
+        }
+        if ui.selectable_label(c.token.as_deref() == Some(""), "Drawn figure").clicked() {
+            c.token = Some(String::new());
+        }
+        ui.separator();
+        let q = st.token_search.to_lowercase();
+        let mut shown = 0;
+        for (id, name, group) in all.iter().filter(|(_, n, g)| q.is_empty() || n.to_lowercase().contains(&q) || g.to_lowercase().contains(&q)) {
+            shown += 1;
+            if shown > 200 {
+                ui.label(theme::muted("… search to see more").small());
+                break;
+            }
+            let label = if group.is_empty() { name.clone() } else { format!("{name}  ({group})") };
+            if ui.selectable_label(c.token.as_deref() == Some(id.as_str()), label).clicked() {
+                c.token = Some(id.clone());
+            }
+        }
+        if all.is_empty() {
+            ui.label(theme::muted("No tokens yet: add pictures on the Content screen's Tokens tab").small());
+        }
     });
 }
 
@@ -526,9 +801,10 @@ fn token_health(c: &mut Combatant, amount: &mut i32, conditions: &[String], ui: 
 
 /// Right: the options of the tool in hand, who is on this map (with their
 /// health and conditions), and the map's own settings.
-fn side_panel(app: &mut DmApp, w: &mut World, ui: &mut egui::Ui, preparing: bool) {
+fn side_panel(app: &mut DmApp, w: &mut World, ui: &mut egui::Ui, preparing: bool, books: &[(String, std::path::PathBuf)]) {
     let st = &mut app.map;
     let est = &mut app.encounter;
+    let audio = &mut app.audio;
     egui::SidePanel::right("map_side").resizable(false).exact_width(236.0).show_inside(ui, |ui| {
         theme::edge_scroll(ui, egui::ScrollArea::vertical(), |ui| {
             tool_options(st, &mut w.campaign.map, ui);
@@ -591,9 +867,14 @@ fn side_panel(app: &mut DmApp, w: &mut World, ui: &mut egui::Ui, preparing: bool
             if let Some(id) = est.selected.clone() {
                 let conditions = w.library.rules.conditions.clone();
                 let mut log = None;
+                // its token picture now, and every token to pick from
+                let current = w.campaign.encounter.combatants.iter().find(|c| c.id == id).and_then(|c| w.token_of(c)).map(|t| (t.name.clone(), t.path.clone()));
+                let all_tokens: Vec<(String, String, String)> = w.library.tokens.values().map(|t| (t.id.clone(), t.name.clone(), t.group.clone())).collect();
                 if let Some(c) = w.campaign.encounter.find_mut(&id) {
                     theme::section(ui, &c.name.clone());
                     log = token_health(c, &mut est.amount, &conditions, ui);
+                    ui.add_space(4.0);
+                    token_picker(st, c, current, &all_tokens, ui);
                     ui.add_space(4.0);
                     ui.checkbox(&mut c.visible, "Players can see it");
                     ui.horizontal(|ui| {
@@ -630,7 +911,60 @@ fn side_panel(app: &mut DmApp, w: &mut World, ui: &mut egui::Ui, preparing: bool
                 est.selected = None;
             }
 
-            map_settings(st, &mut w.campaign.map, ui);
+            let picture = w.picture_file(&w.campaign.map.image);
+            map_settings(st, &mut w.campaign.map, picture.as_deref(), ui);
+            ui.horizontal(|ui| {
+                ui.label("Tokens");
+                let style = &mut w.campaign.settings.token_style;
+                egui::ComboBox::from_id_salt("token_style").selected_text(style.label()).show_ui(ui, |ui| {
+                    for s in TokenStyle::ALL {
+                        ui.selectable_value(style, s, s.label());
+                    }
+                })
+                .response
+                .on_hover_text("How creatures and characters look on every map of this campaign, for you and the players. One without a picture of that kind uses the other kind, or a drawn figure.");
+            });
+
+            // sound for this map: dropped files go in the campaign's audio folder
+            theme::section(ui, "Sound");
+            let sounds = crate::ui::sounds::dropped(ui.ctx());
+            if !sounds.is_empty() {
+                match w.save_dir.clone() {
+                    Some(dir) => {
+                        if let Err(e) = crate::ui::sounds::add_dropped(&sounds, &dir, dnd_core::audio::AUDIO_FOLDER, &mut w.campaign.map.audio) {
+                            st.book_note = e;
+                        }
+                    }
+                    None => st.book_note = "Give the campaign a name first: its sound is kept in its folder.".into(),
+                }
+            }
+            let save_dir = w.save_dir.clone();
+            crate::ui::sounds::track_list(ui, "map_audio", &mut w.campaign.map.audio, save_dir.as_deref(), audio, " to this map");
+
+            // a copy of this map, ready-made in a book
+            theme::section(ui, "Save to a book");
+            ui.label(theme::muted("A copy of this map and its picture in a book's maps folder, for any campaign's 'From a book' list. Creatures and what the party saw stay here.").small());
+            ui.horizontal(|ui| {
+                let shown = books.iter().find(|(n, _)| *n == st.to_book).map(|(n, _)| n.clone()).unwrap_or_else(|| books[0].0.clone());
+                egui::ComboBox::from_id_salt("map_to_book").selected_text(shown).width(130.0).show_ui(ui, |ui| {
+                    for (i, (name, _)) in books.iter().enumerate() {
+                        ui.selectable_value(&mut st.to_book, if i == 0 { String::new() } else { name.clone() }, name);
+                    }
+                });
+                if ui.button("💾 Save").clicked() {
+                    let (book, dir) = books.iter().find(|(n, _)| *n == st.to_book).unwrap_or(&books[0]);
+                    match save_to_book(&w.campaign.map, picture.as_deref(), dir) {
+                        Ok(file) => {
+                            st.book_note = format!("Saved in {book} as maps/{file}.");
+                            w.reload_content();
+                        }
+                        Err(e) => st.book_note = e,
+                    }
+                }
+            });
+            if !st.book_note.is_empty() {
+                ui.label(theme::muted(&st.book_note).small());
+            }
         });
     });
 }
@@ -859,13 +1193,22 @@ fn canvas(app: &mut DmApp, w: &mut World, ui: &mut egui::Ui, status: &mut Option
     // ---- draw
     let held = st.held.as_ref().map(|(id, at, _)| (id.as_str(), *at));
     let highlight: Vec<(i32, i32)> = if preview.is_empty() { highlight_area } else { preview };
+    // the token pictures on the map, loaded once each
+    let token_pictures: std::collections::HashMap<String, egui::TextureId> = view
+        .tokens
+        .iter()
+        .filter(|t| !t.picture.is_empty())
+        .filter_map(|t| w.library.tokens.get(&t.picture).and_then(|tok| st.pictures.get(ui.ctx(), &tok.path)).map(|tex| (t.picture.clone(), tex.id())))
+        .collect();
     let opts = DrawOpts {
+        token_pictures: Some(&token_pictures),
         grid: !st.no_grid,
         selected: selected.as_deref(),
         held,
         highlight: &highlight,
         highlight_color: None,
         solid_fog: st.player_view,
+        picture: w.picture_file(&view.picture).and_then(|p| st.pictures.get(ui.ctx(), &p)).map(|t| t.id()),
     };
     dnd_mapview::draw(&painter, rect, &cam, &view, &mut st.anim, time, &opts);
     if let Some([a, b]) = preview_line {
@@ -890,5 +1233,48 @@ fn canvas(app: &mut DmApp, w: &mut World, ui: &mut egui::Ui, status: &mut Option
     }
     if st.player_view {
         painter.text(rect.center_top() + egui::vec2(0.0, 8.0), egui::Align2::CENTER_TOP, "PLAYERS' VIEW", egui::FontId::proportional(14.0), theme::ORANGE);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_map_saved_to_a_book_is_a_book_map_with_its_picture() {
+        let dir = std::env::temp_dir().join(format!("dnd_map_to_book_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let pic = dir.join("cellar.jpg");
+        std::fs::write(&pic, b"jpg bytes").unwrap();
+        let mut map = MapState::new("Old Cellar".to_string(), 10, 7);
+        map.id = "old_cellar".into();
+        map.chapter = "1. Below".into();
+        map.image = "pictures/cellar.jpg".into();
+        map.explored = vec!["seen".into()];
+        map.parked.push(Combatant { id: "rat".into(), name: "Rat".into(), ..Default::default() });
+        let book = dir.join("Moth Book");
+        assert_eq!(save_to_book(&map, Some(&pic), &book).unwrap(), "old_cellar.toml");
+        // saved again: a second map, the same picture used again
+        assert_eq!(save_to_book(&map, Some(&pic), &book).unwrap(), "old_cellar_2.toml");
+        let (maps, warnings) = dnd_core::book_maps::load_folder(&book.join("maps"), "Moth Book");
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(maps.len(), 2);
+        let m = &maps[0];
+        assert_eq!((m.map.name.as_str(), m.map.chapter.as_str(), m.map.width, m.map.height), ("Old Cellar", "1. Below", 10, 7));
+        assert_eq!(m.map.image, "cellar.jpg");
+        assert_eq!(m.image_path.as_deref(), Some(book.join("maps").join("cellar.jpg").as_path()));
+        assert!(m.map.parked.is_empty() && m.map.explored.is_empty(), "creatures and what was seen stay in the campaign");
+        assert_eq!(std::fs::read_dir(book.join("maps")).unwrap().count(), 3, "two maps, one picture");
+        // a different picture of the same name doesn't write over it
+        std::fs::write(&pic, b"other bytes").unwrap();
+        save_to_book(&map, Some(&pic), &book).unwrap();
+        assert!(book.join("maps").join("cellar_2.jpg").is_file());
+        // no picture: a map of its own terrain
+        let mut plain = map.clone();
+        plain.image.clear();
+        let file = save_to_book(&plain, None, &book).unwrap();
+        assert!(!std::fs::read_to_string(book.join("maps").join(file)).unwrap().contains("image"));
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

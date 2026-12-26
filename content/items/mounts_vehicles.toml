@@ -1,0 +1,333 @@
+# Mounts, tack, harness, drawn vehicles and ships from the SRD equipment
+# tables. Descriptions are the SRD's own text where it has one (the SRD has
+# none for mounts and vehicles, whose speed and carrying capacity are given).
+
+# --------------------------------------------------------- mounts and animals
+
+[[items]]
+id = "camel"
+name = "Camel"
+kind = "mount"
+cost = "50 gp"
+description = "A mount or beast of burden. Speed 50 ft., carrying capacity 480 lb (what it can carry on its back, or pull five times that in a vehicle)."
+
+[[items]]
+id = "donkey"
+name = "Donkey"
+kind = "mount"
+cost = "8 gp"
+description = "A mount or beast of burden. Speed 40 ft., carrying capacity 420 lb (what it can carry on its back, or pull five times that in a vehicle)."
+
+[[items]]
+id = "elephant"
+name = "Elephant"
+kind = "mount"
+cost = "200 gp"
+description = "A mount or beast of burden. Speed 40 ft., carrying capacity 1,320 lb (what it can carry on its back, or pull five times that in a vehicle)."
+
+[[items]]
+id = "horse_draft"
+name = "Horse, draft"
+kind = "mount"
+cost = "50 gp"
+description = "A mount or beast of burden. Speed 40 ft., carrying capacity 540 lb (what it can carry on its back, or pull five times that in a vehicle)."
+
+[[items]]
+id = "horse_riding"
+name = "Horse, riding"
+kind = "mount"
+cost = "75 gp"
+description = "A mount or beast of burden. Speed 60 ft., carrying capacity 480 lb (what it can carry on its back, or pull five times that in a vehicle)."
+
+[[items]]
+id = "mastiff"
+name = "Mastiff"
+kind = "mount"
+cost = "25 gp"
+description = "A mount or beast of burden. Speed 40 ft., carrying capacity 195 lb (what it can carry on its back, or pull five times that in a vehicle). Big enough for a Small rider."
+
+[[items]]
+id = "mule"
+name = "Mule"
+kind = "mount"
+cost = "8 gp"
+description = "A mount or beast of burden. Speed 40 ft., carrying capacity 420 lb (what it can carry on its back, or pull five times that in a vehicle)."
+
+[[items]]
+id = "pony"
+name = "Pony"
+kind = "mount"
+cost = "30 gp"
+description = "A mount or beast of burden. Speed 40 ft., carrying capacity 225 lb (what it can carry on its back, or pull five times that in a vehicle)."
+
+[[items]]
+id = "warhorse"
+name = "Warhorse"
+kind = "mount"
+cost = "400 gp"
+description = "A mount or beast of burden. Speed 60 ft., carrying capacity 540 lb (what it can carry on its back, or pull five times that in a vehicle). Trained to keep calm in battle."
+
+# ------------------------------------------------------------------- barding
+
+[[items]]
+id = "barding_padded"
+name = "Barding: Padded"
+kind = "gear"
+cost = "20 gp"
+weight = 16.0
+description = '''
+Barding is armor designed to protect an animal's head, neck, chest, and body. Any type of armor shown on the Armor table can be purchased as barding. The cost is four times the equivalent armor made for humanoids, and it weighs twice as much.'''
+
+[[items]]
+id = "barding_leather"
+name = "Barding: Leather"
+kind = "gear"
+cost = "40 gp"
+weight = 20.0
+description = '''
+Barding is armor designed to protect an animal's head, neck, chest, and body. Any type of armor shown on the Armor table can be purchased as barding. The cost is four times the equivalent armor made for humanoids, and it weighs twice as much.'''
+
+[[items]]
+id = "barding_studded_leather"
+name = "Barding: Studded leather"
+kind = "gear"
+cost = "180 gp"
+weight = 26.0
+description = '''
+Barding is armor designed to protect an animal's head, neck, chest, and body. Any type of armor shown on the Armor table can be purchased as barding. The cost is four times the equivalent armor made for humanoids, and it weighs twice as much.'''
+
+[[items]]
+id = "barding_hide"
+name = "Barding: Hide"
+kind = "gear"
+cost = "40 gp"
+weight = 24.0
+description = '''
+Barding is armor designed to protect an animal's head, neck, chest, and body. Any type of armor shown on the Armor table can be purchased as barding. The cost is four times the equivalent armor made for humanoids, and it weighs twice as much.'''
+
+[[items]]
+id = "barding_chain_shirt"
+name = "Barding: Chain shirt"
+kind = "gear"
+cost = "200 gp"
+weight = 40.0
+description = '''
+Barding is armor designed to protect an animal's head, neck, chest, and body. Any type of armor shown on the Armor table can be purchased as barding. The cost is four times the equivalent armor made for humanoids, and it weighs twice as much.'''
+
+[[items]]
+id = "barding_scale_mail"
+name = "Barding: Scale mail"
+kind = "gear"
+cost = "200 gp"
+weight = 90.0
+description = '''
+Barding is armor designed to protect an animal's head, neck, chest, and body. Any type of armor shown on the Armor table can be purchased as barding. The cost is four times the equivalent armor made for humanoids, and it weighs twice as much.'''
+
+[[items]]
+id = "barding_breastplate"
+name = "Barding: Breastplate"
+kind = "gear"
+cost = "1,600 gp"
+weight = 40.0
+description = '''
+Barding is armor designed to protect an animal's head, neck, chest, and body. Any type of armor shown on the Armor table can be purchased as barding. The cost is four times the equivalent armor made for humanoids, and it weighs twice as much.'''
+
+[[items]]
+id = "barding_half_plate"
+name = "Barding: Half plate"
+kind = "gear"
+cost = "3,000 gp"
+weight = 80.0
+description = '''
+Barding is armor designed to protect an animal's head, neck, chest, and body. Any type of armor shown on the Armor table can be purchased as barding. The cost is four times the equivalent armor made for humanoids, and it weighs twice as much.'''
+
+[[items]]
+id = "barding_ring_mail"
+name = "Barding: Ring mail"
+kind = "gear"
+cost = "12 gp"
+weight = 80.0
+description = '''
+Barding is armor designed to protect an animal's head, neck, chest, and body. Any type of armor shown on the Armor table can be purchased as barding. The cost is four times the equivalent armor made for humanoids, and it weighs twice as much.'''
+
+[[items]]
+id = "barding_chain_mail"
+name = "Barding: Chain mail"
+kind = "gear"
+cost = "300 gp"
+weight = 110.0
+description = '''
+Barding is armor designed to protect an animal's head, neck, chest, and body. Any type of armor shown on the Armor table can be purchased as barding. The cost is four times the equivalent armor made for humanoids, and it weighs twice as much.'''
+
+[[items]]
+id = "barding_splint"
+name = "Barding: Splint"
+kind = "gear"
+cost = "800 gp"
+weight = 120.0
+description = '''
+Barding is armor designed to protect an animal's head, neck, chest, and body. Any type of armor shown on the Armor table can be purchased as barding. The cost is four times the equivalent armor made for humanoids, and it weighs twice as much.'''
+
+[[items]]
+id = "barding_plate"
+name = "Barding: Plate"
+kind = "gear"
+cost = "6,000 gp"
+weight = 130.0
+description = '''
+Barding is armor designed to protect an animal's head, neck, chest, and body. Any type of armor shown on the Armor table can be purchased as barding. The cost is four times the equivalent armor made for humanoids, and it weighs twice as much.'''
+
+# --------------------------------------------- tack, harness and drawn vehicles
+
+[[items]]
+id = "animal_feed"
+name = "Animal feed (1 day)"
+kind = "gear"
+cost = "5 cp"
+weight = 10.0
+description = "A day's food for a mount or pack animal."
+
+[[items]]
+id = "bit_and_bridle"
+name = "Bit and bridle"
+kind = "gear"
+cost = "2 gp"
+weight = 1.0
+description = "For steering a mount."
+
+[[items]]
+id = "saddle_exotic"
+name = "Saddle, exotic"
+kind = "gear"
+cost = "60 gp"
+weight = 40.0
+description = '''
+An exotic saddle is required for riding any aquatic or flying mount.'''
+
+[[items]]
+id = "saddle_military"
+name = "Saddle, military"
+kind = "gear"
+cost = "20 gp"
+weight = 30.0
+description = '''
+A military saddle braces the rider, helping you keep your seat on an active mount in battle. It gives you advantage on any check you make to remain mounted.'''
+
+[[items]]
+id = "saddle_pack"
+name = "Saddle, pack"
+kind = "gear"
+cost = "5 gp"
+weight = 15.0
+description = "For loading a pack animal."
+
+[[items]]
+id = "saddle_riding"
+name = "Saddle, riding"
+kind = "gear"
+cost = "10 gp"
+weight = 25.0
+description = "An ordinary saddle for riding."
+
+[[items]]
+id = "saddlebags"
+name = "Saddlebags"
+kind = "gear"
+cost = "4 gp"
+weight = 8.0
+description = "A pair of bags slung across a mount."
+
+[[items]]
+id = "stabling"
+name = "Stabling (1 day)"
+kind = "gear"
+cost = "5 sp"
+weight = 0.0
+description = "A stall, care and feed for one animal for a day."
+
+[[items]]
+id = "carriage"
+name = "Carriage"
+kind = "vehicle"
+cost = "100 gp"
+weight = 600.0
+description = "A covered vehicle drawn by animals. Each animal pulls five times its carrying capacity; several animals together add up."
+
+[[items]]
+id = "cart"
+name = "Cart"
+kind = "vehicle"
+cost = "15 gp"
+weight = 200.0
+description = "A small two-wheeled vehicle drawn by an animal. Each animal pulls five times its carrying capacity."
+
+[[items]]
+id = "chariot"
+name = "Chariot"
+kind = "vehicle"
+cost = "250 gp"
+weight = 100.0
+description = "A light, fast war vehicle drawn by animals. Each animal pulls five times its carrying capacity."
+
+[[items]]
+id = "sled"
+name = "Sled"
+kind = "vehicle"
+cost = "20 gp"
+weight = 300.0
+description = "A vehicle for snow and ice drawn by animals. Each animal pulls five times its carrying capacity."
+
+[[items]]
+id = "wagon"
+name = "Wagon"
+kind = "vehicle"
+cost = "35 gp"
+weight = 400.0
+description = "A large four-wheeled vehicle drawn by animals. Each animal pulls five times its carrying capacity."
+
+# ------------------------------------------------------------------ ships
+
+[[items]]
+id = "galley"
+name = "Galley"
+kind = "vehicle"
+cost = "30,000 gp"
+description = "A waterborne vehicle. Speed 4 miles per hour. A large ship moved by oars and sail."
+
+[[items]]
+id = "keelboat"
+name = "Keelboat"
+kind = "vehicle"
+cost = "3,000 gp"
+description = '''
+Keelboats and rowboats are used on lakes and rivers. If going downstream, add the speed of the current (typically 3 miles per hour) to the speed of the vehicle. These vehicles can't be rowed against any significant current, but they can be pulled upstream by draft animals on the shores. A rowboat weighs 100 pounds, in case adventurers carry it over land.'''
+
+[[items]]
+id = "longship"
+name = "Longship"
+kind = "vehicle"
+cost = "10,000 gp"
+description = "A waterborne vehicle. Speed 3 miles per hour. A long, narrow ship with oars and a sail."
+
+[[items]]
+id = "rowboat"
+name = "Rowboat"
+kind = "vehicle"
+cost = "50 gp"
+description = '''
+Keelboats and rowboats are used on lakes and rivers. If going downstream, add the speed of the current (typically 3 miles per hour) to the speed of the vehicle. These vehicles can't be rowed against any significant current, but they can be pulled upstream by draft animals on the shores. A rowboat weighs 100 pounds, in case adventurers carry it over land.'''
+
+[[items]]
+id = "sailing_ship"
+name = "Sailing ship"
+kind = "vehicle"
+cost = "10,000 gp"
+description = "A waterborne vehicle. Speed 2 miles per hour. An ocean-going ship under sail."
+
+[[items]]
+id = "warship"
+name = "Warship"
+kind = "vehicle"
+cost = "25,000 gp"
+description = "A waterborne vehicle. Speed 2.5 miles per hour. A large fighting ship with oars and sail."
+

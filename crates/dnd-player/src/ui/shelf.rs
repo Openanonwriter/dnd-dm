@@ -31,16 +31,26 @@ pub fn show(app: &mut PlayerApp, ui: &mut egui::Ui, heading: &str) -> bool {
             } else if !row.open.is_empty() {
                 (format!("Has a sheet. Still to choose: {}", row.open.join(", ")), theme::MUTED)
             } else if let Some(g) = &row.game {
-                (if row.here && app.online { format!("Finished: going to {g}") } else { format!("Finished: goes to {g} when you join it") }, theme::GOOD)
+                (
+                    if row.here && app.online && app.can_create() {
+                        format!("Finished: going to {g}")
+                    } else if row.here && app.online && app.game_live() {
+                        format!("Finished: goes to {g} once the DM ends the game")
+                    } else {
+                        format!("Finished: goes to {g} when you join it")
+                    },
+                    theme::GOOD,
+                )
             } else {
                 ("Finished · only on this phone".to_string(), theme::GOOD)
             };
             ui.add(egui::Label::new(egui::RichText::new(line).color(colour)).wrap());
             if row.game.is_none() && !with_dm {
-                ui.add(egui::Label::new(theme::muted("Play it with a DM: join their game and tap \"Play it in…\" (or pick the game on the builder's Finish tab).").small()).wrap());
+                ui.add(egui::Label::new(theme::muted("Play it with a DM: join their game and tap \"Add to…\" (or pick the game on the builder's Finish tab).").small()).wrap());
             }
-            // the game this device is joined to, if it takes new characters
-            let joined = app.current_game().filter(|_| app.online && app.can_create());
+            // the game this device is joined to: there the character can be added
+            // (while the DM's game is running it waits until the DM ends it)
+            let joined = app.current_game().filter(|_| app.online);
             let campaign = app.config.campaign.clone();
             ui.horizontal_wrapped(|ui| {
                 // a character the DM has: its live sheet from the DM when joined to that game
@@ -52,12 +62,17 @@ pub fn show(app: &mut PlayerApp, ui: &mut egui::Ui, heading: &str) -> bool {
                             app.stay_home = false;
                             app.open_character(id);
                         }
+                        // offline: the DM's copy saved last time, with what the DM gave it
+                        (Some(id), false) if row.here && app.has_saved_copy(id) => {
+                            app.stay_home = false;
+                            app.open_character(id);
+                        }
                         _ => app.view_local(&row.key),
                     }
                 }
                 if ui.add_enabled(!sending, egui::Button::new("Edit")).clicked() {
                     app.delete_armed = None;
-                    app.edit_draft(&row.key);
+                    app.edit_row(&row.key, row.dm_id.as_deref());
                 }
                 // print it: the sheet, the sheet with a cheat sheet, or a stat block
                 if ui.add_enabled(live || row.problem.is_none(), egui::Button::new("Export")).clicked() {
@@ -67,9 +82,12 @@ pub fn show(app: &mut PlayerApp, ui: &mut egui::Ui, heading: &str) -> bool {
                 if !with_dm {
                     match (&row.game, &joined) {
                         (None, Some(g)) => {
-                            let label = if campaign.is_empty() { "Play it in this game".to_string() } else { format!("Play it in {campaign}") };
-                            if ui.add_enabled(!sending, theme::primary(&label)).clicked() {
+                            let label = if campaign.is_empty() { "Add to this game".to_string() } else { format!("Add to {campaign}") };
+                            if ui.add_enabled(!sending, theme::primary(&label)).on_hover_text("Send this character to the DM of the game you're joined to").clicked() {
                                 app.assign_game(&row.key, Some(g.clone()));
+                                if app.game_live() {
+                                    app.set_status("Added. It goes to the DM once they end the game: ask them to.", false);
+                                }
                             }
                         }
                         (Some(_), _) => {
@@ -247,12 +265,14 @@ fn optional_books(app: &mut PlayerApp, ui: &mut egui::Ui) {
 /// The Export pop-up of a character: print (or save as PDF) a stat block
 /// like the SRD's monsters, or the sheet laid out like the usual 5E
 /// character sheet, alone or with every feature and spell in full after it,
-/// or the Action Economy page for a fight.
+/// or the Action Economy page for a fight; and the character sheet of each
+/// book the player turned on that has its own.
 /// Drawn over whatever screen is open.
 pub fn export_popup(app: &mut PlayerApp, ctx: &egui::Context) {
     let Some((what, name)) = app.ui_state.export_pick.clone() else { return };
     let mut pick: Option<crate::app::ExportKind> = None;
     let mut close = false;
+    let books = app.sheets_on();
     let r = egui::Modal::new(egui::Id::new("export_popup")).show(ctx, |ui| {
         ui.set_width((ctx.screen_rect().width() - 48.0).clamp(240.0, 380.0));
         ui.label(egui::RichText::new(format!("Export {name}")).strong().size(18.0));
@@ -265,13 +285,22 @@ pub fn export_popup(app: &mut PlayerApp, ctx: &egui::Context) {
             (crate::app::ExportKind::ActionEconomy, "Action Economy", "One page for a fight: AC, speed and spellcasting on top, then actions (with weapons), bonus actions, reactions, free actions and combat features."),
             (crate::app::ExportKind::StatBlock, "Stat block", "All of it as a stat block, like the monsters of the SRD."),
         ];
-        for (kind, title, what_it_is) in choices {
-            if ui.add(theme::primary(title).min_size(egui::vec2(wide, 46.0))).clicked() {
-                pick = Some(kind);
+        // they scroll when there are more than the screen is tall, so Cancel stays in reach
+        egui::ScrollArea::vertical().max_height((ctx.screen_rect().height() - 190.0).max(120.0)).show(ui, |ui| {
+            let mut choice = |title: &str, what_it_is: &str, kind| {
+                if ui.add(theme::primary(title).min_size(egui::vec2(wide, 46.0))).clicked() {
+                    pick = Some(kind);
+                }
+                ui.label(theme::muted(what_it_is).small());
+                ui.add_space(6.0);
+            };
+            for (i, name) in &books {
+                choice(name, "The character on the book's own sheet.", crate::app::ExportKind::BookSheet(*i));
             }
-            ui.label(theme::muted(what_it_is).small());
-            ui.add_space(6.0);
-        }
+            for (kind, title, what_it_is) in choices {
+                choice(title, what_it_is, kind);
+            }
+        });
         if ui.add(egui::Button::new("Cancel").min_size(egui::vec2(wide, 40.0))).clicked() {
             close = true;
         }

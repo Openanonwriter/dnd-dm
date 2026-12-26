@@ -3,10 +3,32 @@
 //! builder works from, so characters can use them away from any DM.
 
 use dnd_core::api::BuilderOptions;
+use dnd_core::book_sheet::{BookSheet, SHEET_FOLDER};
+use dnd_core::fateweaving::FATE_FOLDER;
 use dnd_core::{Kind, Library};
 use std::path::{Path, PathBuf};
 
-/// Every `.toml` under `dir`, with the kind its folder gives it (if any).
+/// A book's folders that are the DM's business: a homebrew.zip may hold
+/// them (an older one may), and the player app has no use for them.
+fn for_the_dm(folder: &str) -> bool {
+    use dnd_core::{audio, book_maps, encounter_cards, tarot, tokens};
+    [book_maps::MAPS_FOLDER, encounter_cards::ENCOUNTER_FOLDER, tarot::TAROT_FOLDER, tokens::TOKENS_FOLDER, audio::AUDIO_FOLDER, dnd_core::library::DM_FOLDER].iter().any(|f| folder.eq_ignore_ascii_case(f))
+}
+
+/// Every folder called `name` (`fateweaving`, `sheet`) under `dir`.
+fn folders(dir: &Path, name: &str, out: &mut Vec<PathBuf>) {
+    let mut dirs: Vec<PathBuf> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+    dirs.sort();
+    for d in dirs {
+        if d.file_name().is_some_and(|n| n.eq_ignore_ascii_case(name)) {
+            out.push(d);
+        } else {
+            folders(&d, name, out);
+        }
+    }
+}
+
+/// Every content `.toml` under `dir`, with the kind its folder gives it (if any).
 fn files(dir: &Path, kind: Option<Kind>, out: &mut Vec<(PathBuf, Option<Kind>)>) {
     let mut entries: Vec<_> = std::fs::read_dir(dir).into_iter().flatten().flatten().collect();
     entries.sort_by_key(|e| e.file_name());
@@ -16,9 +38,12 @@ fn files(dir: &Path, kind: Option<Kind>, out: &mut Vec<(PathBuf, Option<Kind>)>)
         if name.starts_with('.') || name.starts_with('_') {
             continue;
         }
+        if path.is_dir() && (for_the_dm(&name) || name.eq_ignore_ascii_case(FATE_FOLDER) || name.eq_ignore_ascii_case(SHEET_FOLDER)) {
+            continue;
+        }
         if path.is_dir() {
             files(&path, Kind::from_folder(&name).or(kind), out);
-        } else if path.extension().map(|x| x == "toml").unwrap_or(false) && name != "pack.toml" && name != "rules.toml" {
+        } else if path.extension().map(|x| x == "toml").unwrap_or(false) && name != "pack.toml" && name != "rules.toml" && !dnd_core::library::DM_FILES.contains(&name.as_str()) {
             out.push((path, kind));
         }
     }
@@ -35,6 +60,12 @@ pub fn list(dir: &Path) -> Vec<String> {
 pub fn stamp(dir: &Path) -> u64 {
     let mut all = Vec::new();
     files(dir, None, &mut all);
+    let mut others = Vec::new();
+    folders(dir, FATE_FOLDER, &mut others);
+    folders(dir, SHEET_FOLDER, &mut others);
+    for f in others.iter().filter_map(|d| std::fs::read_dir(d).ok()).flat_map(|r| r.flatten()) {
+        all.push((f.path(), None));
+    }
     let mut h: u64 = 0xcbf29ce484222325;
     let mut eat = |bytes: &[u8]| {
         for b in bytes {
@@ -63,12 +94,34 @@ fn guess_kind(path: &Path) -> Option<Kind> {
     Kind::ALL.into_iter().find(|k| table.get(k.folder()).map(|v| v.is_array()).unwrap_or(false))
 }
 
+/// The books' own character sheets in `dir`, each with the optional book it
+/// goes with ("" for one that isn't optional), and what could not be read.
+pub fn sheets(dir: &Path) -> (Vec<BookSheet>, Vec<String>) {
+    let mut found = Vec::new();
+    folders(dir, SHEET_FOLDER, &mut found);
+    let (mut out, mut warnings) = (Vec::new(), Vec::new());
+    if found.is_empty() {
+        return (out, warnings);
+    }
+    let mut lib = Library::new();
+    lib.settings_from_folder(dir);
+    for f in found {
+        let (s, w) = dnd_core::book_sheet::load_folder(&f, &lib.optional_book_at(&f));
+        out.extend(s);
+        warnings.extend(w);
+    }
+    let prefix = format!("{}{}", dir.display(), std::path::MAIN_SEPARATOR);
+    (out, warnings.iter().map(|w| w.replace(&prefix, "")).collect())
+}
+
 /// `base` with the homebrew in `dir` added (an entry with the id of a base
 /// entry replaces it), and what could not be read.
 pub fn merge(base: &BuilderOptions, dir: &Path) -> (BuilderOptions, Vec<String>) {
     let mut all = Vec::new();
     files(dir, None, &mut all);
-    if all.is_empty() {
+    let mut fates = Vec::new();
+    folders(dir, FATE_FOLDER, &mut fates);
+    if all.is_empty() && fates.is_empty() {
         return (base.clone(), Vec::new());
     }
     let mut lib: Library = dnd_core::builder::library_from_options(base);
@@ -82,10 +135,39 @@ pub fn merge(base: &BuilderOptions, dir: &Path) -> (BuilderOptions, Vec<String>)
     }
     // the setting each pack.toml gives its files (homebrew/STRIX/pack.toml...)
     lib.settings_from_folder(dir);
+    // the Threads of Fate: the DM's, then the books' here
+    lib.fateweaving = base.fateweaving.clone();
+    for f in &fates {
+        let book = lib.optional_book_at(f);
+        // their symbols stay behind when a pack is zipped: not worth a word
+        let bad = lib.fateweaving.load_folder(f, &book).into_iter().filter(|w| !w.contains("no symbol at"));
+        lib.warnings.extend(bad);
+    }
     lib.link_class_lists();
     let prefix = format!("{}{}", dir.display(), std::path::MAIN_SEPARATOR);
     let warnings = lib.warnings[known..].iter().map(|w| w.replace(&prefix, "")).collect();
-    (dnd_core::builder::builder_options(&lib, base.start_level.max(1)), warnings)
+    let mut o = dnd_core::builder::builder_options(&lib, base.start_level.max(1));
+    // what the DM's app gave, that a book here doesn't
+    o.start_treasure = base.start_treasure.clone();
+    o.campaign_books_on = base.campaign_books_on.clone();
+    // a book here that is off until the campaign turns it on, and it hasn't
+    let waiting: Vec<String> = lib.packs.iter().filter(|p| p.campaign_off && !base.campaign_books_on.iter().any(|b| *b == p.name.trim())).map(|p| p.id.clone()).collect();
+    if !waiting.is_empty() {
+        o = o.keeping(|k, id| lib.excluded_pack(k, id, &waiting).is_none());
+    }
+    if !base.fateweaving.is_empty() {
+        // the DM says which book they go with, and who has which
+        o.fateweaving_book = base.fateweaving_book.clone();
+        o.fateweaving_taken = base.fateweaving_taken.clone();
+    }
+    (o, warnings)
+}
+
+/// A file the app reads: content, or a page picture of a book's character sheet.
+fn wanted(file: &Path) -> bool {
+    let ext = file.extension().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let in_sheet = file.parent().and_then(|p| p.file_name()).is_some_and(|n| n.eq_ignore_ascii_case(SHEET_FOLDER));
+    ext == "toml" || (in_sheet && ["png", "jpg", "jpeg", "webp"].contains(&ext.as_str()))
 }
 
 fn copy_tree(src: &Path, dst: &Path) -> std::io::Result<usize> {
@@ -96,7 +178,7 @@ fn copy_tree(src: &Path, dst: &Path) -> std::io::Result<usize> {
             n += copy_tree(&e.path(), &dst.join(e.file_name()))?;
         }
         Ok(n)
-    } else if src.extension().map(|x| x == "toml").unwrap_or(false) {
+    } else if wanted(src) {
         std::fs::copy(src, dst)?;
         Ok(1)
     } else {
@@ -169,6 +251,64 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(merged.setting(Kind::Background, "student"), "Strixhaven");
         assert_eq!(merged.setting(Kind::Background, "farmer"), "");
+    }
+
+    #[test]
+    fn a_books_threads_of_fate_come_with_it_and_its_maps_dont() {
+        let dir = std::env::temp_dir().join(format!("dnd-player-fates-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let write = |f: &str, text: &str| {
+            let p = dir.join("homebrew/KICK").join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, text).unwrap();
+        };
+        write("pack.toml", "name = \"Kickstarter Book\"\noptional = true\n");
+        write("fateweaving/threads.toml", "[[stages]]\nid = \"call\"\nname = \"Call\"\n[[threads]]\nid = \"moon\"\nname = \"Moon\"\nsymbol = \"symbols/moon.png\"\n");
+        write("maps/cave.toml", "name = \"Cave\"\nwidth = 4\n");
+        write("encounter_cards/deck.toml", "name = \"Deck\"\n");
+        write("tarot/deck.toml", "name = \"Tarot\"\n");
+        // the DM's tables and dm/ folder, from an older zip: not read at all
+        write("treasure.toml", "not = [valid\n");
+        write("tool_uses.toml", "not = [valid\n");
+        write("dm/items/secret.toml", "id = \"secret_cup\"\nname = \"Secret cup\"\n");
+        let base = BuilderOptions { start_level: 1, ..Default::default() };
+        let (merged, warnings) = merge(&base, &dir);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert!(!merged.items.contains_key("secret_cup"));
+        assert!(merged.fateweaving.thread("moon").is_some());
+        assert_eq!(merged.fateweaving_book, "Kickstarter Book");
+        assert!(merged.with_books(&[]).fateweaving.is_empty(), "not until the book is turned on");
+        assert!(!merged.with_books(&["Kickstarter Book".into()]).fateweaving.is_empty());
+        // the DM's threads survive homebrew that has none, and stay with their book
+        let _ = std::fs::remove_dir_all(dir.join("homebrew/KICK/fateweaving"));
+        write("feats/glow.toml", "id = \"glow\"\nname = \"Glow\"\n");
+        let from_dm = BuilderOptions { fateweaving_taken: vec!["moon".into()], ..merged };
+        let (again, _) = merge(&from_dm, &dir);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(again.fateweaving.thread("moon").is_some());
+        assert_eq!((again.fateweaving_book.as_str(), again.fateweaving_taken.len()), ("Kickstarter Book", 1));
+    }
+
+    #[test]
+    fn a_books_character_sheet_comes_with_its_pages() {
+        let at = std::env::temp_dir().join(format!("dnd-player-sheet-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&at);
+        let (from, dir) = (at.join("KICK"), at.join("homebrew"));
+        std::fs::create_dir_all(from.join("sheet")).unwrap();
+        std::fs::write(from.join("pack.toml"), "name = \"Kickstarter Book\"\noptional = true\n").unwrap();
+        std::fs::write(from.join("cover.png"), "not needed").unwrap();
+        std::fs::write(from.join("sheet/page1.png"), "a picture").unwrap();
+        std::fs::write(from.join("sheet/sheet.toml"), "name = \"Kick sheet\"\n[[pages]]\npicture = \"page1.png\"\nboxes = [{ show = \"name\", at = [0, 0, 9, 9] }]\n").unwrap();
+        assert_eq!(import(&dir, &from).unwrap(), 3, "its pages come too, other pictures don't");
+        let before = stamp(&dir);
+        let (sheets, warnings) = sheets(&dir);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!((sheets.len(), sheets[0].name.as_str(), sheets[0].book.as_str()), (1, "Kick sheet", "Kickstarter Book"));
+        // it isn't read as content
+        assert!(merge(&BuilderOptions::default(), &dir).1.is_empty());
+        std::fs::remove_file(dir.join("KICK/sheet/page1.png")).unwrap();
+        assert_ne!(before, stamp(&dir));
+        let _ = std::fs::remove_dir_all(&at);
     }
 
     #[test]

@@ -130,14 +130,29 @@ public class MainActivity extends NativeActivity {
                 title = title.substring(0, title.length() - 5);
             }
             final String job = title.replace('_', ' ');
+            // a book's own sheet (dnd-core's book_sheet.rs) fills a Letter page
+            // to its edges, and its script makes each text fit its box
+            final boolean fullPage = html.contains("<meta name=\"print\" content=\"full-page\">");
+            final PrintAttributes.Builder paper = new PrintAttributes.Builder();
             WebView view = new WebView(this);
             printView = view;
+            if (fullPage) {
+                paper.setMediaSize(PrintAttributes.MediaSize.NA_LETTER).setMinMargins(PrintAttributes.Margins.NO_MARGINS);
+                view.getSettings().setJavaScriptEnabled(true);
+                // small print stays the size it is given
+                view.getSettings().setMinimumFontSize(1);
+                view.getSettings().setMinimumLogicalFontSize(1);
+                view.getSettings().setTextZoom(100);
+                // never shown, so it is given the size of a page to lay out in
+                int wide = Math.round(816 * getResources().getDisplayMetrics().density);
+                view.layout(0, 0, wide, wide * 11 / 17 * 2);
+            }
             view.setWebViewClient(new WebViewClient() {
                 @Override
                 public void onPageFinished(WebView v, String url) {
                     PrintManager pm = (PrintManager) getSystemService(PRINT_SERVICE);
                     if (pm != null) {
-                        pm.print(job, v.createPrintDocumentAdapter(job), new PrintAttributes.Builder().build());
+                        pm.print(job, v.createPrintDocumentAdapter(job), paper.build());
                     }
                 }
             });
@@ -390,7 +405,10 @@ public class MainActivity extends NativeActivity {
         }
     }
 
-    /** The .toml files of a zipped pack, each in its folder under `root`. */
+    /**
+     * The .toml files of a zipped pack, and the page pictures of a book's
+     * character sheet (sheet/page1.png), each in its folder under `root`.
+     */
     private static int unzip(InputStream in, File root) throws Exception {
         if (in == null) {
             throw new Exception("cannot open");
@@ -401,7 +419,8 @@ public class MainActivity extends NativeActivity {
             ZipEntry entry;
             while ((entry = zip.getNextEntry()) != null) {
                 String name = entry.getName().replace('\\', '/');
-                if (entry.isDirectory() || !name.toLowerCase().endsWith(".toml")) {
+                String low = name.toLowerCase();
+                if (entry.isDirectory() || !(low.endsWith(".toml") || low.matches("(.*/)?sheet/[^/]+\\.(png|jpe?g|webp)"))) {
                     continue;
                 }
                 File to = new File(root, name);

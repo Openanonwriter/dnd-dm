@@ -8,6 +8,7 @@ use dnd_core::api::BuilderOptions;
 use dnd_core::model::{ExtraMode, ModOp};
 use dnd_core::sheet::ability_name;
 use dnd_core::{Feature, Kind, ABILITY_KEYS};
+use dnd_mapview::read::{fact, para};
 
 /// The lists the Browse page offers, in the order its buttons show them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,10 +20,12 @@ pub enum Topic {
     Spells,
     /// Books' own decks, tables and lists the DM lets players read.
     Extras,
+    /// The game's rules (the SRD's, and books'), chapter by chapter.
+    Rules,
 }
 
 impl Topic {
-    pub const ALL: [Topic; 6] = [Topic::Background, Topic::Race, Topic::Class, Topic::Feats, Topic::Spells, Topic::Extras];
+    pub const ALL: [Topic; 7] = [Topic::Background, Topic::Race, Topic::Class, Topic::Feats, Topic::Spells, Topic::Rules, Topic::Extras];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -32,6 +35,7 @@ impl Topic {
             Topic::Feats => "Feats",
             Topic::Spells => "Spells",
             Topic::Extras => "Extras",
+            Topic::Rules => "Rules",
         }
     }
 
@@ -43,6 +47,7 @@ impl Topic {
             Topic::Feats => "Special talents you can take instead of raising your abilities.",
             Topic::Spells => "Magic, sorted by level, and which classes can learn each spell.",
             Topic::Extras => "Decks, tables and lists from the books your DM uses.",
+            Topic::Rules => "How the game is played: combat, spells, resting, conditions and the rest, chapter by chapter.",
         }
     }
 }
@@ -72,6 +77,7 @@ pub fn open_at(app: &mut PlayerApp, spec: &str) {
         Some(Topic::Feats) => "feat",
         Some(Topic::Spells) => "spell",
         Some(Topic::Extras) => "extra",
+        Some(Topic::Rules) => "rule",
         None => return,
     };
     if !id.is_empty() {
@@ -111,20 +117,22 @@ pub fn show(app: &mut PlayerApp, ctx: &egui::Context) {
             area = area.vertical_scroll_offset(y);
         }
         theme::page_scroll(ui, area, 14, |ui| match app.browse_topic {
-            None => menu(app, ui, !opts.extras.is_empty()),
+            None => menu(app, ui, &opts),
             Some(t) => list(app, ui, &opts, t),
         });
         app.builder = Some(opts);
     });
 }
 
-fn menu(app: &mut PlayerApp, ui: &mut egui::Ui, extras: bool) {
+fn menu(app: &mut PlayerApp, ui: &mut egui::Ui, opts: &BuilderOptions) {
+    let rules = opts.extras.iter().any(dnd_core::rule_book::is_rule);
+    let extras = opts.extras.iter().any(|x| !dnd_core::rule_book::is_rule(x));
     ui.label(theme::muted("Not sure what to make? Read about everything a character can be built from.").small());
     ui.add_space(8.0);
     let wide = ui.available_width();
     for t in Topic::ALL {
         // only when a book brings some players may read
-        if t == Topic::Extras && !extras {
+        if (t == Topic::Extras && !extras) || (t == Topic::Rules && !rules) {
             continue;
         }
         if ui.add(egui::Button::new(egui::RichText::new(t.label()).size(18.0)).min_size(egui::vec2(wide, 52.0))).clicked() {
@@ -301,7 +309,7 @@ fn list(app: &mut PlayerApp, ui: &mut egui::Ui, opts: &BuilderOptions, topic: To
             }
         }
         Topic::Extras => {
-            let items = opts.extras.iter().enumerate().filter(|(_, x)| hit(&x.name)).map(|(i, x)| (x.id.clone(), i)).collect();
+            let items = opts.extras.iter().enumerate().filter(|(_, x)| !dnd_core::rule_book::is_rule(x) && hit(&x.name)).map(|(i, x)| (x.id.clone(), i)).collect();
             for (gi, (world, idx)) in groups(Kind::Extra, items).into_iter().enumerate() {
                 if !world.is_empty() {
                     crate::ui::setting_heading(ui, &world, gi == 1);
@@ -337,6 +345,7 @@ fn list(app: &mut PlayerApp, ui: &mut egui::Ui, opts: &BuilderOptions, topic: To
                 }
             }
         }
+        Topic::Rules => shown += rules(app, ui, opts, &q),
         Topic::Feats => {
             let items = opts.feats.iter().enumerate().filter(|(_, f)| !dnd_core::builder::is_option_feat(f) && hit(&f.name)).map(|(i, f)| (f.id.clone(), i)).collect();
             for (gi, (world, idx)) in groups(Kind::Feat, items).into_iter().enumerate() {
@@ -412,13 +421,7 @@ fn list(app: &mut PlayerApp, ui: &mut egui::Ui, opts: &BuilderOptions, topic: To
                 }
                 let who = names(&s.classes, |k| opts.classes.iter().find(|c| c.id == *k).map(|c| c.name.clone()));
                 entry(app, ui, &format!("spell:{}", s.id), pic("spells", &s.id, &s.picture), &s.name, &summary.join(" · "), |ui| {
-                    fact(ui, "Casting time", &s.casting_time);
-                    fact(ui, "Range", &s.range);
-                    fact(ui, "Components", &s.components);
-                    fact(ui, "Duration", &format!("{}{}", if s.concentration { "concentration, " } else { "" }, s.duration));
-                    fact(ui, "Classes", &who);
-                    para(ui, &s.description);
-                    fact(ui, "At higher levels", &s.higher_levels);
+                    dnd_mapview::read::spell(ui, s, &who);
                 });
             }
         }
@@ -500,25 +503,6 @@ fn entry(app: &mut PlayerApp, ui: &mut egui::Ui, key: &str, picture: Option<Pic>
     }
 }
 
-fn para(ui: &mut egui::Ui, text: &str) {
-    if !text.trim().is_empty() {
-        ui.add(egui::Label::new(text).wrap());
-        ui.add_space(4.0);
-    }
-}
-
-fn fact(ui: &mut egui::Ui, label: &str, value: &str) {
-    if value.trim().is_empty() {
-        return;
-    }
-    // one wrapped line: the label in the accent colour, then the value
-    let font = egui::TextStyle::Small.resolve(ui.style());
-    let mut job = egui::text::LayoutJob::default();
-    job.append(&format!("{label}: "), 0.0, egui::TextFormat { font_id: font.clone(), color: theme::ORANGE, ..Default::default() });
-    job.append(value, 0.0, egui::TextFormat { font_id: font, color: ui.visuals().text_color(), ..Default::default() });
-    ui.add(egui::Label::new(job).wrap());
-}
-
 fn sub_heading(ui: &mut egui::Ui, text: &str) {
     ui.add_space(8.0);
     ui.label(theme::accent(text).strong());
@@ -533,6 +517,68 @@ fn feature(ui: &mut egui::Ui, name: &str, description: &str) {
 /// The tap area of an entry's card (keys are unique across the lists).
 fn card_id(key: &str) -> egui::Id {
     egui::Id::new(("browse_card", key))
+}
+
+/// The Rules topic: chapters of rules, each opened to read; with words
+/// looked for, only the rules that have them, each saying where. How many
+/// are shown.
+fn rules(app: &mut PlayerApp, ui: &mut egui::Ui, opts: &BuilderOptions, q: &str) -> usize {
+    use dnd_core::rule_book;
+    let mut shown = 0;
+    let hits = if q.is_empty() { Vec::new() } else { rule_book::search_in(&opts.extras, q, false) };
+    for (key, rules) in rule_book::group(&opts.extras, false) {
+        let rules: Vec<_> = rules.into_iter().filter(|x| q.is_empty() || hits.iter().any(|h| h.id == x.id)).collect();
+        if rules.is_empty() {
+            continue;
+        }
+        ui.add_space(6.0);
+        ui.label(theme::accent(rule_book::chapter_name(key)).strong());
+        for x in rules {
+            shown += 1;
+            // where the words are, when looking
+            let summary = hits.iter().find(|h| h.id == x.id).map(|h| match (h.under.is_empty(), h.snippet.is_empty()) {
+                (true, true) => String::new(),
+                (false, true) => h.under.clone(),
+                (true, false) => h.snippet.clone(),
+                (false, false) => format!("{}: {}", h.under, h.snippet),
+            });
+            let summary = summary.unwrap_or_else(|| x.entries.iter().map(|e| e.name.as_str()).take(4).collect::<Vec<_>>().join(", "));
+            entry(app, ui, &format!("rule:{}", x.id), None, &x.name, &summary, |ui| read_rule(ui, x));
+        }
+    }
+    shown
+}
+
+/// A rule's text: its parts and headings, paragraphs, lists and asides.
+fn read_rule(ui: &mut egui::Ui, x: &dnd_core::model::Extra) {
+    use dnd_core::rule_book::Block;
+    for b in dnd_core::rule_book::blocks(x) {
+        match b {
+            Block::Part(t) => {
+                ui.add_space(6.0);
+                ui.label(egui::RichText::new(t).strong().size(17.0).color(theme::ORANGE));
+            }
+            Block::Heading(t) => {
+                ui.add_space(4.0);
+                ui.label(egui::RichText::new(t).strong());
+            }
+            Block::Para { lead, text } => {
+                if lead.is_empty() {
+                    para(ui, &text);
+                } else {
+                    ui.add(egui::Label::new(egui::RichText::new(format!("{lead} {text}"))).wrap());
+                    ui.add_space(4.0);
+                }
+            }
+            Block::Item(t) => {
+                ui.add(egui::Label::new(format!("•  {t}")).wrap());
+            }
+            Block::Aside(t) => {
+                ui.add(egui::Label::new(theme::muted(t)).wrap());
+                ui.add_space(4.0);
+            }
+        }
+    }
 }
 
 #[cfg(test)]

@@ -2,7 +2,7 @@
 //! Font License; the font and its licence are in `assets/fonts`). egui's own
 //! fonts stay behind it for symbols and emoji.
 
-const FACE: &[u8] = include_bytes!("../assets/fonts/AdwaitaSans-Regular.ttf");
+pub const FACE: &[u8] = include_bytes!("../assets/fonts/AdwaitaSans-Regular.ttf");
 
 /// Make it the first proportional font of this egui context.
 pub fn install(ctx: &egui::Context) {

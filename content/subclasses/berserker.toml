@@ -1,28 +1,36 @@
 id = "berserker"
 name = "Path of the Berserker"
 class = "barbarian"
-description = "For some barbarians, rage is a means to an end — that end being violence. The Path of the Berserker is a path of untrammeled fury."
+description = "For some barbarians, rage is a means to an end- that end being violence. The Path of the Berserker is a path of untrammeled fury, slick with blood. As you enter the berserker's rage, you thrill in the chaos of battle, heedless of your own health or well-being."
+summary = "For some barbarians, rage is a means to an end — that end being violence. The Path of the Berserker is a path of untrammeled fury."
 
 [[features]]
 name = "Frenzy"
 action = "bonus_action"
 level = 3
-description = "When you rage you can choose to frenzy: for the rest of the rage you can make a single melee weapon attack as a bonus action on each of your turns after this one. When the rage ends you suffer one level of exhaustion."
+description = "Starting when you choose this path at 3rd level, you can go into a frenzy when you rage. If you do so, for the duration of your rage you can make a single melee weapon attack as a bonus action on each of your turns after this one. When your rage ends, you suffer one level of exhaustion (as described in appendix A)."
+summary = "When you rage you can choose to frenzy: for the rest of the rage you can make a single melee weapon attack as a bonus action on each of your turns after this one. When the rage ends you suffer one level of exhaustion."
 
 [[features]]
 name = "Mindless Rage"
 action = "passive"
 level = 6
-description = "You can't be charmed or frightened while raging. If you are charmed or frightened when you enter your rage, the effect is suspended for the rage's duration."
+description = "Beginning at 6th level, you can't be charmed or frightened while raging. If you are charmed or frightened when you enter your rage, the effect is suspended for the duration of the rage."
+summary = "You can't be charmed or frightened while raging. If you are charmed or frightened when you enter your rage, the effect is suspended for the rage's duration."
 
 [[features]]
 name = "Intimidating Presence"
 action = "action"
 level = 10
-description = "Action: choose one creature within 30 feet that can see or hear you. It makes a Wisdom save (DC 8 + proficiency bonus + Charisma modifier) or is frightened of you until the end of your next turn; you can extend it with your action each turn. If it ends its turn out of sight or more than 60 feet away, the effect ends. A creature that succeeds can't be affected again for 24 hours."
+description = '''
+Beginning at 10th level, you can use your action to frighten someone with your menacing presence. When you do so, choose one creature that you can see within 30 feet of you. If the creature can see or hear you, it must succeed on a Wisdom saving throw (DC equal to 8 + your proficiency bonus + your Charisma modifier) or be frightened of you until the end of your next turn. On subsequent turns, you can use your action to extend the duration of this effect on the frightened creature until the end of your next turn. This effect ends if the creature ends its turn out of line of sight or more than 60 feet away from you.
+
+If the creature succeeds on its saving throw, you can't use this feature on that creature again for 24 hours.'''
+summary = "Action: choose one creature within 30 feet that can see or hear you. It makes a Wisdom save (DC 8 + proficiency bonus + Charisma modifier) or is frightened of you until the end of your next turn; you can extend it with your action each turn. If it ends its turn out of sight or more than 60 feet away, the effect ends. A creature that succeeds can't be affected again for 24 hours."
 
 [[features]]
 name = "Retaliation"
 action = "reaction"
 level = 14
-description = "Reaction when a creature within 5 feet of you damages you: make a melee weapon attack against that creature."
+description = "Starting at 14th level, when you take damage from a creature that is within 5 feet of you, you can use your reaction to make a melee weapon attack against that creature."
+summary = "Reaction when a creature within 5 feet of you damages you: make a melee weapon attack against that creature."

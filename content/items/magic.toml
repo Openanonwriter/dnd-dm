@@ -6,7 +6,10 @@ name = "Longsword +1"
 kind = "weapon"
 weight = 3.0
 rarity = "uncommon"
-description = "You have a +1 bonus to attack and damage rolls made with this magic weapon."
+description = '''
+Weapon (any), uncommon (+1), rare (+2), or very rare (+3)
+
+You have a bonus to attack and damage rolls made with this magic weapon. The bonus is determined by the weapon's rarity.'''
 weapon = { damage = "1d8", damage_type = "slashing", category = "martial", kind = "melee", properties = ["versatile"], versatile = "1d10", bonus = 1 }
 
 [[items]]
@@ -16,7 +19,10 @@ kind = "wondrous"
 weight = 0.0
 rarity = "rare"
 requires_attunement = true
-description = "You gain a +1 bonus to AC and saving throws while wearing this ring."
+description = '''
+Ring, rare (requires attunement)
+
+You gain a +1 bonus to AC and saving throws while wearing this ring.'''
 modifiers = [
   { target = "ac", op = "add", value = "1" },
   { target = "save.all", op = "add", value = "1" },
@@ -29,7 +35,10 @@ kind = "wondrous"
 weight = 1.0
 rarity = "uncommon"
 requires_attunement = true
-description = "While you wear this cloak with its hood up, Wisdom (Perception) checks made to see you have disadvantage, and you have advantage on Dexterity (Stealth) checks made to hide."
+description = '''
+Wondrous item, uncommon (requires attunement)
+
+While you wear this cloak with its hood up, Wisdom (Perception) checks made to see you have disadvantage, and you have advantage on Dexterity (Stealth) checks made to hide, as the cloak's color shifts to camouflage you. Pulling the hood up or down requires an action.'''
 modifiers = [{ target = "skill.stealth", op = "advantage", note = "to hide, hood up" }]
 
 [[items]]
@@ -39,7 +48,10 @@ kind = "wondrous"
 weight = 1.0
 rarity = "uncommon"
 requires_attunement = true
-description = "Your walking speed becomes 30 feet unless it is higher, and your speed isn't reduced by armor or heavy load. You can jump three times the normal distance."
+description = '''
+Wondrous item, uncommon (requires attunement)
+
+While you wear these boots, your walking speed becomes 30 feet, unless your walking speed is higher, and your speed isn't reduced if you are encumbered or wearing heavy armor. In addition, you can jump three times the normal distance, though you can't jump farther than your remaining movement would allow.'''
 modifiers = [{ target = "speed", op = "max", value = "30" }]
 
 [[items]]
@@ -49,7 +61,10 @@ kind = "wondrous"
 weight = 1.0
 rarity = "uncommon"
 requires_attunement = true
-description = "Your Strength score is 19 while you wear these gauntlets, unless it is already higher."
+description = '''
+Wondrous item, uncommon (requires attunement)
+
+Your Strength score is 19 while you wear these gauntlets. They have no effect on you if your Strength is already 19 or higher.'''
 modifiers = [{ target = "ability.str", op = "max", value = "19" }]
 
 [[items]]
@@ -59,5 +74,8 @@ kind = "wondrous"
 weight = 1.0
 rarity = "rare"
 requires_attunement = true
-description = "Your Constitution score is 19 while you wear this amulet, unless it is already higher."
+description = '''
+Wondrous item, rare (requires attunement)
+
+Your Constitution score is 19 while you wear this amulet. It has no effect on you if your Constitution is already 19 or higher.'''
 modifiers = [{ target = "ability.con", op = "max", value = "19" }]

@@ -41,7 +41,7 @@ fn loose_pictures(dir: &std::path::Path, maps: &[SettingMap]) -> Vec<String> {
 
 /// Make the picture `file` (in the setting's maps folder) a map of the
 /// setting, named after the file.
-fn add_map(s: &mut dnd_core::setting::Setting, file: &str) {
+pub fn add_map(s: &mut dnd_core::setting::Setting, file: &str) {
     let stem = std::path::Path::new(file).file_stem().map(|x| x.to_string_lossy().to_string()).unwrap_or_default();
     let mut id = dnd_core::Character::slug(&stem);
     if id.is_empty() {

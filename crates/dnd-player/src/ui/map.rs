@@ -6,10 +6,17 @@ use crate::app::PlayerApp;
 use crate::client::Cmd;
 use crate::theme;
 use dnd_core::view::MapView;
+use dnd_mapview::aim::Aiming;
 use dnd_mapview::{Anim, Camera, DrawOpts};
 
 #[derive(Default)]
 pub struct MapUi {
+    /// A spell being put on the map before it is cast.
+    pub aiming: Option<Aiming>,
+    /// The drag under way moves that spell, not the view.
+    pub aim_drag: bool,
+    /// Our spell that stays on the map, to be put where the next tap is.
+    pub moving_spell: Option<u64>,
     pub cam: Camera,
     pub anim: Anim,
     /// Own token in hand: id and where it is held (top-left, in squares).
@@ -83,6 +90,155 @@ fn turn_strip(app: &PlayerApp, ui: &mut egui::Ui) {
     });
 }
 
+/// The pictures of the spells going off, from this app's own spell list (so
+/// a book that isn't turned on shows none of its art).
+fn spell_pictures(app: &mut PlayerApp, ctx: &egui::Context) -> std::collections::HashMap<String, Option<dnd_mapview::spells::Picture>> {
+    let mut out = std::collections::HashMap::new();
+    for id in app.map_ui.anim.spell_pictures_wanted() {
+        let known = app.builder_lib.as_ref().and_then(|l| l.spells.get(&id)).is_some_and(|s| !s.picture.is_empty() && !s.hidden);
+        if !known {
+            out.insert(id, None);
+            continue;
+        }
+        let ask = Cmd::EntryPicture { kind: "spells".into(), id: id.clone(), entry: None };
+        if let Some(tex) = crate::ui::sheet::picture(app, ctx, &crate::client::picture_key("spells", &id, None), || ask) {
+            out.insert(id, Some((tex.id(), tex.size_vec2())));
+        }
+    }
+    out
+}
+
+/// Under the map while a spell is being aimed: who it catches, and Cast.
+fn aim_bar(app: &mut PlayerApp, ui: &mut egui::Ui, view: &MapView, spell: &dnd_core::Spell, mut aiming: Aiming) {
+    use dnd_core::spellfx;
+    let sculpts = spell.school.eq_ignore_ascii_case("evocation") && app.sheet.as_ref().is_some_and(|s| s.features.iter().any(|f| f.name == "Sculpt Spells"));
+    let picks = sculpts || spellfx::picks_targets(spell);
+    // Sculpt Spells spares 1 + the spell's level
+    let sculpt_most = sculpts.then_some(1 + spell.level as usize);
+    let far = aiming.out_of_reach(view, spell, app.sheet.as_ref().map(|s| s.spell_range_pct).unwrap_or(100));
+    let caught = if spellfx::touches_creatures(spell) { aiming.caught(view, spell) } else { Vec::new() };
+    let targets = aiming.targets(view, spell);
+    let (mut cast, mut cancel) = (false, false);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().button_padding = egui::vec2(12.0, 8.0);
+        let feature = dnd_core::feature_effects::feature_of(&spell.id).is_some();
+        if ui.add_enabled(!aiming.sent, theme::primary(if feature { "Use" } else { "Cast" })).clicked() {
+            cast = true;
+        }
+        if ui.button("Cancel").clicked() {
+            cancel = true;
+        }
+        if spellfx::turns(spell) && !spellfx::starts_at_caster(spell) {
+            if ui.button("⟲").on_hover_text("Turn it left").clicked() {
+                aiming.turn(-15.0);
+            }
+            if ui.button("⟳").on_hover_text("Turn it right").clicked() {
+                aiming.turn(15.0);
+            }
+        }
+        ui.label(theme::accent(&spell.name));
+    });
+    let how = if spellfx::starts_at_caster(spell) && !spellfx::turns(spell) {
+        "It spreads from you."
+    } else if spellfx::starts_at_caster(spell) {
+        "Tap the map, or drag the orange squares, to turn it."
+    } else {
+        "Tap the map, or drag the orange squares, to move it."
+    };
+    egui::ScrollArea::horizontal().id_salt("caught").show(ui, |ui| {
+        ui.horizontal(|ui| {
+            if let Some(far) = &far {
+                ui.label(egui::RichText::new(format!("Too far: {far}")).color(theme::BAD).small());
+            }
+            if caught.is_empty() {
+                let none = if spellfx::touches_creatures(spell) { "Nobody you can see is in it. " } else { "" };
+                ui.label(theme::muted(format!("{none}{how}")).small());
+                return;
+            }
+            ui.label(theme::muted("Catches").small());
+            for (id, name) in &caught {
+                if picks {
+                    // the caster says who it spares
+                    let mut on = targets.contains(id);
+                    let full = sculpt_most.is_some_and(|m| aiming.spared.len() >= m);
+                    if ui.add_enabled(!on || !full, egui::Checkbox::new(&mut on, name)).on_disabled_hover_text("Sculpt Spells spares no more").changed() {
+                        if on {
+                            aiming.spared.retain(|s| s != id);
+                        } else {
+                            aiming.spared.push(id.clone());
+                        }
+                    }
+                } else {
+                    ui.label(egui::RichText::new(name).strong());
+                }
+            }
+            ui.label(theme::muted(how).small());
+        });
+    });
+    if let Some(m) = sculpt_most.filter(|_| !caught.is_empty()) {
+        ui.label(theme::muted(format!("Sculpt Spells: untick up to {m} to spare them")).small());
+    }
+    if let Some(s) = app.sheet.clone().filter(|_| dnd_core::feature_effects::feature_of(&spell.id).is_none()) {
+        crate::ui::spells::metamagic_row(app, ui, &s, spell, Some(&caught));
+    }
+    if cast {
+        let opts = crate::ui::spells::take_opts(app, &spell.id);
+        let cmd = Cmd::Cast { spell: spell.id.clone(), slot: aiming.slot, targets: aiming.targets(view, spell), mode: app.mode, aim: Some(aiming.aim), item: app.cast_item.clone(), opts };
+        aiming.sent = app.online;
+        app.act(cmd);
+    }
+    app.map_ui.aiming = (!cancel).then_some(aiming);
+}
+
+/// The spell we concentrate on, when it isn't one that is on the map.
+fn held_elsewhere(view: &MapView) -> Option<&str> {
+    view.concentrating.as_deref().filter(|s| s.is_empty() || !view.lasting.iter().any(|l| l.mine && l.name == *s))
+}
+
+/// The spells that stay on the map: which, and to move or end our own; and
+/// whatever else we concentrate on.
+fn lasting_bar(app: &mut PlayerApp, ui: &mut egui::Ui, view: &MapView) {
+    let mut todo: Option<Cmd> = None;
+    egui::ScrollArea::horizontal().id_salt("lasting").show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().button_padding = egui::vec2(10.0, 8.0);
+            for (i, l) in view.lasting.iter().enumerate() {
+                if i > 0 {
+                    ui.separator();
+                }
+                // one from a book that isn't turned on here goes without its name
+                let known = !l.name.is_empty() && (l.mine || app.builder_lib.as_ref().is_some_and(|b| b.spells.contains_key(&l.spell)));
+                ui.label(egui::RichText::new(if known { l.name.as_str() } else { "A spell" }).small().strong());
+                if let Some(n) = l.rounds_left {
+                    ui.label(theme::muted(dnd_core::spellfx::time_left(n)).small());
+                }
+                if l.mine && l.moves {
+                    let moving = app.map_ui.moving_spell == Some(l.id);
+                    if ui.button(if moving { "Tap the map" } else { "Move" }).clicked() {
+                        app.map_ui.moving_spell = (!moving).then_some(l.id);
+                    }
+                }
+                if l.mine && ui.button("End").clicked() {
+                    todo = Some(Cmd::Do { action: "end_spell".into(), arg: l.id.to_string() });
+                }
+            }
+            // one that isn't on the map, like bless
+            if let Some(spell) = held_elsewhere(view) {
+                if !view.lasting.is_empty() {
+                    ui.separator();
+                }
+                ui.label(egui::RichText::new(if spell.is_empty() { "Concentrating" } else { spell }).small().strong());
+                if ui.button("Drop concentration").clicked() {
+                    todo = Some(Cmd::Do { action: "drop_concentration".into(), arg: String::new() });
+                }
+            }
+        });
+    });
+    if let Some(cmd) = todo {
+        app.act(cmd);
+    }
+}
+
 pub fn show(app: &mut PlayerApp, ui: &mut egui::Ui) {
     ui.ctx().request_repaint_after(std::time::Duration::from_millis(33));
     turn_strip(app, ui);
@@ -106,8 +262,41 @@ pub fn show(app: &mut PlayerApp, ui: &mut egui::Ui) {
             token_pictures.insert(key, tex.id());
         }
     }
+    // and painted models, as pictures facing every way
+    let mut token_models = std::collections::HashMap::new();
+    for key in view.tokens.iter().map(|t| t.model.clone()).filter(|k| !k.is_empty()) {
+        if token_models.contains_key(&key) {
+            continue;
+        }
+        let ask = key.clone();
+        if let Some(tex) = crate::ui::sheet::picture(app, ui.ctx(), &format!("{}{key}", crate::client::MODEL_PREFIX), || crate::client::Cmd::ModelPictures(ask)) {
+            token_models.insert(key, tex.id());
+        }
+    }
+    app.map_ui.anim.no_spells = !app.config.spell_animations;
+    let spell_pictures = spell_pictures(app, ui.ctx());
+    // a spell being aimed, while its caster is on the map
+    let mut aiming = app.map_ui.aiming.take().filter(|a| view.tokens.iter().any(|t| t.id == a.by));
+    let aim_spell = aiming.as_ref().and_then(|a| app.spell_named(&a.spell));
+    if aim_spell.is_none() {
+        aiming = None;
+    }
+    let range_pct = app.sheet.as_ref().map(|s| s.spell_range_pct).unwrap_or(100);
+    // room under the map for the Metamagic row (and who Careful Spell shields), and Sculpt Spells' line
+    let aim_extra = match (&aim_spell, app.sheet.as_ref()) {
+        (Some(sp), Some(s)) => {
+            let meta = dnd_core::class_options::known_metamagic(s).iter().any(|k| dnd_core::class_options::metamagic_refusal(k, sp).is_none());
+            let picked = app.cast_opts.0 == sp.id && app.cast_opts.1.metamagic.iter().any(|k| k == "careful" || k == "heightened" || k == "empowered");
+            let sculpt = sp.school.eq_ignore_ascii_case("evocation") && s.features.iter().any(|f| f.name == "Sculpt Spells");
+            (if meta { 52.0 } else { 0.0 }) + (if picked { 36.0 } else { 0.0 }) + (if sculpt { 22.0 } else { 0.0 })
+        }
+        _ => 0.0,
+    };
     let st = &mut app.map_ui;
-    let hint_h = if my_turn || target.is_some() { 48.0 } else { 22.0 };
+    let bar = aiming.is_none() && (!view.lasting.is_empty() || held_elsewhere(&view).is_some());
+    let hint_h = if aiming.is_some() { 104.0 + aim_extra } else if my_turn || target.is_some() { 48.0 } else { 22.0 } + if bar { 60.0 } else { 0.0 };
+    st.moving_spell = st.moving_spell.filter(|id| bar && view.lasting.iter().any(|l| l.id == *id && l.moves));
+    let mut put: Option<Cmd> = None;
     let size = egui::vec2(ui.available_width(), (ui.available_height() - hint_h).max(120.0));
     let (resp, painter) = ui.allocate_painter(size, egui::Sense::click_and_drag());
     let rect = resp.rect;
@@ -134,13 +323,24 @@ pub fn show(app: &mut PlayerApp, ui: &mut egui::Ui) {
     let at = pointer.map(|p| cam.to_map(rect, p));
     let two_fingers = ui.input(|i| i.multi_touch().is_some());
 
-    if resp.drag_started() && !two_fingers {
+    if let (Some(a), Some(sp)) = (&mut aiming, &aim_spell) {
+        // pointing puts the spell there; dragging its squares moves it along
+        if resp.drag_started() && !two_fingers {
+            let from = ui.input(|i| i.pointer.press_origin()).map(|p| cam.to_cell(rect, p));
+            st.aim_drag = from.is_some_and(|(x, y)| a.placed(&view, sp).is_some_and(|p| p.cells.contains(&dnd_core::grid::Pos::new(x, y))));
+        }
+        if let Some((fx, fy)) = at.filter(|_| !two_fingers && (resp.clicked() || (resp.dragged() && st.aim_drag))) {
+            a.point(&view, fx, fy);
+        } else if resp.dragged() && !two_fingers {
+            st.cam.pan(resp.drag_delta());
+        }
+    } else if resp.drag_started() && !two_fingers {
         if let Some((fx, fy)) = at {
             let hit = view.tokens.iter().find(|t| t.mine && fx >= t.x as f32 && fy >= t.y as f32 && fx < (t.x + t.size as i32) as f32 && fy < (t.y + t.size as i32) as f32);
             st.held = hit.map(|t| (t.id.clone(), (t.x as f32, t.y as f32)));
         }
     }
-    if resp.dragged() && !two_fingers {
+    if aiming.is_none() && resp.dragged() && !two_fingers {
         match (&mut st.held, at) {
             (Some((id, held)), Some((fx, fy))) => {
                 let side = view.tokens.iter().find(|t| &t.id == id).map(|t| t.size).unwrap_or(1) as f32;
@@ -157,7 +357,10 @@ pub fn show(app: &mut PlayerApp, ui: &mut egui::Ui) {
             }
         }
     }
-    if resp.clicked() {
+    if let (Some(id), true, Some((fx, fy))) = (st.moving_spell, resp.clicked(), at) {
+        st.moving_spell = None;
+        put = Some(Cmd::Do { action: "move_spell".into(), arg: format!("{id},{fx:.2},{fy:.2}") });
+    } else if aiming.is_none() && resp.clicked() {
         if let Some((fx, fy)) = at {
             let door = view.walls.iter().any(|w| w.is_door() && dnd_core::model::point_seg_distance((fx, fy), (w.x1, w.y1), (w.x2, w.y2)) < 0.45);
             let token = view.tokens.iter().find(|t| !t.mine && fx >= t.x as f32 && fy >= t.y as f32 && fx < (t.x + t.size as i32) as f32 && fy < (t.y + t.size as i32) as f32);
@@ -199,8 +402,12 @@ pub fn show(app: &mut PlayerApp, ui: &mut egui::Ui) {
         }
     }
     let picture = st.picture.as_ref().filter(|(name, _)| !view.picture.is_empty() && *name == view.picture).map(|(_, t)| t.id());
-    let opts = DrawOpts { grid: true, selected: target.as_deref(), held, highlight: &st.reach_cells, highlight_color: Some(egui::Color32::from_rgba_unmultiplied(255, 150, 20, 16)), solid_fog: true, picture, token_pictures: Some(&token_pictures) };
+    let opts = DrawOpts { grid: view.grid, selected: target.as_deref(), held, highlight: &st.reach_cells, highlight_color: Some(egui::Color32::from_rgba_unmultiplied(255, 150, 20, 16)), solid_fog: true, picture, token_pictures: Some(&token_pictures), token_models: Some(&token_models), spell_pictures: Some(&spell_pictures) };
     dnd_mapview::draw(&painter, rect, &cam, &view, &mut st.anim, time, &opts);
+    if let (Some(a), Some(sp)) = (&mut aiming, &aim_spell) {
+        let ok = a.out_of_reach(&view, sp, range_pct).is_none();
+        a.draw(&painter, rect, &cam, &view, sp, ok);
+    }
 
     // "find me" button, top right of the map
     let b = egui::Rect::from_min_size(rect.right_top() + egui::vec2(-46.0, 8.0), egui::vec2(38.0, 38.0));
@@ -215,11 +422,22 @@ pub fn show(app: &mut PlayerApp, ui: &mut egui::Ui) {
         }
     }
 
+    if let (Some(a), Some(sp)) = (aiming, aim_spell) {
+        aim_bar(app, ui, &view, &sp, a);
+        return;
+    }
+    if let Some(cmd) = put {
+        app.act(cmd);
+    }
+    if bar {
+        lasting_bar(app, ui, &view);
+    }
+
     let can_walk = me.map(|t| t.mine).unwrap_or(false);
     let hint = if me.is_none() {
         "You are not on the map yet.".to_string()
-    } else if !st.last_walk.is_empty() {
-        st.last_walk.clone()
+    } else if !app.map_ui.last_walk.is_empty() {
+        app.map_ui.last_walk.clone()
     } else if can_walk {
         "Drag your character or tap a square to walk. Tap a door to open it, a creature to aim at it.".to_string()
     } else if view.encounter_active {
@@ -243,8 +461,10 @@ pub fn show(app: &mut PlayerApp, ui: &mut egui::Ui) {
                 if my_turn {
                     if let Some(left) = view.move_left {
                         ui.label(theme::muted(format!("{left} ft to move")).small());
-                        if ui.button("Dash").on_hover_text("Use your action to move twice as far this turn").clicked() {
-                            todo = Some(Cmd::Do { action: "dash".into(), arg: String::new() });
+                        for (action, label, tip) in [("dash", "Dash", "Use your action to move twice as far this turn"), ("dodge", "Dodge", "Use your action: attacks against you have disadvantage until your next turn"), ("disengage", "Disengage", "Use your action: moving away provokes no opportunity attacks this turn")] {
+                            if ui.add_enabled(!(action == "disengage" && app.tactics.disengaged), egui::Button::new(label)).on_hover_text(tip).clicked() {
+                                todo = Some(Cmd::Do { action: action.into(), arg: String::new() });
+                            }
                         }
                     }
                 }
@@ -259,7 +479,12 @@ pub fn show(app: &mut PlayerApp, ui: &mut egui::Ui) {
                         let long = dist.map(|d| reach.judge(d) == Some(dnd_core::range::InRange::Long)).unwrap_or(false);
                         let label = if long { format!("⚔ {a} (far)") } else { format!("⚔ {a}") };
                         if ui.add_enabled(ok, egui::Button::new(label)).on_disabled_hover_text(format!("Out of range: reaches {}", reach.describe())).clicked() {
-                            todo = Some(Cmd::Attack { attack: *i, target: t.clone(), mode: app.mode });
+                            todo = Some(Cmd::Attack { attack: *i, target: t.clone(), mode: app.mode, opts: app.attack_opts });
+                            app.attack_opts.smite = 0;
+                            app.attack_opts.reckless = false;
+                            app.attack_opts.stun = false;
+                            app.attack_opts.inspire = false;
+                            app.attack_opts.open_hand = dnd_core::play::OpenHand::No;
                         }
                     }
                     if app.sheet.as_ref().map(|s| !s.spellcasting.is_empty()).unwrap_or(false) && ui.button("✨ Spell").clicked() {
@@ -281,5 +506,66 @@ pub fn show(app: &mut PlayerApp, ui: &mut egui::Ui) {
         }
     } else {
         ui.label(theme::muted(format!("{} · {}", view.name, hint)).small());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dnd_core::model::Area;
+    use dnd_core::view::TokenView;
+
+    /// Cast on a spell with an area, tap the map to move it, untick a friend,
+    /// cancel: all by tapping, the way a player does it.
+    #[test]
+    fn a_spell_is_aimed_by_tapping() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let dir = std::env::temp_dir().join(format!("dnd-player-aim-{}", std::process::id()));
+        let mut app = PlayerApp::with_context(&ctx, dir.clone());
+        let tok = |id: &str, x: i32, kind: &str| TokenView { id: id.into(), name: id.into(), x, y: 5, size: 1, kind: kind.into(), mine: id == "me", ..Default::default() };
+        let view = MapView { id: "m".into(), width: 30, height: 12, feet_per_square: 5, cells: vec![".".repeat(30); 12], seen: vec!["2".repeat(30); 12], light: vec!["2".repeat(30); 12], tokens: vec![tok("me", 2, "pc"), tok("pal", 9, "pc"), tok("rat", 12, "creature")], ..Default::default() };
+        let spell = dnd_core::Spell { id: "hush".into(), name: "Hush".into(), range: "60 feet".into(), save: "wis".into(), description: "Creatures of your choice fall silent.".into(), area: Some(Area { shape: "sphere".into(), size: 5, width: None }), ..Default::default() };
+        let mut lib = dnd_core::Library::default();
+        lib.spells.insert("hush".into(), spell.clone());
+        app.builder_lib = Some(lib);
+        app.online = false;
+        app.map_ui.aiming = Some(Aiming::new(&spell, 1, "me", &view, None));
+        app.map = Some(view.clone());
+        let mut time = 0.0;
+        let mut draw = |app: &mut PlayerApp, events: Vec<egui::Event>| {
+            time += 0.1;
+            let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(420.0, 700.0))), time: Some(time), events, ..Default::default() };
+            let out = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| show(app, ui));
+            });
+            let nodes = out.platform_output.accesskit_update.map(|u| u.nodes).unwrap_or_default();
+            nodes.iter().filter_map(|(_, n)| n.label().map(str::to_string).zip(n.bounds()).map(|(l, b)| (l, egui::pos2(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32)))).collect::<Vec<_>>()
+        };
+        draw(&mut app, vec![]);
+        draw(&mut app, vec![]);
+        let aimed = |app: &PlayerApp| app.map_ui.aiming.as_ref().map(|a| (a.aim.x, a.aim.y));
+        assert_eq!(aimed(&app), Some((12, 5)), "it starts on the nearest foe");
+        let at = |shown: &[(String, egui::Pos2)], l: &str| shown.iter().find(|(n, _)| n == l).unwrap_or_else(|| panic!("no {l}: {shown:?}")).1;
+        let mut tap = |app: &mut PlayerApp, p: egui::Pos2| {
+            let b = |pressed| egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+            draw(app, vec![egui::Event::PointerMoved(p), b(true)]);
+            draw(app, vec![b(false)]);
+            draw(app, vec![])
+        };
+        let shown = tap(&mut app, egui::pos2(300.0, 250.0));
+        let moved = aimed(&app).unwrap();
+        assert_ne!(moved, (12, 5), "a tap moves it");
+        assert!(at(&shown, "Cast").y > 500.0);
+        // on the friend: it is caught, and can be let off
+        app.map_ui.aiming.as_mut().unwrap().point(&view, 9.5, 5.5);
+        let shown = tap(&mut app, egui::pos2(400.0, 692.0));
+        let pal = at(&shown, "pal");
+        tap(&mut app, pal);
+        assert!(app.map_ui.aiming.as_mut().unwrap().targets(&view, &spell).is_empty());
+        let shown = tap(&mut app, egui::pos2(400.0, 692.0));
+        tap(&mut app, at(&shown, "Cancel"));
+        assert!(app.map_ui.aiming.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

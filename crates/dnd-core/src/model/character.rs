@@ -6,6 +6,126 @@ use super::{Abilities, Modifier};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+/// A spell's hold on a creature: the conditions and numbers it brings,
+/// for as long as it lasts. It ends when its time runs out, when its
+/// caster stops concentrating, when a repeated save succeeds, or by hand.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct SpellOn {
+    pub id: u64,
+    /// The spell's id and name.
+    pub spell: String,
+    pub name: String,
+    /// Its caster's combatant, and character for a player's (the same one
+    /// from fight to fight).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub by: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub by_pc: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub by_name: String,
+    /// It ends with its caster's concentration.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub concentration: bool,
+    /// Rounds left, counted at the start of its caster's turn; unset, it
+    /// lasts until it is ended.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rounds_left: Option<u32>,
+    /// Conditions it brought, taken away with it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub conditions: Vec<String>,
+    /// What it does to the numbers, as a feature's modifiers do.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub modifiers: Vec<Modifier>,
+    /// Saved against again at the end of each of its turns (`wis`), at this DC.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub repeat_save: String,
+    #[serde(default)]
+    pub dc: i32,
+    /// Its caster's weapon hits on this creature deal this much more
+    /// (Hunter's Mark).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub mark: String,
+    /// It ends at the end of its caster's turn when its rounds run out,
+    /// not at the start (Stunning Strike: until the end of the monk's next turn).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub until_turn_end: bool,
+    /// Any damage ends it (Turn Undead).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ends_on_damage: bool,
+}
+
+impl SpellOn {
+    /// "Bless (Thia) · 9 rounds", for a list of what is on someone.
+    pub fn describe(&self) -> String {
+        let mut s = self.name.clone();
+        if !self.by_name.is_empty() {
+            s.push_str(&format!(" ({})", self.by_name));
+        }
+        if let Some(n) = self.rounds_left {
+            s.push_str(&format!(" · {}", crate::spellfx::time_left(n)));
+        }
+        s
+    }
+
+    /// What it does, in words: "+2 AC; advantage on Dexterity saves; paralyzed".
+    pub fn summary(&self) -> String {
+        use super::ModOp;
+        let word = |t: &str| -> String {
+            match t {
+                "ac" | "ac.base" => "AC".into(),
+                "attack.all" => "attack rolls".into(),
+                "attack.melee" => "melee attack rolls".into(),
+                "attack.ranged" => "ranged attack rolls".into(),
+                "damage.all" => "weapon damage".into(),
+                "damage.melee" => "melee weapon damage".into(),
+                "damage.ranged" => "ranged weapon damage".into(),
+                "save.all" => "saving throws".into(),
+                "skill.all" => "ability checks".into(),
+                "hp.max" => "hit point maximum".into(),
+                "speed" => "speed".into(),
+                _ => match t.split_once('.') {
+                    Some(("save", k)) => format!("{} saves", crate::sheet::ability_name(k)),
+                    Some(("skill", k)) => k.replace('_', " "),
+                    Some(("resistance", k)) => format!("resistance to {k} damage"),
+                    Some(("immunity", k)) => format!("immunity to {k} damage"),
+                    _ => t.replace(['.', '_'], " "),
+                },
+            }
+        };
+        let mut out: Vec<String> = self
+            .modifiers
+            .iter()
+            .map(|m| {
+                let words = [("str_mod", "Strength modifier"), ("dex_mod", "Dexterity modifier"), ("con_mod", "Constitution modifier"), ("int_mod", "Intelligence modifier"), ("wis_mod", "Wisdom modifier"), ("cha_mod", "Charisma modifier")].iter().fold(m.value.trim().to_string(), |s, (k, w)| s.replace(k, w));
+                let v = words.as_str();
+                let when = if m.note.trim().is_empty() { String::new() } else { format!(" ({})", m.note.trim()) };
+                match m.op {
+                    ModOp::Add if v.starts_with('-') => format!("{v} {}{when}", word(&m.target)),
+                    ModOp::Add => format!("+{v} {}{when}", word(&m.target)),
+                    ModOp::Max => format!("{} at least {v}{when}", word(&m.target)),
+                    ModOp::Min => format!("{} at most {v}{when}", word(&m.target)),
+                    ModOp::Mul if v == "2" => format!("{} doubled{when}", word(&m.target)),
+                    ModOp::Mul if v == "0.5" => format!("{} halved{when}", word(&m.target)),
+                    ModOp::Mul => format!("{} ×{v}{when}", word(&m.target)),
+                    ModOp::Set => format!("{} {v}{when}", word(&m.target)),
+                    ModOp::Grant => format!("{}{when}", word(&m.target)),
+                    ModOp::Advantage => format!("advantage on {}{when}", word(&m.target)),
+                    ModOp::Disadvantage => format!("disadvantage on {}{when}", word(&m.target)),
+                    _ => format!("{}{when}", m.note.trim()),
+                }
+            })
+            .collect();
+        out.extend(self.conditions.iter().cloned());
+        if !self.mark.is_empty() {
+            out.push(format!("+{} damage from the caster's weapon hits", self.mark));
+        }
+        if !self.repeat_save.is_empty() {
+            out.push(format!("a DC {} {} save at the end of each turn ends it", self.dc, crate::sheet::ability_name(&self.repeat_save)));
+        }
+        out.join("; ")
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct ClassLevel {
     pub class: String,
@@ -36,6 +156,10 @@ pub struct InventoryItem {
     pub attuned: bool,
     #[serde(default)]
     pub custom: bool,
+    /// For a magic item made from any weapon or armor of a kind (Flame
+    /// Tongue): the id of the one it is (a longsword).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub base: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub notes: String,
     /// Fog of war for loot: the player app does not see this item at all.
@@ -44,10 +168,31 @@ pub struct InventoryItem {
     /// Never sent to players (true nature of an unidentified item, curses...).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub dm_notes: String,
+    /// The DM has cursed this one (on top of an item cursed in the library);
+    /// see `crate::attunement`. Players see it once the curse is known.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub cursed: bool,
+    /// The curse is known to the player: they attuned to it, or the DM told
+    /// them. Until then their app leaves out the item's "Curse." paragraph.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub curse_known: bool,
+    /// Used out of the stack: charges spent (a wand), uses of the one in
+    /// hand (a healer's kit), or pieces shot from the bundle in hand
+    /// (arrows). See [`crate::item_use`].
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub spent: u32,
+    /// A dawn has come (a long rest) and its charges are owed: the
+    /// player rolls what comes back.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub dawn: bool,
 }
 
 fn is_false(b: &bool) -> bool {
     !*b
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -86,6 +231,13 @@ pub struct Currency {
     pub pp: u32,
 }
 
+impl Currency {
+    /// What all the coins are worth, in copper.
+    pub fn in_copper(&self) -> u64 {
+        self.cp as u64 + self.sp as u64 * 10 + self.ep as u64 * 50 + self.gp as u64 * 100 + self.pp as u64 * 1000
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct SpellState {
     /// Known / in spellbook.
@@ -98,6 +250,10 @@ pub struct SpellState {
     pub slots_used: Vec<u32>,
     #[serde(default)]
     pub pact_slots_used: u32,
+    /// Slots made from sorcery points (Font of Magic), by level, index 0 =
+    /// 1st: on top of the usual ones until a long rest.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extra_slots: Vec<u32>,
 }
 
 /// Ability score increase or feat taken at an ASI level.
@@ -125,6 +281,13 @@ pub struct Character {
     pub name: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub player: String,
+    /// The file of the character's photo in the characters' `portraits/`
+    /// folder, sent by the player's app (see [`crate::portraits`]).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub portrait: String,
+    /// The 3D model the DM gave it, in the characters' `models/` folder.
+    #[serde(default, skip_serializing_if = "crate::model::Model3d::is_none")]
+    pub model: crate::model::Model3d,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub species: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -166,6 +329,17 @@ pub struct Character {
     /// qualify for (set by the DM; the campaign setting opens it to all).
     #[serde(default, skip_serializing_if = "is_false")]
     pub allow_rule_breaks: bool,
+    /// The build (race, class, scores, level...) is the DM's to change: set
+    /// when a game starts, until the DM unlocks it (see [`crate::levelup`]).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub locked: bool,
+    /// It has been locked before: from then on its player can spend coins
+    /// and items but not add any, and a rebuild keeps what happened to it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub played: bool,
+    /// Levels the DM gave that the player has not taken yet.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub level_ups: u32,
     /// Picks for features that offer options (Fighting Style, Eldritch
     /// Invocations, Draconic Ancestry...): feature name -> feat ids.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -180,6 +354,10 @@ pub struct Character {
     pub spells: SpellState,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub conditions: Vec<String>,
+    /// Spells on the character now (Bless, Mage Armor, Hold Person): their
+    /// numbers count on the sheet while they last.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub spell_effects: Vec<SpellOn>,
     #[serde(default)]
     pub exhaustion: u32,
     #[serde(default)]
@@ -191,6 +369,20 @@ pub struct Character {
     pub currency: Currency,
     #[serde(default)]
     pub xp: u32,
+    /// Gold pieces rolled for starting above 1st level (kept, so a rebuild
+    /// doesn't roll again; see `crate::higher_start`).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub start_gold: u32,
+    /// How the character lives between adventures (a lifestyle id, see
+    /// `crate::downtime`): paid for the days of downtime.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub lifestyle: String,
+    /// Long work between adventures: crafting, training, a stronghold.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub projects: Vec<crate::downtime::Project>,
+    /// Renown with organizations (an optional campaign rule).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub renown: BTreeMap<String, u32>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub alignment: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -213,25 +405,63 @@ pub struct Character {
     pub background_picks: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub notes: String,
+    /// The player's entries and timeline (see [`crate::journal`]).
+    #[serde(default, skip_serializing_if = "crate::journal::Journal::is_empty")]
+    pub journal: crate::journal::Journal,
     /// DM-only notes, stripped from player views.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub dm_notes: String,
+    /// What this character's player reads when a death save goes a certain
+    /// way (see [`crate::scenes`]). DM-only until sent.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub death_scenes: crate::scenes::DeathScenes,
+    /// The prices paid for second chances at life: shown on the sheet.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub consequences: Vec<String>,
     /// Anything else a table wants to track.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub custom: BTreeMap<String, String>,
+    /// Features set off this turn that wait for the player to use them
+    /// (see [`crate::triggers`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ready: Vec<String>,
+    /// A Bardic Inspiration die they hold, to add to one roll.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inspired: Option<Inspired>,
     /// Uses spent of limited features, by feature name (cleared by rests).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub uses: BTreeMap<String, u32>,
+    /// Shots fired since a weapon with the reload property was last
+    /// reloaded, by the attack's name (rests don't reload it).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub shots_used: BTreeMap<String, u32>,
+    /// Ammunition shot since it was last recovered, by item id: half of it
+    /// can be found again after the fight.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub ammo_spent: BTreeMap<String, u32>,
+    /// Long rests until Divine Intervention may be tried again (7 after it
+    /// worked, 1 after it didn't).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub divine_wait: u32,
+    /// A bard's Song of Rest has added its die to this one's hit dice
+    /// since the last rest.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub song_heard: bool,
+    /// A druid in a beast's shape (Wild Shape): which, and the hit points
+    /// to go back to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wild_shape: Option<crate::wild_shape::WildShape>,
 }
 
 impl Character {
     pub fn new(id: impl Into<String>, name: impl Into<String>) -> Self {
         Self { id: id.into(), name: name.into(), ..Default::default() }
     }
-    /// Dead: at 0 hit points with three failed death saves. Only magic
+    /// Dead: at 0 hit points with three failed death saves, or marked dead by
+    /// the DM, or at the sixth level of exhaustion. Only magic
     /// (revivify, raise dead...) or the DM brings a dead character back.
     pub fn is_dead(&self) -> bool {
-        self.hp.current <= 0 && self.death_saves.failures >= 3
+        self.exhaustion >= 6 || (self.hp.current <= 0 && (self.death_saves.failures >= 3 || self.conditions.iter().any(|c| c == super::DEAD)))
     }
     pub fn total_level(&self) -> u32 {
         self.classes.iter().map(|c| c.level).sum::<u32>().max(1)
@@ -256,9 +486,11 @@ impl Character {
     pub fn player_view(&self) -> Character {
         let mut c = self.clone();
         c.dm_notes.clear();
+        c.death_scenes.clear();
         c.inventory.retain(|i| !i.hidden);
         for i in &mut c.inventory {
             i.dm_notes.clear();
+            i.cursed &= i.curse_known;
         }
         c
     }
@@ -303,4 +535,14 @@ mod alignment_tests {
         assert_eq!(alignment_of("grumpy"), None);
         assert_eq!(alignment_of(""), None);
     }
+}
+
+/// A Bardic Inspiration die given to a character: added to one attack,
+/// check or save of theirs, then gone.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct Inspired {
+    /// `d6`
+    pub die: String,
+    /// Who gave it.
+    pub from: String,
 }

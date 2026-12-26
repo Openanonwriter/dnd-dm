@@ -96,7 +96,7 @@ impl EvalResult {
 enum Tok {
     Num(f64),
     Ident(String),
-    Dice { count: u32, sides: u32, keep: Option<(bool, u32)> }, // keep: (highest?, n)
+    Dice { count: u32, sides: u32, keep: Option<(bool, u32)>, reroll: u32 }, // keep: (highest?, n); reroll: once, at or under
     Op(String),
     LParen,
     RParen,
@@ -220,7 +220,17 @@ fn lex_dice_tail(chars: &[char], mut j: usize, count: u32) -> Result<(Tok, usize
         keep = Some((highest, n));
         j = k;
     }
-    Ok((Tok::Dice { count, sides, keep }, j))
+    // `2d6r2`: a die showing 2 or less is rolled once more (Great Weapon Fighting)
+    let mut reroll = 0;
+    if j + 1 < chars.len() && (chars[j] == 'r' || chars[j] == 'R') && chars[j + 1].is_ascii_digit() {
+        let mut k = j + 1;
+        while k < chars.len() && chars[k].is_ascii_digit() {
+            k += 1;
+        }
+        reroll = chars[j + 1..k].iter().collect::<String>().parse().unwrap_or(0);
+        j = k;
+    }
+    Ok((Tok::Dice { count, sides, keep, reroll }, j))
 }
 
 // ---------------------------------------------------------------- parser (AST)
@@ -229,7 +239,7 @@ fn lex_dice_tail(chars: &[char], mut j: usize, count: u32) -> Result<(Tok, usize
 pub enum Ast {
     Num(f64),
     Var(String),
-    Dice { count: u32, sides: u32, keep: Option<(bool, u32)> },
+    Dice { count: u32, sides: u32, keep: Option<(bool, u32)>, reroll: u32 },
     Neg(Box<Ast>),
     Not(Box<Ast>),
     Bin(String, Box<Ast>, Box<Ast>),
@@ -299,7 +309,7 @@ impl Parser {
         let pos = self.peek_pos();
         match self.next() {
             Some(Tok::Num(v)) => Ok(Ast::Num(v)),
-            Some(Tok::Dice { count, sides, keep }) => Ok(Ast::Dice { count, sides, keep }),
+            Some(Tok::Dice { count, sides, keep, reroll }) => Ok(Ast::Dice { count, sides, keep, reroll }),
             Some(Tok::Ident(name)) => {
                 if self.peek() == Some(&Tok::LParen) {
                     self.next();
@@ -379,7 +389,7 @@ impl<'a> Evaluator<'a> {
                 None if name.starts_with("chose.") => 0.0,
                 None => return Err(ExprError::UnknownVar(name.clone())),
             },
-            Ast::Dice { count, sides, keep } => self.dice(*count, *sides, *keep),
+            Ast::Dice { count, sides, keep, reroll } => self.dice(*count, *sides, *keep, *reroll),
             Ast::Neg(e) => -self.eval(e)?,
             Ast::Not(e) => b(!truthy(self.eval(e)?)),
             Ast::Bin(op, l, r) => {
@@ -474,12 +484,21 @@ impl<'a> Evaluator<'a> {
         })
     }
 
-    fn dice(&mut self, count: u32, sides: u32, keep: Option<(bool, u32)>) -> f64 {
+    fn dice(&mut self, count: u32, sides: u32, keep: Option<(bool, u32)>, reroll: u32) -> f64 {
         let mut rolled: Vec<u32> = Vec::with_capacity(count as usize);
-        for _ in 0..count {
+        // dice that all count are rolled together: typed in by hand, that is one
+        // number (their total); kept-highest dice each need their own
+        if let (Mode::Roll, Some(r), None, 0) = (self.mode, self.rng.as_deref_mut(), keep, reroll) {
+            rolled = r.roll_dice(count, sides);
+        }
+        for _ in rolled.len() as u32..count {
             let v = match self.mode {
                 Mode::Roll => match self.rng.as_deref_mut() {
-                    Some(r) => r.roll_die(sides),
+                    Some(r) => {
+                        // rolled again once, and the new number stands
+                        let v = r.roll_die(sides);
+                        if v <= reroll { r.roll_die(sides) } else { v }
+                    }
                     None => sides.div_ceil(2), // no rng: fall back to average, rounded up
                 },
                 Mode::Max => sides,
@@ -585,6 +604,17 @@ mod tests {
         assert!(!eval_cond("level < 5", &env).unwrap());
         assert!(eval_cond("", &env).unwrap());
         assert!(matches!(eval_int("nope", &env), Err(ExprError::UnknownVar(_))));
+    }
+
+    #[test]
+    fn rerolls_once() {
+        let env = Env::new();
+        // a 1 and a 2 are rolled again: a 1 stands the second time
+        let mut rng = Rng::seeded(1);
+        rng.script(vec![1, 1, 2, 6]);
+        let r = roll("2d6r2", &env, &mut rng).unwrap();
+        assert_eq!(r.int(), 7);
+        assert_eq!(eval("2d6r2 + 1", &env, Mode::Max, None).unwrap().value, 13.0);
     }
 
     #[test]

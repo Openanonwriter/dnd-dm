@@ -1,0 +1,3838 @@
+# SRD 5.1 monsters, in the SRD's own words.
+
+[[creatures]]
+id = "gargoyle"
+name = "Gargoyle"
+size = "Medium"
+kind = "elemental"
+alignment = "chaotic evil"
+ac = 15
+ac_note = "natural armor"
+hp = 52
+hp_formula = "7d8 + 21"
+cr = "2"
+xp = 450
+damage_resistances = ["bludgeoning, piercing, and slashing from nonmagical attacks not made with adamantine weapons"]
+damage_immunities = ["poison"]
+condition_immunities = ["exhaustion", "petrified", "poisoned"]
+senses = ["darkvision 60 ft.", "passive Perception 10"]
+languages = ["Terran"]
+
+[creatures.speed]
+fly = 60
+walk = 30
+
+[creatures.abilities]
+str = 15
+dex = 11
+con = 16
+int = 6
+wis = 11
+cha = 7
+
+[[creatures.traits]]
+name = "False Appearance"
+description = "While the gargoyle remains motion less, it is indistinguishable from an inanimate statue."
+
+[[creatures.actions]]
+name = "Multiattack"
+description = "The gargoyle makes two attacks: one with its bite and one with its claws."
+
+[[creatures.actions]]
+name = "Bite"
+description = "Melee Weapon Attack: +4 to hit, reach 5 ft., one target. Hit: 5 (1d6 + 2) piercing damage."
+attack = { to_hit = 4, reach = "reach 5 ft., one target", damage = "1d6 + 2", damage_type = "piercing" }
+
+[[creatures.actions]]
+name = "Claws"
+description = "Melee Weapon Attack: +4 to hit, reach 5 ft., one target. Hit: 5 (1d6 + 2) slashing damage."
+attack = { to_hit = 4, reach = "reach 5 ft., one target", damage = "1d6 + 2", damage_type = "slashing" }
+
+[[creatures]]
+id = "gelatinous_cube"
+name = "Gelatinous Cube"
+size = "Large"
+kind = "ooze"
+alignment = "unaligned"
+ac = 6
+hp = 84
+hp_formula = "8d10 + 40"
+cr = "2"
+xp = 450
+condition_immunities = ["blinded", "charmed", "deafened", "exhaustion", "frightened", "prone"]
+senses = ["blindsight 60 ft. (blind beyond this radius)", "passive Perception 8"]
+
+[creatures.speed]
+walk = 15
+
+[creatures.abilities]
+str = 14
+dex = 3
+con = 20
+int = 1
+wis = 6
+cha = 1
+
+[[creatures.traits]]
+name = "Ooze Cube"
+description = '''
+The cube takes up its entire space. Other creatures can enter the space, but a creature that does so is subjected to the cube's Engulf and has disadvantage on the saving throw.
+Creatures inside the cube can be seen but have total cover.
+A creature within 5 feet of the cube can take an action to pull a creature or object out of the cube. Doing so requires a successful DC 12 Strength check, and the creature making the attempt takes 10 (3d6) acid damage.
+The cube can hold only one Large creature or up to four Medium or smaller creatures inside it at a time.'''
+
+[[creatures.traits]]
+name = "Transparent"
+description = "Even when the cube is in plain sight, it takes a successful DC 15 Wisdom (Perception) check to spot a cube that has neither moved nor attacked. A creature that tries to enter the cube's space while unaware of the cube is surprised by the cube."
+
+[[creatures.actions]]
+name = "Pseudopod"
+description = "Melee Weapon Attack: +4 to hit, reach 5 ft., one creature. Hit: 10 (3d6) acid damage."
+attack = { to_hit = 4, reach = "reach 5 ft., one creature", damage = "3d6", damage_type = "acid" }
+
+[[creatures.actions]]
+name = "Engulf"
+description = '''
+The cube moves up to its speed. While doing so, it can enter Large or smaller creatures' spaces. Whenever the cube enters a creature's space, the creature must make a DC 12 Dexterity saving throw.
+On a successful save, the creature can choose to be pushed 5 feet back or to the side of the cube. A creature that chooses not to be pushed suffers the consequences of a failed saving throw.
+On a failed save, the cube enters the creature's space, and the creature takes 10 (3d6) acid damage and is engulfed. The engulfed creature can't breathe, is restrained, and takes 21 (6d6) acid damage at the start of each of the cube's turns. When the cube moves, the engulfed creature moves with it.
+An engulfed creature can try to escape by taking an action to make a DC 12 Strength check. On a success, the creature escapes and enters a space of its choice within 5 feet of the cube.'''
+
+[[creatures]]
+id = "ghast"
+name = "Ghast"
+size = "Medium"
+kind = "undead"
+alignment = "chaotic evil"
+ac = 13
+hp = 36
+hp_formula = "8d8"
+cr = "2"
+xp = 450
+damage_resistances = ["necrotic"]
+damage_immunities = ["poison"]
+condition_immunities = ["charmed", "exhaustion", "poisoned"]
+senses = ["darkvision 60 ft.", "passive Perception 10"]
+languages = ["Common"]
+
+[creatures.speed]
+walk = 30
+
+[creatures.abilities]
+str = 16
+dex = 17
+con = 10
+int = 11
+wis = 10
+cha = 8
+
+[[creatures.traits]]
+name = "Stench"
+description = "Any creature that starts its turn within 5 ft. of the ghast must succeed on a DC 10 Constitution saving throw or be poisoned until the start of its next turn. On a successful saving throw, the creature is immune to the ghast's Stench for 24 hours."
+
+[[creatures.traits]]
+name = "Turn Defiance"
+description = "The ghast and any ghouls within 30 ft. of it have advantage on saving throws against effects that turn undead."
+
+[[creatures.actions]]
+name = "Bite"
+description = "Melee Weapon Attack: +3 to hit, reach 5 ft., one creature. Hit: 12 (2d8 + 3) piercing damage."
+attack = { to_hit = 3, reach = "reach 5 ft., one creature", damage = "2d8 + 3", damage_type = "piercing" }
+
+[[creatures.actions]]
+name = "Claws"
+description = "Melee Weapon Attack: +5 to hit, reach 5 ft., one target. Hit: 10 (2d6 + 3) slashing damage. If the target is a creature other than an undead, it must succeed on a DC 10 Constitution saving throw or be paralyzed for 1 minute. The target can repeat the saving throw at the end of each of its turns, ending the effect on itself on a success."
+attack = { to_hit = 5, reach = "reach 5 ft., one target", damage = "2d6 + 3", damage_type = "slashing" }
+
+[[creatures]]
+id = "ghost"
+name = "Ghost"
+size = "Medium"
+kind = "undead"
+alignment = "any alignment"
+ac = 11
+hp = 45
+hp_formula = "10d8"
+cr = "4"
+xp = 1100
+damage_resistances = ["acid", "fire", "lightning", "thunder", "bludgeoning, piercing, and slashing from nonmagical attacks"]
+damage_immunities = ["cold", "necrotic", "poison"]
+condition_immunities = ["charmed", "exhaustion", "frightened", "grappled", "paralyzed", "petrified", "poisoned", "prone", "restrained"]
+senses = ["darkvision 60 ft.", "passive Perception 11"]
+languages = ["any languages it knew in life"]
+
+[creatures.speed]
+fly = 40
+walk = 0
+
+[creatures.abilities]
+str = 7
+dex = 13
+con = 10
+int = 10
+wis = 12
+cha = 17
+
+[[creatures.traits]]
+name = "Ethereal Sight"
+description = "The ghost can see 60 ft. into the Ethereal Plane when it is on the Material Plane, and vice versa."
+
+[[creatures.traits]]
+name = "Incorporeal Movement"
+description = "The ghost can move through other creatures and objects as if they were difficult terrain. It takes 5 (1d10) force damage if it ends its turn inside an object."
+
+[[creatures.actions]]
+name = "Withering Touch"
+description = "Melee Weapon Attack: +5 to hit, reach 5 ft., one target. Hit: 17 (4d6 + 3) necrotic damage."
+attack = { to_hit = 5, reach = "reach 5 ft., one target", damage = "4d6 + 3", damage_type = "necrotic" }
+
+[[creatures.actions]]
+name = "Etherealness"
+description = "The ghost enters the Ethereal Plane from the Material Plane, or vice versa. It is visible on the Material Plane while it is in the Border Ethereal, and vice versa, yet it can't affect or be affected by anything on the other plane."
+
+[[creatures.actions]]
+name = "Horrifying Visage"
+description = "Each non-undead creature within 60 ft. of the ghost that can see it must succeed on a DC 13 Wisdom saving throw or be frightened for 1 minute. If the save fails by 5 or more, the target also ages 1d4 x 10 years. A frightened target can repeat the saving throw at the end of each of its turns, ending the frightened condition on itself on a success. If a target's saving throw is successful or the effect ends for it, the target is immune to this ghost's Horrifying Visage for the next 24 hours. The aging effect can be reversed with a greater restoration spell, but only within 24 hours of it occurring."
+
+[[creatures.actions]]
+name = "Possession (Recharge 6)"
+description = '''
+One humanoid that the ghost can see within 5 ft. of it must succeed on a DC 13 Charisma saving throw or be possessed by the ghost; the ghost then disappears, and the target is incapacitated and loses control of its body. The ghost now controls the body but doesn't deprive the target of awareness. The ghost can't be targeted by any attack, spell, or other effect, except ones that turn undead, and it retains its alignment, Intelligence, Wisdom, Charisma, and immunity to being charmed and frightened. It otherwise uses the possessed target's statistics, but doesn't gain access to the target's knowledge, class features, or proficiencies.
+The possession lasts until the body drops to 0 hit points, the ghost ends it as a bonus action, or the ghost is turned or forced out by an effect like the dispel evil and good spell. When the possession ends, the ghost reappears in an unoccupied space within 5 ft. of the body. The target is immune to this ghost's Possession for 24 hours after succeeding on the saving throw or after the possession ends.'''
+
+[[creatures]]
+id = "ghoul"
+name = "Ghoul"
+size = "Medium"
+kind = "undead"
+alignment = "chaotic evil"
+ac = 12
+hp = 22
+hp_formula = "5d8"
+cr = "1"
+xp = 200
+damage_immunities = ["poison"]
+condition_immunities = ["charmed", "exhaustion", "poisoned"]
+senses = ["darkvision 60 ft.", "passive Perception 10"]
+languages = ["Common"]
+
+[creatures.speed]
+walk = 30
+
+[creatures.abilities]
+str = 13
+dex = 15
+con = 10
+int = 7
+wis = 10
+cha = 6
+
+[[creatures.actions]]
+name = "Bite"
+description = "Melee Weapon Attack: +2 to hit, reach 5 ft., one creature. Hit: 9 (2d6 + 2) piercing damage."
+attack = { to_hit = 2, reach = "reach 5 ft., one creature", damage = "2d6 + 2", damage_type = "piercing" }
+
+[[creatures.actions]]
+name = "Claws"
+description = "Melee Weapon Attack: +4 to hit, reach 5 ft., one target. Hit: 7 (2d4 + 2) slashing damage. If the target is a creature other than an elf or undead, it must succeed on a DC 10 Constitution saving throw or be paralyzed for 1 minute. The target can repeat the saving throw at the end of each of its turns, ending the effect on itself on a success."
+attack = { to_hit = 4, reach = "reach 5 ft., one target", damage = "2d4 + 2", damage_type = "slashing" }
+
+[[creatures]]
+id = "giant_ape"
+name = "Giant Ape"
+size = "Huge"
+kind = "beast"
+alignment = "unaligned"
+ac = 12
+hp = 157
+hp_formula = "15d12 + 60"
+cr = "7"
+xp = 2900
+senses = ["passive Perception 14"]
+
+[creatures.speed]
+climb = 40
+walk = 40
+
+[creatures.abilities]
+str = 23
+dex = 14
+con = 18
+int = 7
+wis = 12
+cha = 7
+
+[creatures.skills]
+athletics = 9
+perception = 4
+
+[[creatures.actions]]
+name = "Multiattack"
+description = "The ape makes two fist attacks."
+
+[[creatures.actions]]
+name = "Fist"
+description = "Melee Weapon Attack: +9 to hit, reach 10 ft., one target. Hit: 22 (3d10 + 6) bludgeoning damage."
+attack = { to_hit = 9, reach = "reach 10 ft., one target", damage = "3d10 + 6", damage_type = "bludgeoning" }
+
+[[creatures.actions]]
+name = "Rock"
+description = "Ranged Weapon Attack: +9 to hit, range 50/100 ft., one target. Hit: 30 (7d6 + 6) bludgeoning damage."
+attack = { to_hit = 9, reach = "range 50/100 ft., one target", damage = "7d6 + 6", damage_type = "bludgeoning" }
+
+[[creatures]]
+id = "giant_badger"
+name = "Giant Badger"
+size = "Medium"
+kind = "beast"
+alignment = "unaligned"
+ac = 10
+hp = 13
+hp_formula = "2d8 + 4"
+cr = "1/4"
+xp = 50
+senses = ["darkvision 30 ft.", "passive Perception 11"]
+
+[creatures.speed]
+burrow = 10
+walk = 30
+
+[creatures.abilities]
+str = 13
+dex = 10
+con = 15
+int = 2
+wis = 12
+cha = 5
+
+[[creatures.traits]]
+name = "Keen Smell"
+description = "The badger has advantage on Wisdom (Perception) checks that rely on smell."
+
+[[creatures.actions]]
+name = "Multiattack"
+description = "The badger makes two attacks: one with its bite and one with its claws."
+
+[[creatures.actions]]
+name = "Bite"
+description = "Melee Weapon Attack: +3 to hit, reach 5 ft., one target. Hit: 4 (1d6 + 1) piercing damage."
+attack = { to_hit = 3, reach = "reach 5 ft., one target", damage = "1d6 + 1", damage_type = "piercing" }
+
+[[creatures.actions]]
+name = "Claws"
+description = "Melee Weapon Attack: +3 to hit, reach 5 ft., one target. Hit: 6 (2d4 + 1) slashing damage."
+attack = { to_hit = 3, reach = "reach 5 ft., one target", damage = "2d4 + 1", damage_type = "slashing" }
+
+[[creatures]]
+id = "giant_bat"
+name = "Giant Bat"
+size = "Large"
+kind = "beast"
+alignment = "unaligned"
+ac = 13
+hp = 22
+hp_formula = "4d10"
+cr = "1/4"
+xp = 50
+senses = ["blindsight 60 ft.", "passive Perception 11"]
+
+[creatures.speed]
+fly = 60
+walk = 10
+
+[creatures.abilities]
+str = 15
+dex = 16
+con = 11
+int = 2
+wis = 12
+cha = 6
+
+[[creatures.traits]]
+name = "Echolocation"
+description = "The bat can't use its blindsight while deafened."
+
+[[creatures.traits]]
+name = "Keen Hearing"
+description = "The bat has advantage on Wisdom (Perception) checks that rely on hearing."
+
+[[creatures.actions]]
+name = "Bite"
+description = "Melee Weapon Attack: +4 to hit, reach 5 ft., one creature. Hit: 5 (1d6 + 2) piercing damage."
+attack = { to_hit = 4, reach = "reach 5 ft., one creature", damage = "1d6 + 2", damage_type = "piercing" }
+
+[[creatures]]
+id = "giant_boar"
+name = "Giant Boar"
+size = "Large"
+kind = "beast"
+alignment = "unaligned"
+ac = 12
+ac_note = "natural armor"
+hp = 42
+hp_formula = "5d10 + 15"
+cr = "2"
+xp = 450
+senses = ["passive Perception 8"]
+
+[creatures.speed]
+walk = 40
+
+[creatures.abilities]
+str = 17
+dex = 10
+con = 16
+int = 2
+wis = 7
+cha = 5
+
+[[creatures.traits]]
+name = "Charge"
+description = "If the boar moves at least 20 ft. straight toward a target and then hits it with a tusk attack on the same turn, the target takes an extra 7 (2d6) slashing damage. If the target is a creature, it must succeed on a DC 13 Strength saving throw or be knocked prone."
+
+[[creatures.traits]]
+name = "Relentless (Recharges after a Short or Long Rest)"
+description = "If the boar takes 10 damage or less that would reduce it to 0 hit points, it is reduced to 1 hit point instead."
+
+[[creatures.actions]]
+name = "Tusk"
+description = "Melee Weapon Attack: +5 to hit, reach 5 ft., one target. Hit: 10 (2d6 + 3) slashing damage."
+attack = { to_hit = 5, reach = "reach 5 ft., one target", damage = "2d6 + 3", damage_type = "slashing" }
+
+[[creatures]]
+id = "giant_centipede"
+name = "Giant Centipede"
+size = "Small"
+kind = "beast"
+alignment = "unaligned"
+ac = 13
+ac_note = "natural armor"
+hp = 4
+hp_formula = "1d6 + 1"
+cr = "1/4"
+xp = 50
+senses = ["blindsight 30 ft.", "passive Perception 8"]
+
+[creatures.speed]
+climb = 30
+walk = 30
+
+[creatures.abilities]
+str = 5
+dex = 14
+con = 12
+int = 1
+wis = 7
+cha = 3
+
+[[creatures.actions]]
+name = "Bite"
+description = "Melee Weapon Attack: +4 to hit, reach 5 ft., one creature. Hit: 4 (1d4 + 2) piercing damage, and the target must succeed on a DC 11 Constitution saving throw or take 10 (3d6) poison damage. If the poison damage reduces the target to 0 hit points, the target is stable but poisoned for 1 hour, even after regaining hit points, and is paralyzed while poisoned in this way."
+attack = { to_hit = 4, reach = "reach 5 ft., one creature", damage = "1d4 + 2", damage_type = "piercing" }
+
+[[creatures]]
+id = "giant_constrictor_snake"
+name = "Giant Constrictor Snake"
+size = "Huge"
+kind = "beast"
+alignment = "unaligned"
+ac = 12
+hp = 60
+hp_formula = "8d12 + 8"
+cr = "2"
+xp = 450
+senses = ["blindsight 10 ft.", "passive Perception 12"]
+
+[creatures.speed]
+swim = 30
+walk = 30
+
+[creatures.abilities]
+str = 19
+dex = 14
+con = 12
+int = 1
+wis = 10
+cha = 3
+
+[creatures.skills]
+perception = 2
+
+[[creatures.actions]]
+name = "Bite"
+description = "Melee Weapon Attack: +6 to hit, reach 10 ft., one creature. Hit: 11 (2d6 + 4) piercing damage."
+attack = { to_hit = 6, reach = "reach 10 ft., one creature", damage = "2d6 + 4", damage_type = "piercing" }
+
+[[creatures.actions]]
+name = "Constrict"
+description = "Melee Weapon Attack: +6 to hit, reach 5 ft., one creature. Hit: 13 (2d8 + 4) bludgeoning damage, and the target is grappled (escape DC 16). Until this grapple ends, the creature is restrained, and the snake can't constrict another target."
+attack = { to_hit = 6, reach = "reach 5 ft., one creature", damage = "2d8 + 4", damage_type = "bludgeoning" }
+
+[[creatures]]
+id = "giant_crab"
+name = "Giant Crab"
+size = "Medium"
+kind = "beast"
+alignment = "unaligned"
+ac = 15
+ac_note = "natural armor"
+hp = 13
+hp_formula = "3d8"
+cr = "1/8"
+xp = 25
+senses = ["blindsight 30 ft.", "passive Perception 9"]
+
+[creatures.speed]
+swim = 30
+walk = 30
+
+[creatures.abilities]
+str = 13
+dex = 15
+con = 11
+int = 1
+wis = 9
+cha = 3
+
+[creatures.skills]
+stealth = 4
+
+[[creatures.traits]]
+name = "Amphibious"
+description = "The crab can breathe air and water."
+
+[[creatures.actions]]
+name = "Claw"
+description = "Melee Weapon Attack: +3 to hit, reach 5 ft., one target. Hit: 4 (1d6 + 1) bludgeoning damage, and the target is grappled (escape DC 11). The crab has two claws, each of which can grapple only one target."
+attack = { to_hit = 3, reach = "reach 5 ft., one target", damage = "1d6 + 1", damage_type = "bludgeoning" }
+
+[[creatures]]
+id = "giant_crocodile"
+name = "Giant Crocodile"
+size = "Huge"
+kind = "beast"
+alignment = "unaligned"
+ac = 14
+ac_note = "natural armor"
+hp = 85
+hp_formula = "9d12 + 27"
+cr = "5"
+xp = 1800
+senses = ["passive Perception 10"]
+
+[creatures.speed]
+swim = 50
+walk = 30
+
+[creatures.abilities]
+str = 21
+dex = 9
+con = 17
+int = 2
+wis = 10
+cha = 7
+
+[creatures.skills]
+stealth = 5
+
+[[creatures.traits]]
+name = "Hold Breath"
+description = "The crocodile can hold its breath for 30 minutes."
+
+[[creatures.actions]]
+name = "Multiattack"
+description = "The crocodile makes two attacks: one with its bite and one with its tail."
+
+[[creatures.actions]]
+name = "Bite"
+description = "Melee Weapon Attack: +8 to hit, reach 5 ft., one target. Hit: 21 (3d10 + 5) piercing damage, and the target is grappled (escape DC 16). Until this grapple ends, the target is restrained, and the crocodile can't bite another target."
+attack = { to_hit = 8, reach = "reach 5 ft., one target", damage = "3d10 + 5", damage_type = "piercing" }
+
+[[creatures.actions]]
+name = "Tail"
+description = "Melee Weapon Attack: +8 to hit, reach 10 ft., one target not grappled by the crocodile. Hit: 14 (2d8 + 5) bludgeoning damage. If the target is a creature, it must succeed on a DC 16 Strength saving throw or be knocked prone."
+attack = { to_hit = 8, reach = "reach 10 ft., one target not grappled by the crocodile", damage = "2d8 + 5", damage_type = "bludgeoning" }
+
+[[creatures]]
+id = "giant_eagle"
+name = "Giant Eagle"
+size = "Large"
+kind = "beast"
+alignment = "neutral good"
+ac = 13
+hp = 26
+hp_formula = "4d10 + 4"
+cr = "1"
+xp = 200
+senses = ["passive Perception 14"]
+languages = ["Giant Eagle", "understands Common and Auran but can't speak"]
+description = "A giant eagle is a noble creature that speaks its own language and understands speech in the Common tongue. A mated pair of giant eagles typically has up to four eggs or young in their nest (treat the young as normal eagles)."
+
+[creatures.speed]
+fly = 80
+walk = 10
+
+[creatures.abilities]
+str = 16
+dex = 17
+con = 13
+int = 8
+wis = 14
+cha = 10
+
+[creatures.skills]
+perception = 4
+
+[[creatures.traits]]
+name = "Keen Sight"
+description = "The eagle has advantage on Wisdom (Perception) checks that rely on sight."
+
+[[creatures.actions]]
+name = "Multiattack"
+description = "The eagle makes two attacks: one with its beak and one with its talons."
+
+[[creatures.actions]]
+name = "Beak"
+description = "Melee Weapon Attack: +5 to hit, reach 5 ft., one target. Hit: 6 (1d6 + 3) piercing damage."
+attack = { to_hit = 5, reach = "reach 5 ft., one target", damage = "1d6 + 3", damage_type = "piercing" }
+
+[[creatures.actions]]
+name = "Talons"
+description = "Melee Weapon Attack: +5 to hit, reach 5 ft., one target. Hit: 10 (2d6 + 3) slashing damage."
+attack = { to_hit = 5, reach = "reach 5 ft., one target", damage = "2d6 + 3", damage_type = "slashing" }
+
+[[creatures]]
+id = "giant_elk"
+name = "Giant Elk"
+size = "Huge"
+kind = "beast"
+alignment = "unaligned"
+ac = 14
+ac_note = "natural armor"
+hp = 42
+hp_formula = "5d12 + 10"
+cr = "2"
+xp = 450
+senses = ["passive Perception 14"]
+languages = ["Giant Elk", "understands Common", "Elvish", "and Sylvan but can't speak"]
+description = "The majestic giant elk is rare to the point that its appearance is often taken as a foreshadowing of an important event, such as the birth of a king. Legends tell of gods that take the form of giant elk when visiting the Material Plane. Many cultures therefore believe that to hunt these creatures is to invite divine wrath."
+
+[creatures.speed]
+walk = 60
+
+[creatures.abilities]
+str = 19
+dex = 16
+con = 14
+int = 7
+wis = 14
+cha = 10
+
+[creatures.skills]
+perception = 4
+
+[[creatures.traits]]
+name = "Charge"
+description = "If the elk moves at least 20 ft. straight toward a target and then hits it with a ram attack on the same turn, the target takes an extra 7 (2d6) damage. If the target is a creature, it must succeed on a DC 14 Strength saving throw or be knocked prone."
+
+[[creatures.actions]]
+name = "Ram"
+description = "Melee Weapon Attack: +6 to hit, reach 10 ft., one target. Hit: 11 (2d6 + 4) bludgeoning damage."
+attack = { to_hit = 6, reach = "reach 10 ft., one target", damage = "2d6 + 4", damage_type = "bludgeoning" }
+
+[[creatures.actions]]
+name = "Hooves"
+description = "Melee Weapon Attack: +6 to hit, reach 5 ft., one prone creature. Hit: 22 (4d8 + 4) bludgeoning damage."
+attack = { to_hit = 6, reach = "reach 5 ft., one prone creature", damage = "4d8 + 4", damage_type = "bludgeoning" }
+
+[[creatures]]
+id = "giant_fire_beetle"
+name = "Giant Fire Beetle"
+size = "Small"
+kind = "beast"
+alignment = "unaligned"
+ac = 13
+ac_note = "natural armor"
+hp = 4
+hp_formula = "1d6 + 1"
+cr = "0"
+xp = 10
+senses = ["blindsight 30 ft.", "passive Perception 8"]
+description = "A giant fire beetle is a nocturnal creature that takes its name from a pair of glowing glands that give off light. Miners and adventurers prize these creatures, for a giant fire beetle's glands continue to shed light for 1d6 days after the beetle dies. Giant fire beetles are most commonly found underground and in dark forests."
+
+[creatures.speed]
+walk = 30
+
+[creatures.abilities]
+str = 8
+dex = 10
+con = 12
+int = 1
+wis = 7
+cha = 3
+
+[[creatures.traits]]
+name = "Illumination"
+description = "The beetle sheds bright light in a 10-foot radius and dim light for an additional 10 ft.."
+
+[[creatures.actions]]
+name = "Bite"
+description = "Melee Weapon Attack: +1 to hit, reach 5 ft., one target. Hit: 2 (1d6 - 1) slashing damage."
+attack = { to_hit = 1, reach = "reach 5 ft., one target", damage = "1d6 - 1", damage_type = "slashing" }
+
+[[creatures]]
+id = "giant_frog"
+name = "Giant Frog"
+size = "Medium"
+kind = "beast"
+alignment = "unaligned"
+ac = 11
+hp = 18
+hp_formula = "4d8"
+cr = "1/4"
+xp = 50
+senses = ["darkvision 30 ft.", "passive Perception 12"]
+
+[creatures.speed]
+swim = 30
+walk = 30
+
+[creatures.abilities]
+str = 12
+dex = 13
+con = 11
+int = 2
+wis = 10
+cha = 3
+
+[creatures.skills]
+perception = 2
+stealth = 3
+
+[[creatures.traits]]
+name = "Amphibious"
+description = "The frog can breathe air and water"
+
+[[creatures.traits]]
+name = "Standing Leap"
+description = "The frog's long jump is up to 20 ft. and its high jump is up to 10 ft., with or without a running start."
+
+[[creatures.actions]]
+name = "Bite"
+description = "Melee Weapon Attack: +3 to hit, reach 5 ft., one target. Hit: 4 (1d6 + 1) piercing damage, and the target is grappled (escape DC 11). Until this grapple ends, the target is restrained, and the frog can't bite another target."
+attack = { to_hit = 3, reach = "reach 5 ft., one target", damage = "1d6 + 1", damage_type = "piercing" }
+
+[[creatures.actions]]
+name = "Swallow"
+description = "The frog makes one bite attack against a Small or smaller target it is grappling. If the attack hits, the target is swallowed, and the grapple ends. The swallowed target is blinded and restrained, it has total cover against attacks and other effects outside the frog, and it takes 5 (2d4) acid damage at the start of each of the frog's turns. The frog can have only one target swallowed at a time. If the frog dies, a swallowed creature is no longer restrained by it and can escape from the corpse using 5 ft. of movement, exiting prone."
+
+[[creatures]]
+id = "giant_goat"
+name = "Giant Goat"
+size = "Large"
+kind = "beast"
+alignment = "unaligned"
+ac = 11
+ac_note = "natural armor"
+hp = 19
+hp_formula = "3d10 + 3"
+cr = "1/2"
+xp = 100
+senses = ["passive Perception 11"]
+
+[creatures.speed]
+walk = 40
+
+[creatures.abilities]
+str = 17
+dex = 11
+con = 12
+int = 3
+wis = 12
+cha = 6
+
+[[creatures.traits]]
+name = "Charge"
+description = "If the goat moves at least 20 ft. straight toward a target and then hits it with a ram attack on the same turn, the target takes an extra 5 (2d4) bludgeoning damage. If the target is a creature, it must succeed on a DC 13 Strength saving throw or be knocked prone."
+
+[[creatures.traits]]
+name = "Sure-Footed"
+description = "The goat has advantage on Strength and Dexterity saving throws made against effects that would knock it prone."
+
+[[creatures.actions]]
+name = "Ram"
+description = "Melee Weapon Attack: +5 to hit, reach 5 ft., one target. Hit: 8 (2d4 + 3) bludgeoning damage."
+attack = { to_hit = 5, reach = "reach 5 ft., one target", damage = "2d4 + 3", damage_type = "bludgeoning" }
+
+[[creatures]]
+id = "giant_hyena"
+name = "Giant Hyena"
+size = "Large"
+kind = "beast"
+alignment = "unaligned"
+ac = 12
+hp = 45
+hp_formula = "6d10 + 12"
+cr = "1"
+xp = 200
+senses = ["passive Perception 13"]
+
+[creatures.speed]
+walk = 50
+
+[creatures.abilities]
+str = 16
+dex = 14
+con = 14
+int = 2
+wis = 12
+cha = 7
+
+[creatures.skills]
+perception = 3
+
+[[creatures.traits]]
+name = "Rampage"
+description = "When the hyena reduces a creature to 0 hit points with a melee attack on its turn, the hyena can take a bonus action to move up to half its speed and make a bite attack."
+
+[[creatures.actions]]
+name = "Bite"
+description = "Melee Weapon Attack: +5 to hit, reach 5 ft., one target. Hit: 10 (2d6 + 3) piercing damage."
+attack = { to_hit = 5, reach = "reach 5 ft., one target", damage = "2d6 + 3", damage_type = "piercing" }
+
+[[creatures]]
+id = "giant_lizard"
+name = "Giant Lizard"
+size = "Large"
+kind = "beast"
+alignment = "unaligned"
+ac = 12
+ac_note = "natural armor"
+hp = 19
+hp_formula = "3d10 + 3"
+cr = "1/4"
+xp = 50
+senses = ["darkvision 30 ft.", "passive Perception 10"]
+description = "A giant lizard can be ridden or used as a draft animal. Lizardfolk also keep them as pets, and subterranean giant lizards are used as mounts and pack animals by drow, duergar, and others."
+
+[creatures.speed]
+climb = 30
+walk = 30
+
+[creatures.abilities]
+str = 15
+dex = 12
+con = 13
+int = 2
+wis = 10
+cha = 5
+
+[[creatures.traits]]
+name = "Variant: Hold Breath"
+description = "The lizard can hold its breath for 15 minutes. (A lizard that has this trait also has a swimming speed of 30 feet.)"
+
+[[creatures.traits]]
+name = "Variant: Spider Climb"
+description = "The lizard can climb difficult surfaces, including upside down on ceilings, without needing to make an ability check."
+
+[[creatures.actions]]
+name = "Bite"
+description = "Melee Weapon Attack: +4 to hit, reach 5 ft., one target. Hit: 6 (1d8 + 2) piercing damage."
+attack = { to_hit = 4, reach = "reach 5 ft., one target", damage = "1d8 + 2", damage_type = "piercing" }
+
+[[creatures]]
+id = "giant_octopus"
+name = "Giant Octopus"
+size = "Large"
+kind = "beast"
+alignment = "unaligned"
+ac = 11
+hp = 52
+hp_formula = "8d10 + 8"
+cr = "1"
+xp = 200
+senses = ["darkvision 60 ft.", "passive Perception 14"]
+
+[creatures.speed]
+swim = 60
+walk = 10
+
+[creatures.abilities]
+str = 17
+dex = 13
+con = 13
+int = 4
+wis = 10
+cha = 4
+
+[creatures.skills]
+perception = 4
+stealth = 5
+
+[[creatures.traits]]
+name = "Hold Breath"
+description = "While out of water, the octopus can hold its breath for 1 hour."
+
+[[creatures.traits]]
+name = "Underwater Camouflage"
+description = "The octopus has advantage on Dexterity (Stealth) checks made while underwater."
+
+[[creatures.traits]]
+name = "Water Breathing"
+description = "The octopus can breathe only underwater."
+
+[[creatures.actions]]
+name = "Tentacles"
+description = "Melee Weapon Attack: +5 to hit, reach 15 ft., one target. Hit: 10 (2d6 + 3) bludgeoning damage. If the target is a creature, it is grappled (escape DC 16). Until this grapple ends, the target is restrained, and the octopus can't use its tentacles on another target."
+attack = { to_hit = 5, reach = "reach 15 ft., one target", damage = "2d6 + 3", damage_type = "bludgeoning" }
+
+[[creatures.actions]]
+name = "Ink Cloud (Recharges after a Short or Long Rest)"
+description = "A 20-foot-radius cloud of ink extends all around the octopus if it is underwater. The area is heavily obscured for 1 minute, although a significant current can disperse the ink. After releasing the ink, the octopus can use the Dash action as a bonus action."
+
+[[creatures]]
+id = "giant_owl"
+name = "Giant Owl"
+size = "Large"
+kind = "beast"
+alignment = "neutral"
+ac = 12
+hp = 19
+hp_formula = "3d10 + 3"
+cr = "1/4"
+xp = 50
+senses = ["darkvision 120 ft.", "passive Perception 15"]
+languages = ["Giant Owl", "understands Common", "Elvish", "and Sylvan but can't speak"]
+description = "Giant owls often befriend fey and other sylvan creatures and are guardians of their woodland realms."
+
+[creatures.speed]
+fly = 60
+walk = 5
+
+[creatures.abilities]
+str = 13
+dex = 15
+con = 12
+int = 8
+wis = 13
+cha = 10
+
+[creatures.skills]
+perception = 5
+stealth = 4
+
+[[creatures.traits]]
+name = "Flyby"
+description = "The owl doesn't provoke opportunity attacks when it flies out of an enemy's reach."
+
+[[creatures.traits]]
+name = "Keen Hearing and Sight"
+description = "The owl has advantage on Wisdom (Perception) checks that rely on hearing or sight."
+
+[[creatures.actions]]
+name = "Talons"
+description = "Melee Weapon Attack: +3 to hit, reach 5 ft., one target. Hit: 8 (2d6 + 1) slashing damage."
+attack = { to_hit = 3, reach = "reach 5 ft., one target", damage = "2d6 + 1", damage_type = "slashing" }
+
+[[creatures]]
+id = "giant_poisonous_snake"
+name = "Giant Poisonous Snake"
+size = "Medium"
+kind = "beast"
+alignment = "unaligned"
+ac = 14
+hp = 11
+hp_formula = "2d8 + 2"
+cr = "1/4"
+xp = 50
+senses = ["blindsight 10 ft.", "passive Perception 12"]
+
+[creatures.speed]
+swim = 30
+walk = 30
+
+[creatures.abilities]
+str = 10
+dex = 18
+con = 13
+int = 2
+wis = 10
+cha = 3
+
+[creatures.skills]
+perception = 2
+
+[[creatures.actions]]
+name = "Bite"
+description = "Melee Weapon Attack: +6 to hit, reach 10 ft., one target. Hit: 6 (1d4 + 4) piercing damage, and the target must make a DC 11 Constitution saving throw, taking 10 (3d6) poison damage on a failed save, or half as much damage on a successful one."
+attack = { to_hit = 6, reach = "reach 10 ft., one target", damage = "1d4 + 4", damage_type = "piercing" }
+
+[[creatures]]
+id = "giant_rat"
+name = "Giant Rat"
+size = "Small"
+kind = "beast"
+alignment = "unaligned"
+ac = 12
+hp = 7
+hp_formula = "2d6"
+cr = "1/8"
+xp = 25
+senses = ["darkvision 60 ft.", "passive Perception 10"]
+
+[creatures.speed]
+walk = 30
+
+[creatures.abilities]
+str = 7
+dex = 15
+con = 11
+int = 2
+wis = 10
+cha = 4
+
+[[creatures.traits]]
+name = "Keen Smell"
+description = "The rat has advantage on Wisdom (Perception) checks that rely on smell."
+
+[[creatures.traits]]
+name = "Pack Tactics"
+description = "The rat has advantage on an attack roll against a creature if at least one of the rat's allies is within 5 ft. of the creature and the ally isn't incapacitated."
+
+[[creatures.actions]]
+name = "Bite"
+description = "Melee Weapon Attack: +4 to hit, reach 5 ft., one target. Hit: 4 (1d4 + 2) piercing damage."
+attack = { to_hit = 4, reach = "reach 5 ft., one target", damage = "1d4 + 2", damage_type = "piercing" }
+
+[[creatures]]
+id = "giant_rat_diseased"
+name = "Giant Rat (Diseased)"
+size = "Small"
+kind = "beast"
+alignment = "unaligned"
+ac = 12
+hp = 7
+hp_formula = "2d6"
+cr = "1/8"
+xp = 25
+senses = ["darkvision 60 ft.", "passive Perception 10"]
+
+[creatures.speed]
+walk = 30
+
+[creatures.abilities]
+str = 7
+dex = 15
+con = 11
+int = 2
+wis = 10
+cha = 4
+
+[[creatures.actions]]
+name = "Bite"
+description = "Melee Weapon Attack: +4 to hit, reach 5 ft., one target. Hit: 4 (1d4 + 2) piercing damage. If the target is a creature, it must succeed on a DC 10 Constitution saving throw or contract a disease. Until the disease is cured, the target can't regain hit points except by magical means, and the target's hit point maximum decreases by 3 (1d6) every 24 hours. If the target's hit point maximum drops to 0 as a result of this disease, the target dies."
+attack = { to_hit = 4, reach = "reach 5 ft., one target", damage = "1d4 + 2", damage_type = "piercing" }
+
+[[creatures]]
+id = "giant_scorpion"
+name = "Giant Scorpion"
+size = "Large"
+kind = "beast"
+alignment = "unaligned"
+ac = 15
+ac_note = "natural armor"
+hp = 52
+hp_formula = "7d10 + 14"
+cr = "3"
+xp = 700
+senses = ["blindsight 60 ft.", "passive Perception 9"]
+
+[creatures.speed]
+walk = 40
+
+[creatures.abilities]
+str = 15
+dex = 13
+con = 15
+int = 1
+wis = 9
+cha = 3
+
+[[creatures.actions]]
+name = "Claw"
+description = "Melee Weapon Attack: +4 to hit, reach 5 ft., one target. Hit: 6 (1d8 + 2) bludgeoning damage, and the target is grappled (escape DC 12). The scorpion has two claws, each of which can grapple only one target."
+attack = { to_hit = 4, reach = "reach 5 ft., one target", damage = "1d8 + 2", damage_type = "bludgeoning" }
+
+[[creatures.actions]]
+name = "Multiattack"
+description = "The scorpion makes three attacks: two with its claws and one with its sting."
+
+[[creatures.actions]]
+name = "Sting"
+description = "Melee Weapon Attack: +4 to hit, reach 5 ft., one creature. Hit: 7 (1d10 + 2) piercing damage, and the target must make a DC 12 Constitution saving throw, taking 22 (4d10) poison damage on a failed save, or half as much damage on a successful one."
+attack = { to_hit = 4, reach = "reach 5 ft., one creature", damage = "1d10 + 2", damage_type = "piercing" }
+
+[[creatures]]
+id = "giant_sea_horse"
+name = "Giant Sea Horse"
+size = "Large"
+kind = "beast"
+alignment = "unaligned"
+ac = 13
+ac_note = "natural armor"
+hp = 16
+hp_formula = "3d10"
+cr = "1/2"
+xp = 100
+senses = ["passive Perception 11"]
+description = "Like their smaller kin, giant sea horses are shy, colorful fish with elongated bodies and curled tails. Aquatic elves train them as mounts."
+
+[creatures.speed]
+swim = 40
+walk = 0
+
+[creatures.abilities]
+str = 12
+dex = 15
+con = 11
+int = 2
+wis = 12
+cha = 5
+
+[[creatures.traits]]
+name = "Charge"
+description = "If the sea horse moves at least 20 ft. straight toward a target and then hits it with a ram attack on the same turn, the target takes an extra 7 (2d6) bludgeoning damage. If the target is a creature, it must succeed on a DC 11 Strength saving throw or be knocked prone."
+
+[[creatures.traits]]
+name = "Water Breathing"
+description = "The sea horse can breathe only underwater."
+
+[[creatures.actions]]
+name = "Ram"
+description = "Melee Weapon Attack: +3 to hit, reach 5 ft., one target. Hit: 4 (1d6 + 1) bludgeoning damage."
+attack = { to_hit = 3, reach = "reach 5 ft., one target", damage = "1d6 + 1", damage_type = "bludgeoning" }
+
+[[creatures]]
+id = "giant_shark"
+name = "Giant Shark"
+size = "Huge"
+kind = "beast"
+alignment = "unaligned"
+ac = 13
+ac_note = "natural armor"
+hp = 126
+hp_formula = "11d12 + 55"
+cr = "5"
+xp = 1800
+senses = ["blindsight 60 ft.", "passive Perception 13"]
+description = "A giant shark is 30 feet long and normally found in deep oceans. Utterly fearless, it preys on anything that crosses its path, including whales and ships."
+
+[creatures.speed]
+swim = 50
+
+[creatures.abilities]
+str = 23
+dex = 11
+con = 21
+int = 1
+wis = 10
+cha = 5
+
+[creatures.skills]
+perception = 3
+
+[[creatures.traits]]
+name = "Blood Frenzy"
+description = "The shark has advantage on melee attack rolls against any creature that doesn't have all its hit points."
+
+[[creatures.traits]]
+name = "Water Breathing"
+description = "The shark can breathe only underwater."
+
+[[creatures.actions]]
+name = "Bite"
+description = "Melee Weapon Attack: +9 to hit, reach 5 ft., one target. Hit: 22 (3d10 + 6) piercing damage."
+attack = { to_hit = 9, reach = "reach 5 ft., one target", damage = "3d10 + 6", damage_type = "piercing" }
+
+[[creatures]]
+id = "giant_spider"
+name = "Giant Spider"
+size = "Large"
+kind = "beast"
+alignment = "unaligned"
+ac = 14
+ac_note = "natural armor"
+hp = 26
+hp_formula = "4d10 + 4"
+cr = "1"
+xp = 200
+senses = ["blindsight 10 ft.", "darkvision 60 ft.", "passive Perception 10"]
+description = "To snare its prey, a giant spider spins elaborate webs or shoots sticky strands of webbing from its abdomen. Giant spiders are most commonly found underground, making their lairs on ceilings or in dark, web-filled crevices. Such lairs are often festooned with web cocoons holding past victims."
+
+[creatures.speed]
+climb = 30
+walk = 30
+
+[creatures.abilities]
+str = 14
+dex = 16
+con = 12
+int = 2
+wis = 11
+cha = 4
+
+[creatures.skills]
+stealth = 7
+
+[[creatures.traits]]
+name = "Spider Climb"
+description = "The spider can climb difficult surfaces, including upside down on ceilings, without needing to make an ability check."
+
+[[creatures.traits]]
+name = "Web Sense"
+description = "While in contact with a web, the spider knows the exact location of any other creature in contact with the same web."
+
+[[creatures.traits]]
+name = "Web Walker"
+description = "The spider ignores movement restrictions caused by webbing."
+
+[[creatures.actions]]
+name = "Bite"
+description = "Melee Weapon Attack: +5 to hit, reach 5 ft., one creature. Hit: 7 (1d8 + 3) piercing damage, and the target must make a DC 11 Constitution saving throw, taking 9 (2d8) poison damage on a failed save, or half as much damage on a successful one. If the poison damage reduces the target to 0 hit points, the target is stable but poisoned for 1 hour, even after regaining hit points, and is paralyzed while poisoned in this way."
+attack = { to_hit = 5, reach = "reach 5 ft., one creature", damage = "1d8 + 3", damage_type = "piercing" }
+
+[[creatures.actions]]
+name = "Web (Recharge 5-6)"
+description = "Ranged Weapon Attack: +5 to hit, range 30/60 ft., one creature. Hit: The target is restrained by webbing. As an action, the restrained target can make a DC 12 Strength check, bursting the webbing on a success. The webbing can also be attacked and destroyed (AC 10; hp 5; vulnerability to fire damage; immunity to bludgeoning, poison, and psychic damage)."
+
+[[creatures]]
+id = "giant_toad"
+name = "Giant Toad"
+size = "Large"
+kind = "beast"
+alignment = "unaligned"
+ac = 11
+hp = 39
+hp_formula = "6d10 + 6"
+cr = "1"
+xp = 200
+senses = ["darkvision 30 ft.", "passive Perception 10"]
+
+[creatures.speed]
+swim = 40
+walk = 20
+
+[creatures.abilities]
+str = 15
+dex = 13
+con = 13
+int = 2
+wis = 10
+cha = 3
+
+[[creatures.traits]]
+name = "Amphibious"
+description = "The toad can breathe air and water"
+
+[[creatures.traits]]
+name = "Standing Leap"
+description = "The toad's long jump is up to 20 ft. and its high jump is up to 10 ft., with or without a running start."
+
+[[creatures.actions]]
+name = "Bite"
+description = "Melee Weapon Attack: +4 to hit, reach 5 ft., one target. Hit: 7 (1d10 + 2) piercing damage plus 5 (1d10) poison damage, and the target is grappled (escape DC 13). Until this grapple ends, the target is restrained, and the toad can't bite another target."
+attack = { to_hit = 4, reach = "reach 5 ft., one target", damage = "1d10 + 2", damage_type = "piercing", extra = "plus 1d10 poison" }
+
+[[creatures.actions]]
+name = "Swallow"
+description = '''
+The toad makes one bite attack against a Medium or smaller target it is grappling. If the attack hits, the target is swallowed, and the grapple ends. The swallowed target is blinded and restrained, it has total cover against attacks and other effects outside the toad, and it takes 10 (3d6) acid damage at the start of each of the toad's turns. The toad can have only one target swallowed at a time.
+If the toad dies, a swallowed creature is no longer restrained by it and can escape from the corpse using 5 feet of movement, exiting prone.'''
+
+[[creatures]]
+id = "giant_vulture"
+name = "Giant Vulture"
+size = "Large"
+kind = "beast"
+alignment = "neutral evil"
+ac = 10
+hp = 22
+hp_formula = "3d10 + 6"
+cr = "1"
+xp = 200
+senses = ["passive Perception 13"]
+languages = ["understands Common but can't speak"]
+
+[creatures.speed]
+fly = 60
+walk = 10
+
+[creatures.abilities]
+str = 15
+dex = 10
+con = 15
+int = 6
+wis = 12
+cha = 7
+
+[creatures.skills]
+perception = 3
+
+[[creatures.traits]]
+name = "Keen Sight and Smell"
+description = "The vulture has advantage on Wisdom (Perception) checks that rely on sight or smell."
+
+[[creatures.traits]]
+name = "Pack Tactics"
+description = "The vulture has advantage on an attack roll against a creature if at least one of the vulture's allies is within 5 ft. of the creature and the ally isn't incapacitated."
+
+[[creatures.actions]]
+name = "Multiattack"
+description = "The vulture makes two attacks: one with its beak and one with its talons."
+
+[[creatures.actions]]
+name = "Beak"
+description = "Melee Weapon Attack: +4 to hit, reach 5 ft., one target. Hit: 7 (2d4 + 2) piercing damage."
+attack = { to_hit = 4, reach = "reach 5 ft., one target", damage = "2d4 + 2", damage_type = "piercing" }
+
+[[creatures.actions]]
+name = "Talons"
+description = "Melee Weapon Attack: +4 to hit, reach 5 ft., one target. Hit: 9 (2d6 + 2) slashing damage."
+attack = { to_hit = 4, reach = "reach 5 ft., one target", damage = "2d6 + 2", damage_type = "slashing" }
+
+[[creatures]]
+id = "giant_wasp"
+name = "Giant Wasp"
+size = "Medium"
+kind = "beast"
+alignment = "unaligned"
+ac = 12
+hp = 13
+hp_formula = "3d8"
+cr = "1/2"
+xp = 100
+senses = ["passive Perception 10"]
+
+[creatures.speed]
+fly = 50
+walk = 10
+
+[creatures.abilities]
+str = 10
+dex = 14
+con = 10
+int = 1
+wis = 10
+cha = 3
+
+[[creatures.actions]]
+name = "Sting"
+description = "Melee Weapon Attack: +4 to hit, reach 5 ft., one creature. Hit: 5 (1d6 + 2) piercing damage, and the target must make a DC 11 Constitution saving throw, taking 10 (3d6) poison damage on a failed save, or half as much damage on a successful one. If the poison damage reduces the target to 0 hit points, the target is stable but poisoned for 1 hour, even after regaining hit points, and is paralyzed while poisoned in this way."
+attack = { to_hit = 4, reach = "reach 5 ft., one creature", damage = "1d6 + 2", damage_type = "piercing" }
+
+[[creatures]]
+id = "giant_weasel"
+name = "Giant Weasel"
+size = "Medium"
+kind = "beast"
+alignment = "unaligned"
+ac = 13
+hp = 9
+hp_formula = "2d8"
+cr = "1/8"
+xp = 25
+senses = ["darkvision 60 ft.", "passive Perception 13"]
+
+[creatures.speed]
+walk = 40
+
+[creatures.abilities]
+str = 11
+dex = 16
+con = 10
+int = 4
+wis = 12
+cha = 5
+
+[creatures.skills]
+perception = 3
+stealth = 5
+
+[[creatures.traits]]
+name = "Keen Hearing and Smell"
+description = "The weasel has advantage on Wisdom (Perception) checks that rely on hearing or smell."
+
+[[creatures.actions]]
+name = "Bite"
+description = "Melee Weapon Attack: +5 to hit, reach 5 ft., one target. Hit: 5 (1d4 + 3) piercing damage."
+attack = { to_hit = 5, reach = "reach 5 ft., one target", damage = "1d4 + 3", damage_type = "piercing" }
+
+[[creatures]]
+id = "giant_wolf_spider"
+name = "Giant Wolf Spider"
+size = "Medium"
+kind = "beast"
+alignment = "unaligned"
+ac = 13
+hp = 11
+hp_formula = "2d8 + 2"
+cr = "1/4"
+xp = 50
+senses = ["blindsight 10 ft.", "darkvision 60 ft.", "passive Perception 13"]
+description = "Smaller than a giant spider, a giant wolf spider hunts prey across open ground or hides in a burrow or crevice, or in a hidden cavity beneath debris."
+
+[creatures.speed]
+climb = 40
+walk = 40
+
+[creatures.abilities]
+str = 12
+dex = 16
+con = 13
+int = 3
+wis = 12
+cha = 4
+
+[creatures.skills]
+perception = 3
+stealth = 7
+
+[[creatures.traits]]
+name = "Spider Climb"
+description = "The spider can climb difficult surfaces, including upside down on ceilings, without needing to make an ability check."
+
+[[creatures.traits]]
+name = "Web Sense"
+description = "While in contact with a web, the spider knows the exact location of any other creature in contact with the same web."
+
+[[creatures.traits]]
+name = "Web Walker"
+description = "The spider ignores movement restrictions caused by webbing."
+
+[[creatures.actions]]
+name = "Bite"
+description = "Melee Weapon Attack: +3 to hit, reach 5 ft., one creature. Hit: 4 (1d6 + 1) piercing damage, and the target must make a DC 11 Constitution saving throw, taking 7 (2d6) poison damage on a failed save, or half as much damage on a successful one. If the poison damage reduces the target to 0 hit points, the target is stable but poisoned for 1 hour, even after regaining hit points, and is paralyzed while poisoned in this way."
+attack = { to_hit = 3, reach = "reach 5 ft., one creature", damage = "1d6 + 1", damage_type = "piercing" }
+
+[[creatures]]
+id = "gibbering_mouther"
+name = "Gibbering Mouther"
+size = "Medium"
+kind = "aberration"
+alignment = "neutral"
+ac = 9
+hp = 67
+hp_formula = "9d8 + 27"
+cr = "2"
+xp = 450
+condition_immunities = ["prone"]
+senses = ["darkvision 60 ft.", "passive Perception 10"]
+
+[creatures.speed]
+swim = 10
+walk = 10
+
+[creatures.abilities]
+str = 10
+dex = 8
+con = 16
+int = 3
+wis = 10
+cha = 6
+
+[[creatures.traits]]
+name = "Aberrant Ground"
+description = "The ground in a 10-foot radius around the mouther is doughlike difficult terrain. Each creature that starts its turn in that area must succeed on a DC 10 Strength saving throw or have its speed reduced to 0 until the start of its next turn."
+
+[[creatures.traits]]
+name = "Gibbering"
+description = "The mouther babbles incoherently while it can see any creature and isn't incapacitated. Each creature that starts its turn within 20 feet of the mouther and can hear the gibbering must succeed on a DC 10 Wisdom saving throw. On a failure, the creature can't take reactions until the start of its next turn and rolls a d8 to determine what it does during its turn. On a 1 to 4, the creature does nothing. On a 5 or 6, the creature takes no action or bonus action and uses all its movement to move in a randomly determined direction. On a 7 or 8, the creature makes a melee attack against a randomly determined creature within its reach or does nothing if it can't make such an attack."
+
+[[creatures.actions]]
+name = "Multiattack"
+description = "The gibbering mouther makes one bite attack and, if it can, uses its Blinding Spittle."
+
+[[creatures.actions]]
+name = "Bites"
+description = "Melee Weapon Attack: +2 to hit, reach 5 ft., one creature. Hit: 17 (5d6) piercing damage. If the target is Medium or smaller, it must succeed on a DC 10 Strength saving throw or be knocked prone. If the target is killed by this damage, it is absorbed into the mouther."
+attack = { to_hit = 2, reach = "reach 5 ft., one creature", damage = "5d6", damage_type = "piercing" }
+
+[[creatures.actions]]
+name = "Blinding Spittle (Recharge 5-6)"
+description = "The mouther spits a chemical glob at a point it can see within 15 feet of it. The glob explodes in a blinding flash of light on impact. Each creature within 5 feet of the flash must succeed on a DC 13 Dexterity saving throw or be blinded until the end of the mouther's next turn."
+
+[[creatures]]
+id = "glabrezu"
+name = "Glabrezu"
+size = "Large"
+kind = "fiend (demon)"
+alignment = "chaotic evil"
+ac = 17
+ac_note = "natural armor"
+hp = 157
+hp_formula = "15d10 + 75"
+cr = "9"
+xp = 5000
+damage_resistances = ["cold", "fire", "lightning", "bludgeoning, piercing, and slashing from nonmagical attacks"]
+damage_immunities = ["poison"]
+condition_immunities = ["poisoned"]
+senses = ["truesight 120 ft.", "passive Perception 13"]
+languages = ["Abyssal", "telepathy 120 ft."]
+spells = ["darkness", "detect_magic", "dispel_magic", "confusion", "fly", "power_word_stun"]
+
+[creatures.speed]
+walk = 40
+
+[creatures.abilities]
+str = 20
+dex = 15
+con = 21
+int = 19
+wis = 17
+cha = 16
+
+[creatures.saves]
+str = 9
+con = 9
+wis = 7
+cha = 7
+
+[[creatures.traits]]
+name = "Innate Spellcasting"
+description = '''
+The glabrezu's spellcasting ability is Intelligence (spell save DC 16). The glabrezu can innately cast the following spells, requiring no material components:
+At will: darkness, detect magic, dispel magic
+1/day each: confusion, fly, power word stun'''
+
+[[creatures.traits]]
+name = "Magic Resistance"
+description = "The glabrezu has advantage on saving throws against spells and other magical effects."
+
+[[creatures.actions]]
+name = "Multiattack"
+description = "The glabrezu makes four attacks: two with its pincers and two with its fists. Alternatively, it makes two attacks with its pincers and casts one spell."
+
+[[creatures.actions]]
+name = "Pincer"
+description = "Melee Weapon Attack: +9 to hit, reach 10 ft., one target. Hit: 16 (2d10 + 5) bludgeoning damage. If the target is a Medium or smaller creature, it is grappled (escape DC 15). The glabrezu has two pincers, each of which can grapple only one target."
+attack = { to_hit = 9, reach = "reach 10 ft., one target", damage = "2d10 + 5", damage_type = "bludgeoning" }
+
+[[creatures.actions]]
+name = "Fist"
+description = "Melee Weapon Attack: +9 to hit, reach 5 ft., one target. Hit: 7 (2d4 + 2) bludgeoning damage."
+attack = { to_hit = 9, reach = "reach 5 ft., one target", damage = "2d4 + 2", damage_type = "bludgeoning" }
+
+[[creatures.actions]]
+name = "Variant: Summon Demon (1/Day)"
+description = '''
+The demon chooses what to summon and attempts a magical summoning.
+A glabrezu has a 30 percent chance of summoning 1d3 vrocks, 1d2 hezrous, or one glabrezu.
+A summoned demon appears in an unoccupied space within 60 feet of its summoner, acts as an ally of its summoner, and can't summon other demons. It remains for 1 minute, until it or its summoner dies, or until its summoner dismisses it as an action.'''
+
+[[creatures]]
+id = "gladiator"
+name = "Gladiator"
+size = "Medium"
+kind = "humanoid (any race)"
+alignment = "any alignment"
+ac = 16
+ac_note = "studded leather, shield"
+hp = 112
+hp_formula = "15d8 + 45"
+cr = "5"
+xp = 1800
+senses = ["passive Perception 11"]
+languages = ["any one language (usually Common)"]
+description = "Gladiators battle for the entertainment of raucous crowds. Some gladiators are brutal pit fighters who treat each match as a life-or-death struggle, while others are professional duelists who command huge fees but rarely fight to the death."
+
+[creatures.speed]
+walk = 30
+
+[creatures.abilities]
+str = 18
+dex = 15
+con = 16
+int = 10
+wis = 12
+cha = 15
+
+[creatures.saves]
+str = 7
+dex = 5
+con = 6
+
+[creatures.skills]
+athletics = 10
+intimidation = 5
+
+[[creatures.traits]]
+name = "Brave"
+description = "The gladiator has advantage on saving throws against being frightened."
+
+[[creatures.traits]]
+name = "Brute"
+description = "A melee weapon deals one extra die of its damage when the gladiator hits with it (included in the attack)."
+
+[[creatures.actions]]
+name = "Multiattack"
+description = "The gladiator makes three melee attacks or two ranged attacks."
+
+[[creatures.actions]]
+name = "Spear"
+description = "Melee or Ranged Weapon Attack: +7 to hit, reach 5 ft. or range 20/60 ft., one target. Hit: 11 (2d6 + 4) piercing damage, or 13 (2d8 + 4) piercing damage if used with two hands to make a melee attack."
+attack = { to_hit = 7, reach = "reach 5 ft. or range 20/60 ft., one target", damage = "2d6 + 4", damage_type = "piercing" }
+
+[[creatures.actions]]
+name = "Shield Bash"
+description = "Melee Weapon Attack: +7 to hit, reach 5 ft., one creature. Hit: 9 (2d4 + 4) bludgeoning damage. If the target is a Medium or smaller creature, it must succeed on a DC 15 Strength saving throw or be knocked prone."
+attack = { to_hit = 7, reach = "reach 5 ft., one creature", damage = "2d4 + 4", damage_type = "bludgeoning" }
+
+[[creatures.reactions]]
+name = "Parry"
+description = "The gladiator adds 3 to its AC against one melee attack that would hit it. To do so, the gladiator must see the attacker and be wielding a melee weapon."
+
+[[creatures]]
+id = "gnoll"
+name = "Gnoll"
+size = "Medium"
+kind = "humanoid (gnoll)"
+alignment = "chaotic evil"
+ac = 15
+ac_note = "hide armor, shield"
+hp = 22
+hp_formula = "5d8"
+cr = "1/2"
+xp = 100
+senses = ["darkvision 60 ft.", "passive Perception 10"]
+languages = ["Gnoll"]
+
+[creatures.speed]
+walk = 30
+
+[creatures.abilities]
+str = 14
+dex = 12
+con = 11
+int = 6
+wis = 10
+cha = 7
+
+[[creatures.traits]]
+name = "Rampage"
+description = "When the gnoll reduces a creature to 0 hit points with a melee attack on its turn, the gnoll can take a bonus action to move up to half its speed and make a bite attack."
+
+[[creatures.actions]]
+name = "Bite"
+description = "Melee Weapon Attack: +4 to hit, reach 5 ft., one creature. Hit: 4 (1d4 + 2) piercing damage."
+attack = { to_hit = 4, reach = "reach 5 ft., one creature", damage = "1d4 + 2", damage_type = "piercing" }
+
+[[creatures.actions]]
+name = "Spear"
+description = "Melee or Ranged Weapon Attack: +4 to hit, reach 5 ft. or range 20/60 ft., one target. Hit: 5 (1d6 + 2) piercing damage, or 6 (1d8 + 2) piercing damage if used with two hands to make a melee attack."
+attack = { to_hit = 4, reach = "reach 5 ft. or range 20/60 ft., one target", damage = "1d6 + 2", damage_type = "piercing" }
+
+[[creatures.actions]]
+name = "Longbow"
+description = "Ranged Weapon Attack: +3 to hit, range 150/600 ft., one target. Hit: 5 (1d8 + 1) piercing damage."
+attack = { to_hit = 3, reach = "range 150/600 ft., one target", damage = "1d8 + 1", damage_type = "piercing" }
+
+[[creatures]]
+id = "goat"
+name = "Goat"
+size = "Medium"
+kind = "beast"
+alignment = "unaligned"
+ac = 10
+hp = 4
+hp_formula = "1d8"
+cr = "0"
+xp = 10
+senses = ["passive Perception 10"]
+
+[creatures.speed]
+walk = 40
+
+[creatures.abilities]
+str = 12
+dex = 10
+con = 11
+int = 2
+wis = 10
+cha = 5
+
+[[creatures.traits]]
+name = "Charge"
+description = "If the goat moves at least 20 ft. straight toward a target and then hits it with a ram attack on the same turn, the target takes an extra 2 (1d4) bludgeoning damage. If the target is a creature, it must succeed on a DC 10 Strength saving throw or be knocked prone."
+
+[[creatures.traits]]
+name = "Sure-Footed"
+description = "The goat has advantage on Strength and Dexterity saving throws made against effects that would knock it prone."
+
+[[creatures.actions]]
+name = "Ram"
+description = "Melee Weapon Attack: +3 to hit, reach 5 ft., one target. Hit: 3 (1d4 + 1) bludgeoning damage."
+attack = { to_hit = 3, reach = "reach 5 ft., one target", damage = "1d4 + 1", damage_type = "bludgeoning" }
+
+[[creatures]]
+id = "goblin"
+name = "Goblin"
+size = "Small"
+kind = "humanoid (goblinoid)"
+alignment = "neutral evil"
+ac = 15
+ac_note = "leather armor, shield"
+hp = 7
+hp_formula = "2d6"
+cr = "1/4"
+xp = 50
+senses = ["darkvision 60 ft.", "passive Perception 9"]
+languages = ["Common", "Goblin"]
+description = "Small, black-hearted humanoids that lair in despoiled dungeons and caves."
+
+[creatures.speed]
+walk = 30
+
+[creatures.abilities]
+str = 8
+dex = 14
+con = 10
+int = 10
+wis = 8
+cha = 8
+
+[creatures.skills]
+stealth = 6
+
+[[creatures.traits]]
+name = "Nimble Escape"
+description = "The goblin can take the Disengage or Hide action as a bonus action on each of its turns."
+
+[[creatures.actions]]
+name = "Scimitar"
+description = "Melee Weapon Attack: +4 to hit, reach 5 ft., one target. Hit: 5 (1d6 + 2) slashing damage."
+attack = { to_hit = 4, reach = "reach 5 ft., one target", damage = "1d6 + 2", damage_type = "slashing" }
+
+[[creatures.actions]]
+name = "Shortbow"
+description = "Ranged Weapon Attack: +4 to hit, range 80/320 ft., one target. Hit: 5 (1d6 + 2) piercing damage."
+attack = { to_hit = 4, reach = "range 80/320 ft., one target", damage = "1d6 + 2", damage_type = "piercing" }
+
+[[creatures]]
+id = "gold_dragon_wyrmling"
+name = "Gold Dragon Wyrmling"
+size = "Medium"
+kind = "dragon"
+alignment = "lawful good"
+ac = 17
+ac_note = "natural armor"
+hp = 60
+hp_formula = "8d8 + 24"
+cr = "3"
+xp = 700
+damage_immunities = ["fire"]
+senses = ["blindsight 10 ft.", "darkvision 60 ft.", "passive Perception 14"]
+languages = ["Draconic"]
+
+[creatures.speed]
+fly = 60
+swim = 30
+walk = 30
+
+[creatures.abilities]
+str = 19
+dex = 14
+con = 17
+int = 14
+wis = 11
+cha = 16
+
+[creatures.saves]
+dex = 4
+con = 5
+wis = 2
+cha = 5
+
+[creatures.skills]
+perception = 4
+stealth = 4
+
+[[creatures.traits]]
+name = "Amphibious"
+description = "The dragon can breathe air and water."
+
+[[creatures.actions]]
+name = "Bite"
+description = "Melee Weapon Attack: +6 to hit, reach 5 ft., one target. Hit: 9 (1d10 + 4) piercing damage."
+attack = { to_hit = 6, reach = "reach 5 ft., one target", damage = "1d10 + 4", damage_type = "piercing" }
+
+[[creatures.actions]]
+name = "Breath Weapons (Recharge 5-6)"
+description = '''
+The dragon uses one of the following breath weapons.
+Fire Breath. The dragon exhales fire in a 15-foot cone. Each creature in that area must make a DC 13 Dexterity saving throw, taking 22 (4d10) fire damage on a failed save, or half as much damage on a successful one.
+Weakening Breath. The dragon exhales gas in a 15-foot cone. Each creature in that area must succeed on a DC 13 Strength saving throw or have disadvantage on Strength-based attack rolls, Strength checks, and Strength saving throws for 1 minute. A creature can repeat the saving throw at the end of each of its turns, ending the effect on itself on a success.'''
+
+[[creatures]]
+id = "gorgon"
+name = "Gorgon"
+size = "Large"
+kind = "monstrosity"
+alignment = "unaligned"
+ac = 19
+ac_note = "natural armor"
+hp = 114
+hp_formula = "12d10 + 48"
+cr = "5"
+xp = 1800
+condition_immunities = ["petrified"]
+senses = ["darkvision 60 ft.", "passive Perception 14"]
+
+[creatures.speed]
+walk = 40
+
+[creatures.abilities]
+str = 20
+dex = 11
+con = 18
+int = 2
+wis = 12
+cha = 7
+
+[creatures.skills]
+perception = 4
+
+[[creatures.traits]]
+name = "Trampling Charge"
+description = "If the gorgon moves at least 20 feet straight toward a creature and then hits it with a gore attack on the same turn, that target must succeed on a DC 16 Strength saving throw or be knocked prone. If the target is prone, the gorgon can make one attack with its hooves against it as a bonus action."
+
+[[creatures.actions]]
+name = "Gore"
+description = "Melee Weapon Attack: +8 to hit, reach 5 ft., one target. Hit: 18 (2d12 + 5) piercing damage."
+attack = { to_hit = 8, reach = "reach 5 ft., one target", damage = "2d12 + 5", damage_type = "piercing" }
+
+[[creatures.actions]]
+name = "Hooves"
+description = "Melee Weapon Attack: +8 to hit, reach 5 ft., one target. Hit: 16 (2d10 + 5) bludgeoning damage."
+attack = { to_hit = 8, reach = "reach 5 ft., one target", damage = "2d10 + 5", damage_type = "bludgeoning" }
+
+[[creatures.actions]]
+name = "Petrifying Breath (Recharge 5-6)"
+description = "The gorgon exhales petrifying gas in a 30-foot cone. Each creature in that area must succeed on a DC 13 Constitution saving throw. On a failed save, a target begins to turn to stone and is restrained. The restrained target must repeat the saving throw at the end of its next turn. On a success, the effect ends on the target. On a failure, the target is petrified until freed by the greater restoration spell or other magic."
+
+[[creatures]]
+id = "gray_ooze"
+name = "Gray Ooze"
+size = "Medium"
+kind = "ooze"
+alignment = "unaligned"
+ac = 8
+hp = 22
+hp_formula = "3d8 + 9"
+cr = "1/2"
+xp = 100
+damage_resistances = ["acid", "cold", "fire"]
+condition_immunities = ["blinded", "charmed", "deafened", "exhaustion", "frightened", "prone"]
+senses = ["blindsight 60 ft. (blind beyond this radius)", "passive Perception 8"]
+
+[creatures.speed]
+climb = 10
+walk = 10
+
+[creatures.abilities]
+str = 12
+dex = 6
+con = 16
+int = 1
+wis = 6
+cha = 2
+
+[creatures.skills]
+stealth = 2
+
+[[creatures.traits]]
+name = "Amorphous"
+description = "The ooze can move through a space as narrow as 1 inch wide without squeezing."
+
+[[creatures.traits]]
+name = "Corrode Metal"
+description = '''
+Any nonmagical weapon made of metal that hits the ooze corrodes. After dealing damage, the weapon takes a permanent and cumulative -1 penalty to damage rolls. If its penalty drops to -5, the weapon is destroyed. Nonmagical ammunition made of metal that hits the ooze is destroyed after dealing damage.
+The ooze can eat through 2-inch-thick, nonmagical metal in 1 round.'''
+
+[[creatures.traits]]
+name = "False Appearance"
+description = "While the ooze remains motionless, it is indistinguishable from an oily pool or wet rock."
+
+[[creatures.actions]]
+name = "Pseudopod"
+description = "Melee Weapon Attack: +3 to hit, reach 5 ft., one target. Hit: 4 (1d6 + 1) bludgeoning damage plus 7 (2d6) acid damage, and if the target is wearing nonmagical metal armor, its armor is partly corroded and takes a permanent and cumulative -1 penalty to the AC it offers. The armor is destroyed if the penalty reduces its AC to 10."
+attack = { to_hit = 3, reach = "reach 5 ft., one target", damage = "1d6 + 1", damage_type = "bludgeoning", extra = "plus 2d6 acid" }
+
+[[creatures]]
+id = "green_dragon_wyrmling"
+name = "Green Dragon Wyrmling"
+size = "Medium"
+kind = "dragon"
+alignment = "lawful evil"
+ac = 17
+ac_note = "natural armor"
+hp = 38
+hp_formula = "7d8 + 7"
+cr = "2"
+xp = 450
+damage_immunities = ["poison"]
+condition_immunities = ["poisoned"]
+senses = ["blindsight 10 ft.", "darkvision 60 ft.", "passive Perception 14"]
+languages = ["Draconic"]
+
+[creatures.speed]
+fly = 60
+swim = 30
+walk = 30
+
+[creatures.abilities]
+str = 15
+dex = 12
+con = 13
+int = 14
+wis = 11
+cha = 13
+
+[creatures.saves]
+dex = 3
+con = 3
+wis = 2
+cha = 3
+
+[creatures.skills]
+perception = 4
+stealth = 3
+
+[[creatures.traits]]
+name = "Amphibious"
+description = "The dragon can breathe air and water."
+
+[[creatures.actions]]
+name = "Bite"
+description = "Melee Weapon Attack: +4 to hit, reach 5 ft., one target. Hit: 7 (1d10 + 2) piercing damage plus 3 (1d6) poison damage."
+attack = { to_hit = 4, reach = "reach 5 ft., one target", damage = "1d10 + 2", damage_type = "piercing", extra = "plus 1d6 poison" }
+
+[[creatures.actions]]
+name = "Poison Breath (Recharge 5-6)"
+description = "The dragon exhales poisonous gas in a 15-foot cone. Each creature in that area must make a DC 11 Constitution saving throw, taking 21 (6d6) poison damage on a failed save, or half as much damage on a successful one."
+
+[[creatures]]
+id = "green_hag"
+name = "Green Hag"
+size = "Medium"
+kind = "fey"
+alignment = "neutral evil"
+ac = 17
+ac_note = "natural armor"
+hp = 82
+hp_formula = "11d8 + 33"
+cr = "3"
+xp = 700
+senses = ["darkvision 60 ft.", "passive Perception 14"]
+languages = ["Common", "Draconic", "Sylvan"]
+spells = ["dancing_lights", "minor_illusion", "vicious_mockery"]
+
+[creatures.speed]
+walk = 30
+
+[creatures.abilities]
+str = 18
+dex = 12
+con = 16
+int = 13
+wis = 14
+cha = 14
+
+[creatures.skills]
+arcana = 3
+deception = 4
+perception = 4
+stealth = 3
+
+[[creatures.traits]]
+name = "Amphibious"
+description = "The hag can breathe air and water."
+
+[[creatures.traits]]
+name = "Innate Spellcasting"
+description = '''
+The hag's innate spellcasting ability is Charisma (spell save DC 12). She can innately cast the following spells, requiring no material components:
+
+At will: dancing lights, minor illusion, vicious mockery'''
+
+[[creatures.traits]]
+name = "Mimicry"
+description = "The hag can mimic animal sounds and humanoid voices. A creature that hears the sounds can tell they are imitations with a successful DC 14 Wisdom (Insight) check."
+
+[[creatures.traits]]
+name = "Hag Coven"
+description = '''
+When hags must work together, they form covens, in spite of their selfish natures. A coven is made up of hags of any type, all of whom are equals within the group. However, each of the hags continues to desire more personal power.
+A coven consists of three hags so that any arguments between two hags can be settled by the third. If more than three hags ever come together, as might happen if two covens come into conflict, the result is usually chaos.'''
+
+[[creatures.traits]]
+name = "Shared Spellcasting (Coven Only)"
+description = '''
+While all three members of a hag coven are within 30 feet of one another, they can each cast the following spells from the wizard's spell list but must share the spell slots among themselves:
+
+* 1st level (4 slots): identify, ray of sickness
+* 2nd level (3 slots): hold person, locate object
+* 3rd level (3 slots): bestow curse, counterspell, lightning bolt
+* 4th level (3 slots): phantasmal killer, polymorph
+* 5th level (2 slots): contact other plane, scrying
+* 6th level (1 slot): eye bite
+
+For casting these spells, each hag is a 12th-level spellcaster that uses Intelligence as her spellcasting ability. The spell save DC is 12+the hag's Intelligence modifier, and the spell attack bonus is 4+the hag's Intelligence modifier.'''
+
+[[creatures.traits]]
+name = "Hag Eye (Coven Only)"
+description = '''
+A hag coven can craft a magic item called a hag eye, which is made from a real eye coated in varnish and often fitted to a pendant or other wearable item. The hag eye is usually entrusted to a minion for safekeeping and transport. A hag in the coven can take an action to see what the hag eye sees if the hag eye is on the same plane of existence. A hag eye has AC 10, 1 hit point, and darkvision with a radius of 60 feet. If it is destroyed, each coven member takes 3d10 psychic damage and is blinded for 24 hours.
+A hag coven can have only one hag eye at a time, and creating a new one requires all three members of the coven to perform a ritual. The ritual takes 1 hour, and the hags can't perform it while blinded. During the ritual, if the hags take any action other than performing the ritual, they must start over.'''
+
+[[creatures.actions]]
+name = "Claws"
+description = "Melee Weapon Attack: +6 to hit, reach 5 ft., one target. Hit: 13 (2d8 + 4) slashing damage."
+attack = { to_hit = 6, reach = "reach 5 ft., one target", damage = "2d8 + 4", damage_type = "slashing" }
+
+[[creatures.actions]]
+name = "Illusory Appearance"
+description = '''
+The hag covers herself and anything she is wearing or carrying with a magical illusion that makes her look like another creature of her general size and humanoid shape. The illusion ends if the hag takes a bonus action to end it or if she dies.
+The changes wrought by this effect fail to hold up to physical inspection. For example, the hag could appear to have smooth skin, but someone touching her would feel her rough flesh. Otherwise, a creature must take an action to visually inspect the illusion and succeed on a DC 20 Intelligence (Investigation) check to discern that the hag is disguised.'''
+
+[[creatures.actions]]
+name = "Invisible Passage"
+description = "The hag magically turns invisible until she attacks or casts a spell, or until her concentration ends (as if concentrating on a spell). While invisible, she leaves no physical evidence of her passage, so she can be tracked only by magic. Any equipment she wears or carries is invisible with her."
+
+[[creatures]]
+id = "grick"
+name = "Grick"
+size = "Medium"
+kind = "monstrosity"
+alignment = "neutral"
+ac = 14
+ac_note = "natural armor"
+hp = 27
+hp_formula = "6d8"
+cr = "2"
+xp = 450
+damage_resistances = ["bludgeoning, piercing, and slashing from nonmagical attacks"]
+senses = ["darkvision 60 ft.", "passive Perception 12"]
+
+[creatures.speed]
+climb = 30
+walk = 30
+
+[creatures.abilities]
+str = 14
+dex = 14
+con = 11
+int = 3
+wis = 14
+cha = 5
+
+[[creatures.traits]]
+name = "Stone Camouflage"
+description = "The grick has advantage on Dexterity (Stealth) checks made to hide in rocky terrain."
+
+[[creatures.actions]]
+name = "Multiattack"
+description = "The grick makes one attack with its tentacles. If that attack hits, the grick can make one beak attack against the same target."
+
+[[creatures.actions]]
+name = "Tentacles"
+description = "Melee Weapon Attack: +4 to hit, reach 5 ft., one target. Hit: 9 (2d6 + 2) slashing damage."
+attack = { to_hit = 4, reach = "reach 5 ft., one target", damage = "2d6 + 2", damage_type = "slashing" }
+
+[[creatures.actions]]
+name = "Beak"
+description = "Melee Weapon Attack: +4 to hit, reach 5 ft., one target. Hit: 5 (1d6 + 2) piercing damage."
+attack = { to_hit = 4, reach = "reach 5 ft., one target", damage = "1d6 + 2", damage_type = "piercing" }
+
+[[creatures]]
+id = "griffon"
+name = "Griffon"
+size = "Large"
+kind = "monstrosity"
+alignment = "unaligned"
+ac = 12
+hp = 59
+hp_formula = "7d10 + 21"
+cr = "2"
+xp = 450
+senses = ["darkvision 60 ft.", "passive Perception 15"]
+
+[creatures.speed]
+fly = 80
+walk = 30
+
+[creatures.abilities]
+str = 18
+dex = 15
+con = 16
+int = 2
+wis = 13
+cha = 8
+
+[creatures.skills]
+perception = 5
+
+[[creatures.traits]]
+name = "Keen Sight"
+description = "The griffon has advantage on Wisdom (Perception) checks that rely on sight."
+
+[[creatures.actions]]
+name = "Multiattack"
+description = "The griffon makes two attacks: one with its beak and one with its claws."
+
+[[creatures.actions]]
+name = "Beak"
+description = "Melee Weapon Attack: +6 to hit, reach 5 ft., one target. Hit: 8 (1d8 + 4) piercing damage."
+attack = { to_hit = 6, reach = "reach 5 ft., one target", damage = "1d8 + 4", damage_type = "piercing" }
+
+[[creatures.actions]]
+name = "Claws"
+description = "Melee Weapon Attack: +6 to hit, reach 5 ft., one target. Hit: 11 (2d6 + 4) slashing damage."
+attack = { to_hit = 6, reach = "reach 5 ft., one target", damage = "2d6 + 4", damage_type = "slashing" }
+
+[[creatures]]
+id = "grimlock"
+name = "Grimlock"
+size = "Medium"
+kind = "humanoid (grimlock)"
+alignment = "neutral evil"
+ac = 11
+hp = 11
+hp_formula = "2d8 + 2"
+cr = "1/4"
+xp = 50
+condition_immunities = ["blinded"]
+senses = ["blindsight 30 ft. or 10 ft. while deafened (blind beyond this radius)", "passive Perception 13"]
+languages = ["Undercommon"]
+
+[creatures.speed]
+walk = 30
+
+[creatures.abilities]
+str = 16
+dex = 12
+con = 12
+int = 9
+wis = 8
+cha = 6
+
+[creatures.skills]
+athletics = 5
+perception = 3
+stealth = 3
+
+[[creatures.traits]]
+name = "Blind Senses"
+description = "The grimlock can't use its blindsight while deafened and unable to smell."
+
+[[creatures.traits]]
+name = "Keen Hearing and Smell"
+description = "The grimlock has advantage on Wisdom (Perception) checks that rely on hearing or smell."
+
+[[creatures.traits]]
+name = "Stone Camouflage"
+description = "The grimlock has advantage on Dexterity (Stealth) checks made to hide in rocky terrain."
+
+[[creatures.actions]]
+name = "Spiked Bone Club"
+description = "Melee Weapon Attack: +5 to hit, reach 5 ft., one target. Hit: 5 (1d4 + 3) bludgeoning damage plus 2 (1d4) piercing damage."
+attack = { to_hit = 5, reach = "reach 5 ft., one target", damage = "1d4 + 3", damage_type = "bludgeoning", extra = "plus 1d4 piercing" }
+
+[[creatures]]
+id = "guard"
+name = "Guard"
+size = "Medium"
+kind = "humanoid (any race)"
+alignment = "any alignment"
+ac = 16
+ac_note = "chain shirt, shield"
+hp = 11
+hp_formula = "2d8 + 2"
+cr = "1/8"
+xp = 25
+senses = ["passive Perception 12"]
+languages = ["any one language (usually Common)"]
+description = "Guards include members of a city watch, sentries in a citadel or fortified town, and the bodyguards of merchants and nobles."
+
+[creatures.speed]
+walk = 30
+
+[creatures.abilities]
+str = 13
+dex = 12
+con = 12
+int = 10
+wis = 11
+cha = 10
+
+[creatures.skills]
+perception = 2
+
+[[creatures.actions]]
+name = "Spear"
+description = "Melee or Ranged Weapon Attack: +3 to hit, reach 5 ft. or range 20/60 ft., one target. Hit: 4 (1d6 + 1) piercing damage, or 5 (1d8 + 1) piercing damage if used with two hands to make a melee attack."
+attack = { to_hit = 3, reach = "reach 5 ft. or range 20/60 ft., one target", damage = "1d6 + 1", damage_type = "piercing" }
+
+[[creatures]]
+id = "guardian_naga"
+name = "Guardian Naga"
+size = "Large"
+kind = "monstrosity"
+alignment = "lawful good"
+ac = 18
+ac_note = "natural armor"
+hp = 127
+hp_formula = "15d10 + 45"
+cr = "10"
+xp = 5900
+damage_immunities = ["poison"]
+condition_immunities = ["charmed", "poisoned"]
+senses = ["darkvision 60 ft.", "passive Perception 14"]
+languages = ["Celestial", "Common"]
+spells = ["mending", "sacred_flame", "thaumaturgy", "command", "cure_wounds", "shield_of_faith", "calm_emotions", "hold_person", "bestow_curse", "clairvoyance", "banishment", "freedom_of_movement", "flame_strike", "geas", "true_seeing"]
+
+[creatures.speed]
+walk = 40
+
+[creatures.abilities]
+str = 19
+dex = 18
+con = 16
+int = 16
+wis = 19
+cha = 18
+
+[creatures.saves]
+dex = 8
+con = 7
+int = 7
+wis = 8
+cha = 8
+
+[[creatures.traits]]
+name = "Rejuvenation"
+description = "If it dies, the naga returns to life in 1d6 days and regains all its hit points. Only a wish spell can prevent this trait from functioning."
+
+[[creatures.traits]]
+name = "Spellcasting"
+description = '''
+The naga is an 11th-level spellcaster. Its spellcasting ability is Wisdom (spell save DC 16, +8 to hit with spell attacks), and it needs only verbal components to cast its spells. It has the following cleric spells prepared:
+
+* Cantrips (at will): mending, sacred flame, thaumaturgy
+* 1st level (4 slots): command, cure wounds, shield of faith
+* 2nd level (3 slots): calm emotions, hold person
+* 3rd level (3 slots): bestow curse, clairvoyance
+* 4th level (3 slots): banishment, freedom of movement
+* 5th level (2 slots): flame strike, geas
+* 6th level (1 slot): true seeing'''
+
+[[creatures.actions]]
+name = "Bite"
+description = "Melee Weapon Attack: +8 to hit, reach 10 ft., one creature. Hit: 8 (1d8 + 4) piercing damage, and the target must make a DC 15 Constitution saving throw, taking 45 (10d8) poison damage on a failed save, or half as much damage on a successful one."
+attack = { to_hit = 8, reach = "reach 10 ft., one creature", damage = "1d8 + 4", damage_type = "piercing" }
+
+[[creatures.actions]]
+name = "Spit Poison"
+description = "Ranged Weapon Attack: +8 to hit, range 15/30 ft., one creature. Hit: The target must make a DC 15 Constitution saving throw, taking 45 (10d8) poison damage on a failed save, or half as much damage on a successful one."
+
+[[creatures]]
+id = "gynosphinx"
+name = "Gynosphinx"
+size = "Large"
+kind = "monstrosity"
+alignment = "lawful neutral"
+ac = 17
+ac_note = "natural armor"
+hp = 136
+hp_formula = "16d10 + 48"
+cr = "11"
+xp = 7200
+damage_resistances = ["bludgeoning, piercing, and slashing from nonmagical attacks"]
+damage_immunities = ["psychic"]
+condition_immunities = ["charmed", "frightened"]
+senses = ["truesight 120 ft.", "passive Perception 18"]
+languages = ["Common", "Sphinx"]
+spells = ["mage_hand", "minor_illusion", "prestidigitation", "detect_magic", "identify", "shield", "darkness", "locate_object", "suggestion", "dispel_magic", "remove_curse", "tongues", "banishment", "greater_invisibility", "legend_lore"]
+legendary_text = "The sphinx can take 3 legendary actions, choosing from the options below. Only one legendary action option can be used at a time and only at the end of another creature's turn. The sphinx regains spent legendary actions at the start of its turn."
+
+[creatures.speed]
+fly = 60
+walk = 40
+
+[creatures.abilities]
+str = 18
+dex = 15
+con = 16
+int = 18
+wis = 18
+cha = 18
+
+[creatures.skills]
+arcana = 12
+history = 12
+perception = 8
+religion = 8
+
+[[creatures.traits]]
+name = "Inscrutable"
+description = "The sphinx is immune to any effect that would sense its emotions or read its thoughts, as well as any divination spell that it refuses. Wisdom (Insight) checks made to ascertain the sphinx's intentions or sincerity have disadvantage."
+
+[[creatures.traits]]
+name = "Magic Weapons"
+description = "The sphinx's weapon attacks are magical."
+
+[[creatures.traits]]
+name = "Spellcasting"
+description = '''
+The sphinx is a 9th-level spellcaster. Its spellcasting ability is Intelligence (spell save DC 16, +8 to hit with spell attacks). It requires no material components to cast its spells. The sphinx has the following wizard spells prepared:
+
+* Cantrips (at will): mage hand, minor illusion, prestidigitation
+* 1st level (4 slots): detect magic, identify, shield
+* 2nd level (3 slots): darkness, locate object, suggestion
+* 3rd level (3 slots): dispel magic, remove curse, tongues
+* 4th level (3 slots): banishment, greater invisibility
+* 5th level (1 slot): legend lore'''
+
+[[creatures.actions]]
+name = "Multiattack"
+description = "The sphinx makes two claw attacks."
+
+[[creatures.actions]]
+name = "Claw"
+description = "Melee Weapon Attack: +8 to hit, reach 5 ft., one target. Hit: 13 (2d8 + 4) slashing damage."
+attack = { to_hit = 8, reach = "reach 5 ft., one target", damage = "2d8 + 4", damage_type = "slashing" }
+
+[[creatures.legendary_actions]]
+name = "Claw Attack"
+description = "The sphinx makes one claw attack."
+
+[[creatures.legendary_actions]]
+name = "Teleport (Costs 2 Actions)"
+description = "The sphinx magically teleports, along with any equipment it is wearing or carrying, up to 120 feet to an unoccupied space it can see."
+
+[[creatures.legendary_actions]]
+name = "Cast a Spell (Costs 3 Actions)"
+description = "The sphinx casts a spell from its list of prepared spells, using a spell slot as normal."
+
+[[creatures]]
+id = "half_red_dragon_veteran"
+name = "Half-Red Dragon Veteran"
+size = "Medium"
+kind = "humanoid (human)"
+alignment = "any alignment"
+ac = 18
+ac_note = "plate"
+hp = 65
+hp_formula = "10d8 + 20"
+cr = "5"
+xp = 1800
+damage_resistances = ["fire"]
+senses = ["blindsight 10 ft.", "darkvision 60 ft.", "passive Perception 12"]
+languages = ["Common", "Draconic"]
+
+[creatures.speed]
+walk = 30
+
+[creatures.abilities]
+str = 16
+dex = 13
+con = 14
+int = 10
+wis = 11
+cha = 10
+
+[[creatures.actions]]
+name = "Multiattack"
+description = "The veteran makes two longsword attacks. If it has a shortsword drawn, it can also make a shortsword attack."
+
+[[creatures.actions]]
+name = "Longsword"
+description = "Melee Weapon Attack: +5 to hit, reach 5 ft., one target. Hit: 7 (1d8 + 3) slashing damage, or 8 (1d10 + 3) slashing damage if used with two hands."
+attack = { to_hit = 5, reach = "reach 5 ft., one target", damage = "1d8 + 3", damage_type = "slashing" }
+
+[[creatures.actions]]
+name = "Shortsword"
+description = "Melee Weapon Attack: +5 to hit, reach 5 ft., one target. Hit: 6 (1d6 + 3) piercing damage."
+attack = { to_hit = 5, reach = "reach 5 ft., one target", damage = "1d6 + 3", damage_type = "piercing" }
+
+[[creatures.actions]]
+name = "Heavy Crossbow"
+description = "Ranged Weapon Attack: +3 to hit, range 100/400 ft., one target. Hit: 6 (1d10 + 1) piercing damage."
+attack = { to_hit = 3, reach = "range 100/400 ft., one target", damage = "1d10 + 1", damage_type = "piercing" }
+
+[[creatures.actions]]
+name = "Fire Breath (Recharge 5-6)"
+description = "The veteran exhales fire in a 15-foot cone. Each creature in that area must make a DC 15 Dexterity saving throw, taking 24 (7d6) fire damage on a failed save, or half as much damage on a successful one."
+
+[[creatures]]
+id = "harpy"
+name = "Harpy"
+size = "Medium"
+kind = "monstrosity"
+alignment = "chaotic evil"
+ac = 11
+hp = 38
+hp_formula = "7d8 + 7"
+cr = "1"
+xp = 200
+senses = ["passive Perception 10"]
+languages = ["Common"]
+
+[creatures.speed]
+fly = 40
+walk = 20
+
+[creatures.abilities]
+str = 12
+dex = 13
+con = 12
+int = 7
+wis = 10
+cha = 13
+
+[[creatures.actions]]
+name = "Multiattack"
+description = "The harpy makes two attacks: one with its claws and one with its club."
+
+[[creatures.actions]]
+name = "Claws"
+description = "Melee Weapon Attack: +3 to hit, reach 5 ft., one target. Hit: 6 (2d4 + 1) slashing damage."
+attack = { to_hit = 3, reach = "reach 5 ft., one target", damage = "2d4 + 1", damage_type = "slashing" }
+
+[[creatures.actions]]
+name = "Club"
+description = "Melee Weapon Attack: +3 to hit, reach 5 ft., one target. Hit: 3 (1d4 + 1) bludgeoning damage."
+attack = { to_hit = 3, reach = "reach 5 ft., one target", damage = "1d4 + 1", damage_type = "bludgeoning" }
+
+[[creatures.actions]]
+name = "Luring Song"
+description = '''
+The harpy sings a magical melody. Every humanoid and giant within 300 ft. of the harpy that can hear the song must succeed on a DC 11 Wisdom saving throw or be charmed until the song ends. The harpy must take a bonus action on its subsequent turns to continue singing. It can stop singing at any time. The song ends if the harpy is incapacitated.
+While charmed by the harpy, a target is incapacitated and ignores the songs of other harpies. If the charmed target is more than 5 ft. away from the harpy, the must move on its turn toward the harpy by the most direct route. It doesn't avoid opportunity attacks, but before moving into damaging terrain, such as lava or a pit, and whenever it takes damage from a source other than the harpy, a target can repeat the saving throw. A creature can also repeat the saving throw at the end of each of its turns. If a creature's saving throw is successful, the effect ends on it.
+A target that successfully saves is immune to this harpy's song for the next 24 hours.'''
+
+[[creatures]]
+id = "hawk"
+name = "Hawk"
+size = "Tiny"
+kind = "beast"
+alignment = "unaligned"
+ac = 13
+hp = 1
+hp_formula = "1d4 - 1"
+cr = "0"
+xp = 10
+senses = ["passive Perception 14"]
+
+[creatures.speed]
+fly = 60
+walk = 10
+
+[creatures.abilities]
+str = 5
+dex = 16
+con = 8
+int = 2
+wis = 14
+cha = 6
+
+[creatures.skills]
+perception = 4
+
+[[creatures.traits]]
+name = "Keen Sight"
+description = "The hawk has advantage on Wisdom (Perception) checks that rely on sight."
+
+[[creatures.actions]]
+name = "Talons"
+description = "Melee Weapon Attack: +5 to hit, reach 5 ft., one target. Hit: 1 slashing damage."
+attack = { to_hit = 5, reach = "reach 5 ft., one target", damage = "1", damage_type = "slashing" }
+
+[[creatures]]
+id = "hell_hound"
+name = "Hell Hound"
+size = "Medium"
+kind = "fiend"
+alignment = "lawful evil"
+ac = 15
+ac_note = "natural armor"
+hp = 45
+hp_formula = "7d8 + 14"
+cr = "3"
+xp = 700
+damage_immunities = ["fire"]
+senses = ["darkvision 60 ft.", "passive Perception 15"]
+languages = ["understands Infernal but can't speak it"]
+
+[creatures.speed]
+walk = 50
+
+[creatures.abilities]
+str = 17
+dex = 12
+con = 14
+int = 6
+wis = 13
+cha = 6
+
+[creatures.skills]
+perception = 5
+
+[[creatures.traits]]
+name = "Keen Hearing and Smell"
+description = "The hound has advantage on Wisdom (Perception) checks that rely on hearing or smell."
+
+[[creatures.traits]]
+name = "Pack Tactics"
+description = "The hound has advantage on an attack roll against a creature if at least one of the hound's allies is within 5 ft. of the creature and the ally isn't incapacitated."
+
+[[creatures.actions]]
+name = "Bite"
+description = "Melee Weapon Attack: +5 to hit, reach 5 ft., one target. Hit: 7 (1d8 + 3) piercing damage plus 7 (2d6) fire damage."
+attack = { to_hit = 5, reach = "reach 5 ft., one target", damage = "1d8 + 3", damage_type = "piercing", extra = "plus 2d6 fire" }
+
+[[creatures.actions]]
+name = "Fire Breath (Recharge 5-6)"
+description = "The hound exhales fire in a 15-foot cone. Each creature in that area must make a DC 12 Dexterity saving throw, taking 21 (6d6) fire damage on a failed save, or half as much damage on a successful one."
+
+[[creatures]]
+id = "hezrou"
+name = "Hezrou"
+size = "Large"
+kind = "fiend (demon)"
+alignment = "chaotic evil"
+ac = 16
+ac_note = "natural armor"
+hp = 136
+hp_formula = "13d10 + 65"
+cr = "8"
+xp = 3900
+damage_resistances = ["cold", "fire", "lightning", "bludgeoning, piercing, and slashing from nonmagical attacks"]
+damage_immunities = ["poison"]
+condition_immunities = ["poisoned"]
+senses = ["darkvision 120 ft.", "passive Perception 11"]
+languages = ["Abyssal", "telepathy 120 ft."]
+
+[creatures.speed]
+walk = 30
+
+[creatures.abilities]
+str = 19
+dex = 17
+con = 20
+int = 5
+wis = 12
+cha = 13
+
+[creatures.saves]
+str = 7
+con = 8
+wis = 4
+
+[[creatures.traits]]
+name = "Magic Resistance"
+description = "The hezrou has advantage on saving throws against spells and other magical effects."
+
+[[creatures.traits]]
+name = "Stench"
+description = "Any creature that starts its turn within 10 feet of the hezrou must succeed on a DC 14 Constitution saving throw or be poisoned until the start of its next turn. On a successful saving throw, the creature is immune to the hezrou's stench for 24 hours."
+
+[[creatures.actions]]
+name = "Multiattack"
+description = "The hezrou makes three attacks: one with its bite and two with its claws."
+
+[[creatures.actions]]
+name = "Bite"
+description = "Melee Weapon Attack: +7 to hit, reach 5 ft., one target. Hit: 15 (2d10 + 4) piercing damage."
+attack = { to_hit = 7, reach = "reach 5 ft., one target", damage = "2d10 + 4", damage_type = "piercing" }
+
+[[creatures.actions]]
+name = "Claws"
+description = "Melee Weapon Attack: +7 to hit, reach 5 ft., one target. Hit: 11 (2d6 + 4) slashing damage."
+attack = { to_hit = 7, reach = "reach 5 ft., one target", damage = "2d6 + 4", damage_type = "slashing" }
+
+[[creatures.actions]]
+name = "Variant: Summon Demon (1/Day)"
+description = '''
+The demon chooses what to summon and attempts a magical summoning.
+A hezrou has a 30 percent chance of summoning 2d6 dretches or one hezrou.
+A summoned demon appears in an unoccupied space within 60 feet of its summoner, acts as an ally of its summoner, and can't summon other demons. It remains for 1 minute, until it or its summoner dies, or until its summoner dismisses it as an action.'''
+
+[[creatures]]
+id = "hill_giant"
+name = "Hill Giant"
+size = "Huge"
+kind = "giant"
+alignment = "chaotic evil"
+ac = 13
+ac_note = "natural armor"
+hp = 105
+hp_formula = "10d12 + 40"
+cr = "5"
+xp = 1800
+senses = ["passive Perception 12"]
+languages = ["Giant"]
+
+[creatures.speed]
+walk = 40
+
+[creatures.abilities]
+str = 21
+dex = 8
+con = 19
+int = 5
+wis = 9
+cha = 6
+
+[creatures.skills]
+perception = 2
+
+[[creatures.actions]]
+name = "Multiattack"
+description = "The giant makes two greatclub attacks."
+
+[[creatures.actions]]
+name = "Greatclub"
+description = "Melee Weapon Attack: +8 to hit, reach 10 ft., one target. Hit: 18 (3d8 + 5) bludgeoning damage."
+attack = { to_hit = 8, reach = "reach 10 ft., one target", damage = "3d8 + 5", damage_type = "bludgeoning" }
+
+[[creatures.actions]]
+name = "Rock"
+description = "Ranged Weapon Attack: +8 to hit, range 60/240 ft., one target. Hit: 21 (3d10 + 5) bludgeoning damage."
+attack = { to_hit = 8, reach = "range 60/240 ft., one target", damage = "3d10 + 5", damage_type = "bludgeoning" }
+
+[[creatures]]
+id = "hippogriff"
+name = "Hippogriff"
+size = "Large"
+kind = "monstrosity"
+alignment = "unaligned"
+ac = 11
+hp = 19
+hp_formula = "3d10 + 3"
+cr = "1"
+xp = 200
+senses = ["passive Perception 15"]
+
+[creatures.speed]
+fly = 60
+walk = 40
+
+[creatures.abilities]
+str = 17
+dex = 13
+con = 13
+int = 2
+wis = 12
+cha = 8
+
+[creatures.skills]
+perception = 5
+
+[[creatures.traits]]
+name = "Keen Sight"
+description = "The hippogriff has advantage on Wisdom (Perception) checks that rely on sight."
+
+[[creatures.actions]]
+name = "Multiattack"
+description = "The hippogriff makes two attacks: one with its beak and one with its claws."
+
+[[creatures.actions]]
+name = "Beak"
+description = "Melee Weapon Attack: +5 to hit, reach 5 ft., one target. Hit: 8 (1d10 + 3) piercing damage."
+attack = { to_hit = 5, reach = "reach 5 ft., one target", damage = "1d10 + 3", damage_type = "piercing" }
+
+[[creatures.actions]]
+name = "Claws"
+description = "Melee Weapon Attack: +5 to hit, reach 5 ft., one target. Hit: 10 (2d6 + 3) slashing damage."
+attack = { to_hit = 5, reach = "reach 5 ft., one target", damage = "2d6 + 3", damage_type = "slashing" }
+
+[[creatures]]
+id = "hobgoblin"
+name = "Hobgoblin"
+size = "Medium"
+kind = "humanoid (goblinoid)"
+alignment = "lawful evil"
+ac = 18
+ac_note = "chain mail, shield"
+hp = 11
+hp_formula = "2d8 + 2"
+cr = "1/2"
+xp = 100
+senses = ["darkvision 60 ft.", "passive Perception 10"]
+languages = ["Common", "Goblin"]
+
+[creatures.speed]
+walk = 30
+
+[creatures.abilities]
+str = 13
+dex = 12
+con = 12
+int = 10
+wis = 10
+cha = 9
+
+[[creatures.traits]]
+name = "Martial Advantage"
+description = "Once per turn, the hobgoblin can deal an extra 7 (2d6) damage to a creature it hits with a weapon attack if that creature is within 5 ft. of an ally of the hobgoblin that isn't incapacitated."
+
+[[creatures.actions]]
+name = "Longsword"
+description = "Melee Weapon Attack: +3 to hit, reach 5 ft., one target. Hit: 5 (1d8 + 1) slashing damage, or 6 (1d10 + 1) slashing damage if used with two hands."
+attack = { to_hit = 3, reach = "reach 5 ft., one target", damage = "1d8 + 1", damage_type = "slashing" }
+
+[[creatures.actions]]
+name = "Longbow"
+description = "Ranged Weapon Attack: +3 to hit, range 150/600 ft., one target. Hit: 5 (1d8 + 1) piercing damage."
+attack = { to_hit = 3, reach = "range 150/600 ft., one target", damage = "1d8 + 1", damage_type = "piercing" }
+
+[[creatures]]
+id = "homunculus"
+name = "Homunculus"
+size = "Tiny"
+kind = "construct"
+alignment = "neutral"
+ac = 13
+ac_note = "natural armor"
+hp = 5
+hp_formula = "2d4"
+cr = "0"
+xp = 10
+damage_immunities = ["poison"]
+condition_immunities = ["charmed", "poisoned"]
+senses = ["darkvision 60 ft.", "passive Perception 10"]
+languages = ["understands the languages of its creator but can't speak"]
+
+[creatures.speed]
+fly = 40
+walk = 20
+
+[creatures.abilities]
+str = 4
+dex = 15
+con = 11
+int = 10
+wis = 10
+cha = 7
+
+[[creatures.traits]]
+name = "Telepathic Bond"
+description = "While the homunculus is on the same plane of existence as its master, it can magically convey what it senses to its master, and the two can communicate telepathically."
+
+[[creatures.actions]]
+name = "Bite"
+description = "Melee Weapon Attack: +4 to hit, reach 5 ft., one creature. Hit: 1 piercing damage, and the target must succeed on a DC 10 Constitution saving throw or be poisoned for 1 minute. If the saving throw fails by 5 or more, the target is instead poisoned for 5 (1d10) minutes and unconscious while poisoned in this way."
+attack = { to_hit = 4, reach = "reach 5 ft., one creature", damage = "1", damage_type = "piercing" }
+
+[[creatures]]
+id = "horned_devil"
+name = "Horned Devil"
+size = "Large"
+kind = "fiend (devil)"
+alignment = "lawful evil"
+ac = 18
+ac_note = "natural armor"
+hp = 178
+hp_formula = "17d10 + 85"
+cr = "11"
+xp = 7200
+damage_resistances = ["cold", "bludgeoning, piercing, and slashing from nonmagical attacks not made with silvered weapons"]
+damage_immunities = ["fire", "poison"]
+condition_immunities = ["poisoned"]
+senses = ["darkvision 120 ft.", "passive Perception 13"]
+languages = ["Infernal", "telepathy 120 ft."]
+
+[creatures.speed]
+fly = 60
+walk = 20
+
+[creatures.abilities]
+str = 22
+dex = 17
+con = 21
+int = 12
+wis = 16
+cha = 17
+
+[creatures.saves]
+str = 10
+dex = 7
+wis = 7
+cha = 7
+
+[[creatures.traits]]
+name = "Devil's Sight"
+description = "Magical darkness doesn't impede the devil's darkvision."
+
+[[creatures.traits]]
+name = "Magic Resistance"
+description = "The devil has advantage on saving throws against spells and other magical effects."
+
+[[creatures.actions]]
+name = "Multiattack"
+description = "The devil makes three melee attacks: two with its fork and one with its tail. It can use Hurl Flame in place of any melee attack."
+
+[[creatures.actions]]
+name = "Fork"
+description = "Melee Weapon Attack: +10 to hit, reach 10 ft., one target. Hit: 15 (2d8 + 6) piercing damage."
+attack = { to_hit = 10, reach = "reach 10 ft., one target", damage = "2d8 + 6", damage_type = "piercing" }
+
+[[creatures.actions]]
+name = "Tail"
+description = "Melee Weapon Attack: +10 to hit, reach 10 ft., one target. Hit: 10 (1d8 + 6) piercing damage. If the target is a creature other than an undead or a construct, it must succeed on a DC 17 Constitution saving throw or lose 10 (3d6) hit points at the start of each of its turns due to an infernal wound. Each time the devil hits the wounded target with this attack, the damage dealt by the wound increases by 10 (3d6). Any creature can take an action to stanch the wound with a successful DC 12 Wisdom (Medicine) check. The wound also closes if the target receives magical healing."
+attack = { to_hit = 10, reach = "reach 10 ft., one target", damage = "1d8 + 6", damage_type = "piercing" }
+
+[[creatures.actions]]
+name = "Hurl Flame"
+description = "Ranged Spell Attack: +7 to hit, range 150 ft., one target. Hit: 14 (4d6) fire damage. If the target is a flammable object that isn't being worn or carried, it also catches fire."
+attack = { to_hit = 7, reach = "range 150 ft., one target", damage = "4d6", damage_type = "fire" }
+
+[[creatures]]
+id = "hunter_shark"
+name = "Hunter Shark"
+size = "Large"
+kind = "beast"
+alignment = "unaligned"
+ac = 12
+ac_note = "natural armor"
+hp = 45
+hp_formula = "6d10 + 12"
+cr = "2"
+xp = 450
+senses = ["darkvision 30 ft.", "passive Perception 12"]
+description = "Smaller than a giant shark but larger and fiercer than a reef shark, a hunter shark haunts deep waters. It usually hunts alone, but multiple hunter sharks might feed in the same area. A fully grown hunter shark is 15 to 20 feet long."
+
+[creatures.speed]
+swim = 40
+
+[creatures.abilities]
+str = 18
+dex = 13
+con = 15
+int = 1
+wis = 10
+cha = 4
+
+[creatures.skills]
+perception = 2
+
+[[creatures.traits]]
+name = "Blood Frenzy"
+description = "The shark has advantage on melee attack rolls against any creature that doesn't have all its hit points."
+
+[[creatures.traits]]
+name = "Water Breathing"
+description = "The shark can breathe only underwater."
+
+[[creatures.actions]]
+name = "Bite"
+description = "Melee Weapon Attack: +6 to hit, reach 5 ft., one target. Hit: 13 (2d8 + 4) piercing damage."
+attack = { to_hit = 6, reach = "reach 5 ft., one target", damage = "2d8 + 4", damage_type = "piercing" }
+
+[[creatures]]
+id = "hydra"
+name = "Hydra"
+size = "Huge"
+kind = "monstrosity"
+alignment = "unaligned"
+ac = 15
+ac_note = "natural armor"
+hp = 172
+hp_formula = "15d12 + 75"
+cr = "8"
+xp = 3900
+senses = ["darkvision 60 ft.", "passive Perception 16"]
+
+[creatures.speed]
+swim = 30
+walk = 30
+
+[creatures.abilities]
+str = 20
+dex = 12
+con = 20
+int = 2
+wis = 10
+cha = 7
+
+[creatures.skills]
+perception = 6
+
+[[creatures.traits]]
+name = "Hold Breath"
+description = "The hydra can hold its breath for 1 hour."
+
+[[creatures.traits]]
+name = "Multiple Heads"
+description = '''
+The hydra has five heads. While it has more than one head, the hydra has advantage on saving throws against being blinded, charmed, deafened, frightened, stunned, and knocked unconscious.
+Whenever the hydra takes 25 or more damage in a single turn, one of its heads dies. If all its heads die, the hydra dies.
+At the end of its turn, it grows two heads for each of its heads that died since its last turn, unless it has taken fire damage since its last turn. The hydra regains 10 hit points for each head regrown in this way.'''
+
+[[creatures.traits]]
+name = "Reactive Heads"
+description = "For each head the hydra has beyond one, it gets an extra reaction that can be used only for opportunity attacks."
+
+[[creatures.traits]]
+name = "Wakeful"
+description = "While the hydra sleeps, at least one of its heads is awake."
+
+[[creatures.actions]]
+name = "Multiattack"
+description = "The hydra makes as many bite attacks as it has heads."
+
+[[creatures.actions]]
+name = "Bite"
+description = "Melee Weapon Attack: +8 to hit, reach 10 ft., one target. Hit: 10 (1d10 + 5) piercing damage."
+attack = { to_hit = 8, reach = "reach 10 ft., one target", damage = "1d10 + 5", damage_type = "piercing" }
+
+[[creatures]]
+id = "hyena"
+name = "Hyena"
+size = "Medium"
+kind = "beast"
+alignment = "unaligned"
+ac = 11
+hp = 5
+hp_formula = "1d8 + 1"
+cr = "0"
+xp = 10
+senses = ["passive Perception 13"]
+
+[creatures.speed]
+walk = 50
+
+[creatures.abilities]
+str = 11
+dex = 13
+con = 12
+int = 2
+wis = 12
+cha = 5
+
+[creatures.skills]
+perception = 3
+
+[[creatures.traits]]
+name = "Pack Tactics"
+description = "The hyena has advantage on an attack roll against a creature if at least one of the hyena's allies is within 5 ft. of the creature and the ally isn't incapacitated."
+
+[[creatures.actions]]
+name = "Bite"
+description = "Melee Weapon Attack: +2 to hit, reach 5 ft., one target. Hit: 3 (1d6) piercing damage."
+attack = { to_hit = 2, reach = "reach 5 ft., one target", damage = "1d6", damage_type = "piercing" }
+
+[[creatures]]
+id = "ice_devil"
+name = "Ice Devil"
+size = "Large"
+kind = "fiend (devil)"
+alignment = "lawful evil"
+ac = 18
+ac_note = "natural armor"
+hp = 180
+hp_formula = "19d10 + 76"
+cr = "14"
+xp = 11500
+damage_resistances = ["bludgeoning, piercing, and slashing from nonmagical attacks not made with silvered weapons"]
+damage_immunities = ["fire", "poison"]
+condition_immunities = ["poisoned"]
+senses = ["blindsight 60 ft.", "darkvision 120 ft.", "passive Perception 12"]
+languages = ["Infernal", "telepathy 120 ft."]
+
+[creatures.speed]
+walk = 40
+
+[creatures.abilities]
+str = 21
+dex = 14
+con = 18
+int = 18
+wis = 15
+cha = 18
+
+[creatures.saves]
+dex = 7
+con = 9
+wis = 7
+cha = 9
+
+[[creatures.traits]]
+name = "Devil's Sight"
+description = "Magical darkness doesn't impede the devil's darkvision."
+
+[[creatures.traits]]
+name = "Magic Resistance"
+description = "The devil has advantage on saving throws against spells and other magical effects."
+
+[[creatures.actions]]
+name = "Multiattack"
+description = "The devil makes three attacks: one with its bite, one with its claws, and one with its tail."
+
+[[creatures.actions]]
+name = "Bite"
+description = "Melee Weapon Attack: +10 to hit, reach 5 ft., one target. Hit: 12 (2d6 + 5) piercing damage plus 10 (3d6) cold damage."
+attack = { to_hit = 10, reach = "reach 5 ft., one target", damage = "2d6 + 5", damage_type = "piercing", extra = "plus 3d6 cold" }
+
+[[creatures.actions]]
+name = "Claws"
+description = "Melee Weapon Attack: +10 to hit, reach 5 ft., one target. Hit: 10 (2d4 + 5) slashing damage plus 10 (3d6) cold damage."
+attack = { to_hit = 10, reach = "reach 5 ft., one target", damage = "2d4 + 5", damage_type = "slashing", extra = "plus 3d6 cold" }
+
+[[creatures.actions]]
+name = "Tail"
+description = "Melee Weapon Attack: +10 to hit, reach 10 ft., one target. Hit: 12 (2d6 + 5) bludgeoning damage plus 10 (3d6) cold damage."
+attack = { to_hit = 10, reach = "reach 10 ft., one target", damage = "2d6 + 5", damage_type = "bludgeoning", extra = "plus 3d6 cold" }
+
+[[creatures.actions]]
+name = "Wall of Ice"
+description = '''
+The devil magically forms an opaque wall of ice on a solid surface it can see within 60 feet of it. The wall is 1 foot thick and up to 30 feet long and 10 feet high, or it's a hemispherical dome up to 20 feet in diameter.
+When the wall appears, each creature in its space is pushed out of it by the shortest route. The creature chooses which side of the wall to end up on, unless the creature is incapacitated. The creature then makes a DC 17 Dexterity saving throw, taking 35 (10d6) cold damage on a failed save, or half as much damage on a successful one.
+The wall lasts for 1 minute or until the devil is incapacitated or dies. The wall can be damaged and breached; each 10-foot section has AC 5, 30 hit points, vulnerability to fire damage, and immunity to acid, cold, necrotic, poison, and psychic damage. If a section is destroyed, it leaves behind a sheet of frigid air in the space the wall occupied. Whenever a creature finishes moving through the frigid air on a turn, willingly or otherwise, the creature must make a DC 17 Constitution saving throw, taking 17 (5d6) cold damage on a failed save, or half as much damage on a successful one. The frigid air dissipates when the rest of the wall vanishes.'''
+
+[[creatures]]
+id = "ice_mephit"
+name = "Ice Mephit"
+size = "Small"
+kind = "elemental"
+alignment = "neutral evil"
+ac = 11
+hp = 21
+hp_formula = "6d6"
+cr = "1/2"
+xp = 100
+damage_vulnerabilities = ["bludgeoning", "fire"]
+damage_immunities = ["cold", "poison"]
+condition_immunities = ["poisoned"]
+senses = ["darkvision 60 ft.", "passive Perception 12"]
+languages = ["Aquan", "Auran"]
+spells = ["fog_cloud"]
+
+[creatures.speed]
+fly = 30
+walk = 30
+
+[creatures.abilities]
+str = 7
+dex = 13
+con = 10
+int = 9
+wis = 11
+cha = 12
+
+[creatures.skills]
+perception = 2
+stealth = 3
+
+[[creatures.traits]]
+name = "Death Burst"
+description = "When the mephit dies, it explodes in a burst of jagged ice. Each creature within 5 ft. of it must make a DC 10 Dexterity saving throw, taking 4 (1d8) slashing damage on a failed save, or half as much damage on a successful one."
+
+[[creatures.traits]]
+name = "False Appearance"
+description = "While the mephit remains motionless, it is indistinguishable from an ordinary shard of ice."
+
+[[creatures.traits]]
+name = "Innate Spellcasting (1/Day)"
+description = "The mephit can innately cast fog cloud, requiring no material components. Its innate spellcasting ability is Charisma."
+
+[[creatures.actions]]
+name = "Claws"
+description = "Melee Weapon Attack: +3 to hit, reach 5 ft., one creature. Hit: 3 (1d4 + 1) slashing damage plus 2 (1d4) cold damage."
+attack = { to_hit = 3, reach = "reach 5 ft., one creature", damage = "1d4 + 1", damage_type = "slashing", extra = "plus 1d4 cold" }
+
+[[creatures.actions]]
+name = "Frost Breath (Recharge 6)"
+description = "The mephit exhales a 15-foot cone of cold air. Each creature in that area must succeed on a DC 10 Dexterity saving throw, taking 5 (2d4) cold damage on a failed save, or half as much damage on a successful one."
+
+[[creatures.actions]]
+name = "Variant: Summon Mephits (1/Day)"
+description = "The mephit has a 25 percent chance of summoning 1d4 mephits of its kind. A summoned mephit appears in an unoccupied space within 60 feet of its summoner, acts as an ally of its summoner, and can't summon other mephits. It remains for 1 minute, until it or its summoner dies, or until its summoner dismisses it as an action."
+
+[[creatures]]
+id = "imp"
+name = "Imp"
+size = "Tiny"
+kind = "fiend (devil)"
+alignment = "lawful evil"
+ac = 13
+hp = 10
+hp_formula = "3d4 + 3"
+cr = "1"
+xp = 200
+damage_resistances = ["cold", "bludgeoning, piercing, and slashing from nonmagical/nonsilver weapons"]
+damage_immunities = ["fire", "poison"]
+condition_immunities = ["poisoned"]
+senses = ["darkvision 120 ft.", "passive Perception 11"]
+languages = ["Infernal", "Common"]
+
+[creatures.speed]
+fly = 40
+walk = 20
+
+[creatures.abilities]
+str = 6
+dex = 17
+con = 13
+int = 11
+wis = 12
+cha = 14
+
+[creatures.skills]
+deception = 4
+insight = 3
+persuasion = 4
+stealth = 5
+
+[[creatures.traits]]
+name = "Shapechanger"
+description = "The imp can use its action to polymorph into a beast form that resembles a rat (speed 20 ft.), a raven (20 ft., fly 60 ft.), or a spider (20 ft., climb 20 ft.), or back into its true form. Its statistics are the same in each form, except for the speed changes noted. Any equipment it is wearing or carrying isn't transformed. It reverts to its true form if it dies."
+
+[[creatures.traits]]
+name = "Devil's Sight"
+description = "Magical darkness doesn't impede the imp's darkvision."
+
+[[creatures.traits]]
+name = "Magic Resistance"
+description = "The imp has advantage on saving throws against spells and other magical effects."
+
+[[creatures.traits]]
+name = "Variant: Familiar"
+description = "The imp can serve another creature as a familiar, forming a telepathic bond with its willing master. While the two are bonded, the master can sense what the imp senses as long as they are within 1 mile of each other. While the imp is within 10 feet of its master, the master shares the imp's Magic Resistance trait. At any time and for any reason, the imp can end its service as a familiar, ending the telepathic bond."
+
+[[creatures.actions]]
+name = "Sting (Bite in Beast Form)"
+description = "Melee Weapon Attack: +5 to hit, reach 5 ft., one target. Hit: 5 (1d4 + 3) piercing damage, and the target must make on a DC 11 Constitution saving throw, taking 10 (3d6) poison damage on a failed save, or half as much damage on a successful one."
+attack = { to_hit = 5, reach = "reach 5 ft., one target", damage = "1d4 + 3", damage_type = "piercing" }
+
+[[creatures.actions]]
+name = "Invisibility"
+description = "The imp magically turns invisible until it attacks, or until its concentration ends (as if concentrating on a spell). Any equipment the imp wears or carries is invisible with it."
+
+[[creatures]]
+id = "invisible_stalker"
+name = "Invisible Stalker"
+size = "Medium"
+kind = "elemental"
+alignment = "neutral"
+ac = 14
+hp = 104
+hp_formula = "16d8 + 32"
+cr = "6"
+xp = 2300
+damage_resistances = ["bludgeoning, piercing, and slashing from nonmagical attacks"]
+damage_immunities = ["poison"]
+condition_immunities = ["exhaustion", "grappled", "paralyzed", "petrified", "poisoned", "prone", "restrained", "unconscious"]
+senses = ["darkvision 60 ft.", "passive Perception 18"]
+languages = ["Auran", "understands Common but doesn't speak it"]
+
+[creatures.speed]
+fly = 50
+walk = 50
+
+[creatures.abilities]
+str = 16
+dex = 19
+con = 14
+int = 10
+wis = 15
+cha = 11
+
+[creatures.skills]
+perception = 8
+stealth = 10
+
+[[creatures.traits]]
+name = "Invisibility"
+description = "The stalker is invisible."
+
+[[creatures.traits]]
+name = "Faultless Tracker"
+description = "The stalker is given a quarry by its summoner. The stalker knows the direction and distance to its quarry as long as the two of them are on the same plane of existence. The stalker also knows the location of its summoner."
+
+[[creatures.actions]]
+name = "Multiattack"
+description = "The stalker makes two slam attacks."
+
+[[creatures.actions]]
+name = "Slam"
+description = "Melee Weapon Attack: +6 to hit, reach 5 ft., one target. Hit: 10 (2d6 + 3) bludgeoning damage."
+attack = { to_hit = 6, reach = "reach 5 ft., one target", damage = "2d6 + 3", damage_type = "bludgeoning" }
+
+[[creatures]]
+id = "iron_golem"
+name = "Iron Golem"
+size = "Large"
+kind = "construct"
+alignment = "unaligned"
+ac = 20
+ac_note = "natural armor"
+hp = 210
+hp_formula = "20d10 + 100"
+cr = "16"
+xp = 15000
+damage_immunities = ["fire", "poison", "psychic", "bludgeoning, piercing, and slashing from nonmagical attacks not made with adamantine weapons"]
+condition_immunities = ["charmed", "exhaustion", "frightened", "paralyzed", "petrified", "poisoned"]
+senses = ["darkvision 120 ft.", "passive Perception 10"]
+languages = ["understands the languages of its creator but can't speak"]
+
+[creatures.speed]
+walk = 30
+
+[creatures.abilities]
+str = 24
+dex = 9
+con = 20
+int = 3
+wis = 11
+cha = 1
+
+[[creatures.traits]]
+name = "Fire Absorption"
+description = "Whenever the golem is subjected to fire damage, it takes no damage and instead regains a number of hit points equal to the fire damage dealt."
+
+[[creatures.traits]]
+name = "Immutable Form"
+description = "The golem is immune to any spell or effect that would alter its form."
+
+[[creatures.traits]]
+name = "Magic Resistance"
+description = "The golem has advantage on saving throws against spells and other magical effects."
+
+[[creatures.traits]]
+name = "Magic Weapons"
+description = "The golem's weapon attacks are magical."
+
+[[creatures.actions]]
+name = "Multiattack"
+description = "The golem makes two melee attacks."
+
+[[creatures.actions]]
+name = "Slam"
+description = "Melee Weapon Attack: +13 to hit, reach 5 ft., one target. Hit: 20 (3d8 + 7) bludgeoning damage."
+attack = { to_hit = 13, reach = "reach 5 ft., one target", damage = "3d8 + 7", damage_type = "bludgeoning" }
+
+[[creatures.actions]]
+name = "Sword"
+description = "Melee Weapon Attack: +13 to hit, reach 10 ft., one target. Hit: 23 (3d10 + 7) slashing damage."
+attack = { to_hit = 13, reach = "reach 10 ft., one target", damage = "3d10 + 7", damage_type = "slashing" }
+
+[[creatures.actions]]
+name = "Poison Breath (Recharge 5-6)"
+description = "The golem exhales poisonous gas in a 15-foot cone. Each creature in that area must make a DC 19 Constitution saving throw, taking 45 (10d8) poison damage on a failed save, or half as much damage on a successful one."
+
+[[creatures]]
+id = "jackal"
+name = "Jackal"
+size = "Small"
+kind = "beast"
+alignment = "unaligned"
+ac = 12
+hp = 3
+hp_formula = "1d6"
+cr = "0"
+xp = 10
+senses = ["passive Perception 13"]
+
+[creatures.speed]
+walk = 40
+
+[creatures.abilities]
+str = 8
+dex = 15
+con = 11
+int = 3
+wis = 12
+cha = 6
+
+[creatures.skills]
+perception = 3
+
+[[creatures.traits]]
+name = "Keen Hearing and Smell"
+description = "The jackal has advantage on Wisdom (Perception) checks that rely on hearing or smell."
+
+[[creatures.traits]]
+name = "Pack Tactics"
+description = "The jackal has advantage on an attack roll against a creature if at least one of the jackal's allies is within 5 ft. of the creature and the ally isn't incapacitated."
+
+[[creatures.actions]]
+name = "Bite"
+description = "Melee Weapon Attack: +1 to hit, reach 5 ft., one target. Hit: 1 (1d4 - 1) piercing damage."
+attack = { to_hit = 1, reach = "reach 5 ft., one target", damage = "1d4 - 1", damage_type = "piercing" }
+
+[[creatures]]
+id = "killer_whale"
+name = "Killer Whale"
+size = "Huge"
+kind = "beast"
+alignment = "unaligned"
+ac = 12
+ac_note = "natural armor"
+hp = 90
+hp_formula = "12d12 + 12"
+cr = "3"
+xp = 700
+senses = ["blindsight 120 ft.", "passive Perception 13"]
+
+[creatures.speed]
+swim = 60
+
+[creatures.abilities]
+str = 19
+dex = 10
+con = 13
+int = 3
+wis = 12
+cha = 7
+
+[creatures.skills]
+perception = 3
+
+[[creatures.traits]]
+name = "Echolocation"
+description = "The whale can't use its blindsight while deafened."
+
+[[creatures.traits]]
+name = "Hold Breath"
+description = "The whale can hold its breath for 30 minutes"
+
+[[creatures.traits]]
+name = "Keen Hearing"
+description = "The whale has advantage on Wisdom (Perception) checks that rely on hearing."
+
+[[creatures.actions]]
+name = "Bite"
+description = "Melee Weapon Attack: +6 to hit, reach 5 ft., one target. Hit: 21 (5d6 + 4) piercing damage."
+attack = { to_hit = 6, reach = "reach 5 ft., one target", damage = "5d6 + 4", damage_type = "piercing" }
+
+[[creatures]]
+id = "knight"
+name = "Knight"
+size = "Medium"
+kind = "humanoid (any race)"
+alignment = "any alignment"
+ac = 18
+ac_note = "plate"
+hp = 52
+hp_formula = "8d8 + 16"
+cr = "3"
+xp = 700
+senses = ["passive Perception 10"]
+languages = ["any one language (usually Common)"]
+description = "Knights are warriors who pledge service to rulers, religious orders, and noble causes. A knight's alignment determines the extent to which a pledge is honored. Whether undertaking a quest or patrolling a realm, a knight often travels with an entourage that includes squires and hirelings who are commoners."
+
+[creatures.speed]
+walk = 30
+
+[creatures.abilities]
+str = 16
+dex = 11
+con = 14
+int = 11
+wis = 11
+cha = 15
+
+[creatures.saves]
+con = 4
+wis = 2
+
+[[creatures.traits]]
+name = "Brave"
+description = "The knight has advantage on saving throws against being frightened."
+
+[[creatures.actions]]
+name = "Multiattack"
+description = "The knight makes two melee attacks."
+
+[[creatures.actions]]
+name = "Greatsword"
+description = "Melee Weapon Attack: +5 to hit, reach 5 ft., one target. Hit: 10 (2d6 + 3) slashing damage."
+attack = { to_hit = 5, reach = "reach 5 ft., one target", damage = "2d6 + 3", damage_type = "slashing" }
+
+[[creatures.actions]]
+name = "Heavy Crossbow"
+description = "Ranged Weapon Attack: +2 to hit, range 100/400 ft., one target. Hit: 5 (1d10) piercing damage."
+attack = { to_hit = 2, reach = "range 100/400 ft., one target", damage = "1d10", damage_type = "piercing" }
+
+[[creatures.actions]]
+name = "Leadership (Recharges after a Short or Long Rest)"
+description = "For 1 minute, the knight can utter a special command or warning whenever a nonhostile creature that it can see within 30 ft. of it makes an attack roll or a saving throw. The creature can add a d4 to its roll provided it can hear and understand the knight. A creature can benefit from only one Leadership die at a time. This effect ends if the knight is incapacitated."
+
+[[creatures.reactions]]
+name = "Parry"
+description = "The knight adds 2 to its AC against one melee attack that would hit it. To do so, the knight must see the attacker and be wielding a melee weapon."
+
+[[creatures]]
+id = "kobold"
+name = "Kobold"
+size = "Small"
+kind = "humanoid (kobold)"
+alignment = "lawful evil"
+ac = 12
+hp = 5
+hp_formula = "2d6 - 2"
+cr = "1/8"
+xp = 25
+senses = ["darkvision 60 ft.", "passive Perception 8"]
+languages = ["Common", "Draconic"]
+
+[creatures.speed]
+walk = 30
+
+[creatures.abilities]
+str = 7
+dex = 15
+con = 9
+int = 8
+wis = 7
+cha = 8
+
+[[creatures.traits]]
+name = "Sunlight Sensitivity"
+description = "While in sunlight, the kobold has disadvantage on attack rolls, as well as on Wisdom (Perception) checks that rely on sight."
+
+[[creatures.traits]]
+name = "Pack Tactics"
+description = "The kobold has advantage on an attack roll against a creature if at least one of the kobold's allies is within 5 ft. of the creature and the ally isn't incapacitated."
+
+[[creatures.actions]]
+name = "Dagger"
+description = "Melee Weapon Attack: +4 to hit, reach 5 ft., one target. Hit: 4 (1d4 + 2) piercing damage."
+attack = { to_hit = 4, reach = "reach 5 ft., one target", damage = "1d4 + 2", damage_type = "piercing" }
+
+[[creatures.actions]]
+name = "Sling"
+description = "Ranged Weapon Attack: +4 to hit, range 30/120 ft., one target. Hit: 4 (1d4 + 2) bludgeoning damage."
+attack = { to_hit = 4, reach = "range 30/120 ft., one target", damage = "1d4 + 2", damage_type = "bludgeoning" }
+
+[[creatures]]
+id = "kraken"
+name = "Kraken"
+size = "Gargantuan"
+kind = "monstrosity (titan)"
+alignment = "chaotic evil"
+ac = 18
+ac_note = "natural armor"
+hp = 472
+hp_formula = "27d20 + 189"
+cr = "23"
+xp = 50000
+damage_immunities = ["lightning", "bludgeoning, piercing, and slashing from nonmagical attacks"]
+condition_immunities = ["frightened", "paralyzed"]
+senses = ["truesight 120 ft.", "passive Perception 14"]
+languages = ["understands Abyssal", "Celestial", "Infernal", "and Primordial but can't speak", "telepathy 120 ft."]
+legendary_text = "The kraken can take 3 legendary actions, choosing from the options below. Only one legendary action option can be used at a time and only at the end of another creature's turn. The kraken regains spent legendary actions at the start of its turn."
+
+[creatures.speed]
+swim = 60
+walk = 20
+
+[creatures.abilities]
+str = 30
+dex = 11
+con = 25
+int = 22
+wis = 18
+cha = 20
+
+[creatures.saves]
+str = 17
+dex = 7
+con = 14
+int = 13
+wis = 11
+
+[[creatures.traits]]
+name = "Amphibious"
+description = "The kraken can breathe air and water."
+
+[[creatures.traits]]
+name = "Freedom of Movement"
+description = "The kraken ignores difficult terrain, and magical effects can't reduce its speed or cause it to be restrained. It can spend 5 feet of movement to escape from nonmagical restraints or being grappled."
+
+[[creatures.traits]]
+name = "Siege Monster"
+description = "The kraken deals double damage to objects and structures."
+
+[[creatures.actions]]
+name = "Multiattack"
+description = "The kraken makes three tentacle attacks, each of which it can replace with one use of Fling."
+
+[[creatures.actions]]
+name = "Bite"
+description = "Melee Weapon Attack: +7 to hit, reach 5 ft., one target. Hit: 23 (3d8 + 10) piercing damage. If the target is a Large or smaller creature grappled by the kraken, that creature is swallowed, and the grapple ends. While swallowed, the creature is blinded and restrained, it has total cover against attacks and other effects outside the kraken, and it takes 42 (12d6) acid damage at the start of each of the kraken's turns. If the kraken takes 50 damage or more on a single turn from a creature inside it, the kraken must succeed on a DC 25 Constitution saving throw at the end of that turn or regurgitate all swallowed creatures, which fall prone in a space within 10 feet of the kraken. If the kraken dies, a swallowed creature is no longer restrained by it and can escape from the corpse using 15 feet of movement, exiting prone."
+attack = { to_hit = 7, reach = "reach 5 ft., one target", damage = "3d8 + 10", damage_type = "piercing" }
+
+[[creatures.actions]]
+name = "Tentacle"
+description = "Melee Weapon Attack: +7 to hit, reach 30 ft., one target. Hit: 20 (3d6 + 10) bludgeoning damage, and the target is grappled (escape DC 18). Until this grapple ends, the target is restrained. The kraken has ten tentacles, each of which can grapple one target."
+attack = { to_hit = 7, reach = "reach 30 ft., one target", damage = "3d6 + 10", damage_type = "bludgeoning" }
+
+[[creatures.actions]]
+name = "Fling"
+description = "One Large or smaller object held or creature grappled by the kraken is thrown up to 60 feet in a random direction and knocked prone. If a thrown target strikes a solid surface, the target takes 3 (1d6) bludgeoning damage for every 10 feet it was thrown. If the target is thrown at another creature, that creature must succeed on a DC 18 Dexterity saving throw or take the same damage and be knocked prone."
+
+[[creatures.actions]]
+name = "Lightning Storm"
+description = "The kraken magically creates three bolts of lightning, each of which can strike a target the kraken can see within 120 feet of it. A target must make a DC 23 Dexterity saving throw, taking 22 (4d10) lightning damage on a failed save, or half as much damage on a successful one."
+
+[[creatures.legendary_actions]]
+name = "Tentacle Attack or Fling"
+description = "The kraken makes one tentacle attack or uses its Fling."
+
+[[creatures.legendary_actions]]
+name = "Lightning Storm (Costs 2 Actions)"
+description = "The kraken uses Lightning Storm."
+
+[[creatures.legendary_actions]]
+name = "Ink Cloud (Costs 3 Actions)"
+description = "While underwater, the kraken expels an ink cloud in a 60-foot radius. The cloud spreads around corners, and that area is heavily obscured to creatures other than the kraken. Each creature other than the kraken that ends its turn there must succeed on a DC 23 Constitution saving throw, taking 16 (3d10) poison damage on a failed save, or half as much damage on a successful one. A strong current disperses the cloud, which otherwise disappears at the end of the kraken's next turn."
+
+[[creatures]]
+id = "lamia"
+name = "Lamia"
+size = "Large"
+kind = "monstrosity"
+alignment = "chaotic evil"
+ac = 13
+ac_note = "natural armor"
+hp = 97
+hp_formula = "13d10 + 26"
+cr = "4"
+xp = 1100
+senses = ["darkvision 60 ft.", "passive Perception 12"]
+languages = ["Abyssal", "Common"]
+spells = ["disguise_self", "major_image", "charm_person", "mirror_image", "scrying", "suggestion", "geas"]
+
+[creatures.speed]
+walk = 30
+
+[creatures.abilities]
+str = 16
+dex = 13
+con = 15
+int = 14
+wis = 15
+cha = 16
+
+[creatures.skills]
+deception = 7
+insight = 4
+stealth = 3
+
+[[creatures.traits]]
+name = "Innate Spellcasting"
+description = '''
+The lamia's innate spellcasting ability is Charisma (spell save DC 13). It can innately cast the following spells, requiring no material components.
+
+At will: disguise self (any humanoid form), major image
+3/day each: charm person, mirror image, scrying, suggestion
+1/day: geas'''
+
+[[creatures.actions]]
+name = "Multiattack"
+description = "The lamia makes two attacks: one with its claws and one with its dagger or Intoxicating Touch."
+
+[[creatures.actions]]
+name = "Claws"
+description = "Melee Weapon Attack: +5 to hit, reach 5 ft., one target. Hit: 14 (2d10 + 3) slashing damage."
+attack = { to_hit = 5, reach = "reach 5 ft., one target", damage = "2d10 + 3", damage_type = "slashing" }
+
+[[creatures.actions]]
+name = "Dagger"
+description = "Melee Weapon Attack: +5 to hit, reach 5 ft., one target. Hit: 5 (1d4 + 3) piercing damage."
+attack = { to_hit = 5, reach = "reach 5 ft., one target", damage = "1d4 + 3", damage_type = "piercing" }
+
+[[creatures.actions]]
+name = "Intoxicating Touch"
+description = "Melee Spell Attack: +5 to hit, reach 5 ft., one creature. Hit: The target is magically cursed for 1 hour. Until the curse ends, the target has disadvantage on Wisdom saving throws and all ability checks."
+
+[[creatures]]
+id = "lemure"
+name = "Lemure"
+size = "Medium"
+kind = "fiend (devil)"
+alignment = "lawful evil"
+ac = 7
+hp = 13
+hp_formula = "3d8"
+cr = "0"
+xp = 10
+damage_resistances = ["cold"]
+damage_immunities = ["fire", "poison"]
+condition_immunities = ["charmed", "frightened", "poisoned"]
+senses = ["darkvision 120 ft.", "passive Perception 10"]
+languages = ["understands infernal but can't speak"]
+
+[creatures.speed]
+walk = 15
+
+[creatures.abilities]
+str = 10
+dex = 5
+con = 11
+int = 1
+wis = 11
+cha = 3
+
+[[creatures.traits]]
+name = "Devil's Sight"
+description = "Magical darkness doesn't impede the lemure's darkvision."
+
+[[creatures.traits]]
+name = "Hellish Rejuvenation"
+description = "A lemure that dies in the Nine Hells comes back to life with all its hit points in 1d10 days unless it is killed by a good-aligned creature with a bless spell cast on that creature or its remains are sprinkled with holy water."
+
+[[creatures.actions]]
+name = "Fist"
+description = "Melee Weapon Attack: +3 to hit, reach 5 ft., one target. Hit: 2 (1d4) bludgeoning damage."
+attack = { to_hit = 3, reach = "reach 5 ft., one target", damage = "1d4", damage_type = "bludgeoning" }
+
+[[creatures]]
+id = "lich"
+name = "Lich"
+size = "Medium"
+kind = "undead"
+alignment = "any evil alignment"
+ac = 17
+ac_note = "natural armor"
+hp = 135
+hp_formula = "18d8 + 54"
+cr = "21"
+xp = 33000
+damage_resistances = ["cold", "lightning", "necrotic"]
+damage_immunities = ["poison", "bludgeoning, piercing, and slashing from nonmagical attacks"]
+condition_immunities = ["charmed", "exhaustion", "frightened", "paralyzed", "poisoned"]
+senses = ["truesight 120 ft.", "passive Perception 19"]
+languages = ["Common plus up to five other languages"]
+spells = ["mage_hand", "prestidigitation", "ray_of_frost", "detect_magic", "magic_missile", "shield", "thunderwave", "acid_arrow", "detect_thoughts", "invisibility", "mirror_image", "animate_dead", "counterspell", "dispel_magic", "fireball", "blight", "dimension_door", "cloudkill", "scrying", "disintegrate", "globe_of_invulnerability", "finger_of_death", "plane_shift", "dominate_monster", "power_word_stun", "power_word_kill"]
+legendary_text = "The lich can take 3 legendary actions, choosing from the options below. Only one legendary action option can be used at a time and only at the end of another creature's turn. The lich regains spent legendary actions at the start of its turn."
+
+[creatures.speed]
+walk = 30
+
+[creatures.abilities]
+str = 11
+dex = 16
+con = 16
+int = 20
+wis = 14
+cha = 16
+
+[creatures.saves]
+con = 10
+int = 12
+wis = 9
+
+[creatures.skills]
+arcana = 19
+history = 12
+insight = 9
+perception = 9
+
+[[creatures.traits]]
+name = "Legendary Resistance (3/Day)"
+description = "If the lich fails a saving throw, it can choose to succeed instead."
+
+[[creatures.traits]]
+name = "Rejuvenation"
+description = "If it has a phylactery, a destroyed lich gains a new body in 1d10 days, regaining all its hit points and becoming active again. The new body appears within 5 feet of the phylactery."
+
+[[creatures.traits]]
+name = "Spellcasting"
+description = '''
+The lich is an 18th-level spellcaster. Its spellcasting ability is Intelligence (spell save DC 20, +12 to hit with spell attacks). The lich has the following wizard spells prepared:
+
+* Cantrips (at will): mage hand, prestidigitation, ray of frost
+* 1st level (4 slots): detect magic, magic missile, shield, thunderwave
+* 2nd level (3 slots): detect thoughts, invisibility, acid arrow, mirror image
+* 3rd level (3 slots): animate dead, counterspell, dispel magic, fireball
+* 4th level (3 slots): blight, dimension door
+* 5th level (3 slots): cloudkill, scrying
+* 6th level (1 slot): disintegrate, globe of invulnerability
+* 7th level (1 slot): finger of death, plane shift
+* 8th level (1 slot): dominate monster, power word stun
+* 9th level (1 slot): power word kill'''
+
+[[creatures.traits]]
+name = "Turn Resistance"
+description = "The lich has advantage on saving throws against any effect that turns undead."
+
+[[creatures.actions]]
+name = "Paralyzing Touch"
+description = "Melee Spell Attack: +12 to hit, reach 5 ft., one creature. Hit: 10 (3d6) cold damage. The target must succeed on a DC 18 Constitution saving throw or be paralyzed for 1 minute. The target can repeat the saving throw at the end of each of its turns, ending the effect on itself on a success."
+attack = { to_hit = 12, reach = "reach 5 ft., one creature", damage = "3d6", damage_type = "cold" }
+
+[[creatures.legendary_actions]]
+name = "Cantrip"
+description = "The lich casts a cantrip."
+
+[[creatures.legendary_actions]]
+name = "Paralyzing Touch (Costs 2 Actions)"
+description = "The lich uses its Paralyzing Touch."
+
+[[creatures.legendary_actions]]
+name = "Frightening Gaze (Costs 2 Actions)"
+description = "The lich fixes its gaze on one creature it can see within 10 feet of it. The target must succeed on a DC 18 Wisdom saving throw against this magic or become frightened for 1 minute. The frightened target can repeat the saving throw at the end of each of its turns, ending the effect on itself on a success. If a target's saving throw is successful or the effect ends for it, the target is immune to the lich's gaze for the next 24 hours."
+
+[[creatures.legendary_actions]]
+name = "Disrupt Life (Costs 3 Actions)"
+description = "Each non-undead creature within 20 feet of the lich must make a DC 18 Constitution saving throw against this magic, taking 21 (6d6) necrotic damage on a failed save, or half as much damage on a successful one."
+
+[[creatures]]
+id = "lion"
+name = "Lion"
+size = "Large"
+kind = "beast"
+alignment = "unaligned"
+ac = 12
+hp = 26
+hp_formula = "4d10 + 4"
+cr = "1"
+xp = 200
+senses = ["passive Perception 13"]
+
+[creatures.speed]
+walk = 50
+
+[creatures.abilities]
+str = 17
+dex = 15
+con = 13
+int = 3
+wis = 12
+cha = 8
+
+[creatures.skills]
+perception = 3
+stealth = 6
+
+[[creatures.traits]]
+name = "Keen Smell"
+description = "The lion has advantage on Wisdom (Perception) checks that rely on smell."
+
+[[creatures.traits]]
+name = "Pack Tactics"
+description = "The lion has advantage on an attack roll against a creature if at least one of the lion's allies is within 5 ft. of the creature and the ally isn't incapacitated."
+
+[[creatures.traits]]
+name = "Pounce"
+description = "If the lion moves at least 20 ft. straight toward a creature and then hits it with a claw attack on the same turn, that target must succeed on a DC 13 Strength saving throw or be knocked prone. If the target is prone, the lion can make one bite attack against it as a bonus action."
+
+[[creatures.traits]]
+name = "Running Leap"
+description = "With a 10-foot running start, the lion can long jump up to 25 ft.."
+
+[[creatures.actions]]
+name = "Bite"
+description = "Melee Weapon Attack: +5 to hit, reach 5 ft., one target. Hit: 7 (1d8 + 3) piercing damage."
+attack = { to_hit = 5, reach = "reach 5 ft., one target", damage = "1d8 + 3", damage_type = "piercing" }
+
+[[creatures.actions]]
+name = "Claw"
+description = "Melee Weapon Attack: +5 to hit, reach 5 ft., one target. Hit: 6 (1d6 + 3) slashing damage."
+attack = { to_hit = 5, reach = "reach 5 ft., one target", damage = "1d6 + 3", damage_type = "slashing" }
+
+[[creatures]]
+id = "lizard"
+name = "Lizard"
+size = "Tiny"
+kind = "beast"
+alignment = "unaligned"
+ac = 10
+hp = 2
+hp_formula = "1d4"
+cr = "0"
+xp = 10
+senses = ["darkvision 30 ft.", "passive Perception 9"]
+
+[creatures.speed]
+climb = 20
+walk = 20
+
+[creatures.abilities]
+str = 2
+dex = 11
+con = 10
+int = 1
+wis = 8
+cha = 3
+
+[[creatures.actions]]
+name = "Bite"
+description = "Melee Weapon Attack: +0 to hit, reach 5 ft., one target. Hit: 1 piercing damage."
+attack = { to_hit = 0, reach = "reach 5 ft., one target", damage = "1", damage_type = "piercing" }
+
+[[creatures]]
+id = "lizardfolk"
+name = "Lizardfolk"
+size = "Medium"
+kind = "humanoid (lizardfolk)"
+alignment = "neutral"
+ac = 15
+ac_note = "natural armor, shield"
+hp = 22
+hp_formula = "4d8 + 4"
+cr = "1/2"
+xp = 100
+senses = ["passive Perception 13"]
+languages = ["Draconic"]
+
+[creatures.speed]
+swim = 30
+walk = 30
+
+[creatures.abilities]
+str = 15
+dex = 10
+con = 13
+int = 7
+wis = 12
+cha = 7
+
+[creatures.skills]
+perception = 3
+stealth = 4
+survival = 5
+
+[[creatures.traits]]
+name = "Hold Breath"
+description = "The lizardfolk can hold its breath for 15 minutes."
+
+[[creatures.actions]]
+name = "Multiattack"
+description = "The lizardfolk makes two melee attacks, each one with a different weapon."
+
+[[creatures.actions]]
+name = "Bite"
+description = "Melee Weapon Attack: +4 to hit, reach 5 ft., one target. Hit: 5 (1d6 + 2) piercing damage."
+attack = { to_hit = 4, reach = "reach 5 ft., one target", damage = "1d6 + 2", damage_type = "piercing" }
+
+[[creatures.actions]]
+name = "Heavy Club"
+description = "Melee Weapon Attack: +4 to hit, reach 5 ft., one target. Hit: 5 (1d6 + 2) bludgeoning damage."
+attack = { to_hit = 4, reach = "reach 5 ft., one target", damage = "1d6 + 2", damage_type = "bludgeoning" }
+
+[[creatures.actions]]
+name = "Javelin"
+description = "Melee or Ranged Weapon Attack: +4 to hit, reach 5 ft. or range 30/120 ft., one target. Hit: 5 (1d6 + 2) piercing damage."
+attack = { to_hit = 4, reach = "reach 5 ft. or range 30/120 ft., one target", damage = "1d6 + 2", damage_type = "piercing" }
+
+[[creatures.actions]]
+name = "Spiked Shield"
+description = "Melee Weapon Attack: +4 to hit, reach 5 ft., one target. Hit: 5 (1d6 + 2) piercing damage."
+attack = { to_hit = 4, reach = "reach 5 ft., one target", damage = "1d6 + 2", damage_type = "piercing" }

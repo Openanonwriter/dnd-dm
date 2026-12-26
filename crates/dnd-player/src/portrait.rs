@@ -1,8 +1,9 @@
-//! Character pictures. A picture stays on this device, beside the character
+//! Character pictures. A picture is kept on this device, beside the character
 //! it belongs to: `portraits/<draft key>.png` for a character built here, and
 //! `portraits/dm-<id>.png` for one that only the DM's server has. Pictures
 //! are made small (at most [`SIDE`] pixels a side) when they are added, so
-//! they load fast and take little room.
+//! they load fast and take little room. While the app is connected, the DM is
+//! sent the picture of the character being played (`PlayerApp::share_portrait`).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -35,13 +36,23 @@ pub fn path(store_dir: &Path, who: &Owner) -> PathBuf {
     dir(store_dir).join(format!("{name}.png"))
 }
 
+/// Read a picture turned the way the camera was held.
+fn open_upright(path: &Path) -> image::ImageResult<image::DynamicImage> {
+    use image::ImageDecoder;
+    let mut decoder = image::ImageReader::open(path)?.with_guessed_format()?.into_decoder()?;
+    let turn = decoder.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
+    let mut img = image::DynamicImage::from_decoder(decoder)?;
+    img.apply_orientation(turn);
+    Ok(img)
+}
+
 /// Make a kept picture of an image file (JPEG, PNG or WebP): made small,
 /// saved as PNG. The old picture is only replaced once the new one is written.
 pub fn import(from: &Path, to: &Path) -> Result<(), String> {
     if !is_picture(from) {
         return Err("pick a JPEG, PNG or WebP picture".into());
     }
-    let img = image::open(from).map_err(|e| format!("that isn't a picture this app can read ({e})"))?;
+    let img = open_upright(from).map_err(|e| format!("that isn't a picture this app can read ({e})"))?;
     let img = if img.width() > SIDE || img.height() > SIDE { img.resize(SIDE, SIDE, image::imageops::FilterType::Triangle) } else { img };
     if let Some(parent) = to.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -72,6 +83,41 @@ pub fn for_print(path: &Path) -> Option<String> {
     let mut jpeg = Vec::new();
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 85).encode_image(&flat).ok()?;
     Some(dnd_core::classic_sheet::picture_src("image/jpeg", &jpeg))
+}
+
+/// Beside a picture: the mark of the one the DM was last sent, so that taking
+/// the picture away here takes that one (and no other) away there too.
+fn sent_path(picture: &Path) -> PathBuf {
+    picture.with_extension("sent")
+}
+
+/// Note that the DM has the picture at `path`.
+pub fn note_sent(picture: &Path, mark: &str) {
+    let _ = std::fs::create_dir_all(picture.parent().unwrap_or(picture));
+    let _ = std::fs::write(sent_path(picture), mark);
+}
+
+/// What the DM should be told about a picture.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Tell {
+    /// Send this one (a PNG).
+    Send(Vec<u8>),
+    /// It was taken away here.
+    Remove,
+}
+
+/// What to tell a DM who has the picture marked `theirs` ("" for none), given
+/// the one kept at `path`, if any. A picture the DM has that this device
+/// never sent (the player has a new phone) is left alone.
+pub fn to_tell(path: &Path, theirs: &str) -> Option<Tell> {
+    match std::fs::read(path) {
+        Ok(png) => (dnd_core::portraits::mark(&png) != theirs).then_some(Tell::Send(png)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let sent = std::fs::read_to_string(sent_path(path)).unwrap_or_default();
+            (!theirs.is_empty() && sent.trim() == theirs).then_some(Tell::Remove)
+        }
+        Err(_) => None,
+    }
 }
 
 /// Pictures loaded for drawing, each kept until its file changes.

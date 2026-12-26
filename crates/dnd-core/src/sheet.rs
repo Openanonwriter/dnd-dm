@@ -15,6 +15,9 @@ pub struct SaveLine {
     pub bonus: i32,
     pub proficient: bool,
     pub notes: Vec<String>,
+    /// Dice that go with the roll (Bless: `1d4`, Bane: `-1d4`).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub dice: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -31,6 +34,18 @@ pub struct SkillLine {
     pub notes: Vec<String>,
 }
 
+/// An explosive the character carries.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct ExplosiveLine {
+    pub item: String,
+    pub name: String,
+    pub qty: u32,
+    pub explosive: crate::model::Explosive,
+    /// Carried without the player knowing (left out of what they see).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct AttackLine {
     pub name: String,
@@ -44,6 +59,86 @@ pub struct AttackLine {
     /// feet, `attack.range` in percent); this is what the table enforces.
     #[serde(default)]
     pub reach: crate::range::Reach,
+    /// A weapon with the reload property: shots left, and how many it holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shots: Option<(u32, u32)>,
+    /// A weapon with the burst fire property.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub burst_fire: Option<crate::model::BurstFire>,
+    /// Dice that features add to its damage, each rolled with its own type
+    /// ("1d8" radiant from Improved Divine Smite); doubled on a critical hit.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extra_damage: Vec<ExtraDamage>,
+    /// Dice that features add to its attack roll ("1d4").
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub attack_dice: String,
+    /// A magic weapon: resistance to nonmagical attacks doesn't count.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub magical: bool,
+    /// The lowest natural roll that is a critical hit (`crit.range`); 0 means 20.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub crit_range: u32,
+    /// More of the weapon's damage dice on a critical hit (`crit.extra_dice`, melee).
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub crit_extra: u32,
+    /// A finesse or ranged weapon: Sneak Attack can ride on it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sneak: bool,
+    /// A melee attack made with Strength (Rage, Reckless Attack).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub strength: bool,
+    /// The light weapon in the other hand: a bonus action.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub offhand: bool,
+    /// The ammunition property: pieces of it carried (none left: it can't
+    /// shoot), and the word for them ("arrow").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ammo: Option<u32>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub ammo_word: String,
+    /// Why its attack rolls have disadvantage whatever the target (armor
+    /// without proficiency, a heavy weapon in small hands, too much to carry).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub disadvantage: Vec<String>,
+}
+
+fn is_zero_u32(n: &u32) -> bool {
+    *n == 0
+}
+
+/// Extra damage dice on an attack, from a feature.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct ExtraDamage {
+    pub dice: String,
+    /// Empty: the weapon's own type.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub damage_type: String,
+    pub source: String,
+}
+
+/// Advantage or disadvantage a feature gives on a roll.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct Edge {
+    /// What it is on: `save.dex`, `save.all`, `skill.stealth`, `initiative`.
+    pub target: String,
+    /// Advantage; otherwise disadvantage.
+    pub advantage: bool,
+    /// Only when this holds, in the content's words ("vs. poison"); empty: always.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub when: String,
+    pub source: String,
+}
+
+/// A damage type the character resists, is immune or vulnerable to.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct Defense {
+    /// `resistance`, `immunity` or `vulnerability`.
+    pub kind: String,
+    /// `fire`, or `all`, or `spells`.
+    pub damage: String,
+    /// Only when this holds ("while raging", "nonmagical damage"); empty: always.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub when: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -92,6 +187,9 @@ pub struct FeatureLine {
     pub source: String,
     pub level: u32,
     pub description: String,
+    /// The short version for printouts; empty when there is none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub summary: String,
     pub uses: Option<i64>,
     pub recharge: String,
     /// For a feature that offers a choice: the feat tag of its options,
@@ -112,10 +210,29 @@ pub struct FeatureLine {
     /// What using it costs in a fight: "action", "bonus_action", "reaction", "free" or "passive" (empty: not a combat feature).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub action: String,
+    /// The built-in feature it works like, and its own numbers for it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub works_like: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub works_like_with: Option<crate::model::LikeWith>,
+    /// What using it does, as a spell would, and whose uses it spends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effect: Option<Box<crate::model::FeatureEffect>>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub uses_from: String,
 }
 
 
 impl FeatureLine {
+    /// The text for a printout: the short version, or the description.
+    pub fn short(&self) -> &str {
+        if self.summary.trim().is_empty() {
+            &self.description
+        } else {
+            &self.summary
+        }
+    }
+
     /// A choice whose picks are made: each pick has its own line ("Fortune's
     /// Favor: Skilled"), so lists of features leave this one out.
     pub fn answered_choice(&self) -> bool {
@@ -134,6 +251,56 @@ pub struct InventoryLine {
     pub notes: String,
     pub hidden: bool,
     pub dm_notes: String,
+    /// Needs attunement to work, and who may attune ("a dwarf"; empty: anyone).
+    #[serde(default)]
+    pub needs_attunement: bool,
+    #[serde(default)]
+    pub attunement_by: String,
+    /// Cursed (the item, or the DM's mark); players see it once it is known.
+    #[serde(default)]
+    pub cursed: bool,
+    #[serde(default)]
+    pub curse_known: bool,
+    /// The item's description, only for one that is the DM's alone (see
+    /// [`crate::Library::dm_only`]): the player app has no copy of it otherwise.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
+    /// Its button, when it can be used up ("Drink", "Use"); empty: none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub use_verb: String,
+    /// It works on a creature within 5 feet too.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub use_on_others: bool,
+    /// Charges (or a kit's uses) left in the one in hand, and how many it holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub charges: Option<(u32, u32)>,
+    /// Ammunition: pieces left in the stack.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ammo: Option<u32>,
+    /// Spells its charges cast.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub casts: Vec<ItemCast>,
+    /// A dawn has come: its charges are owed, for the player to roll.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dawn: bool,
+    /// What comes back each dawn ("1d6 + 1", "all").
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub regain: String,
+}
+
+/// A spell an item's charges cast.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct ItemCast {
+    pub spell: String,
+    pub name: String,
+    /// The level it is cast at for the fewest charges, and those charges.
+    pub level: u32,
+    pub cost: u32,
+    /// The most charges it can take (more raise its level); equal to `cost`: no more.
+    pub most: u32,
+    /// Its save DC; 0: the wielder's own.
+    #[serde(default)]
+    pub dc: i32,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -199,6 +366,9 @@ pub struct Sheet {
     pub darkvision: i32,
     pub size: String,
     pub attacks: Vec<AttackLine>,
+    /// Explosives carried: bombs, grenades, kegs of powder.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub explosives: Vec<ExplosiveLine>,
     pub spellcasting: Vec<SpellcastingBlock>,
     /// Spells from feats and traits cast with their own ability.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -220,7 +390,20 @@ pub struct Sheet {
     pub inventory: Vec<InventoryLine>,
     pub total_weight: f64,
     pub carrying_capacity: i32,
+    /// Armor worn without proficiency in it: disadvantage on Strength and
+    /// Dexterity checks, saves and attacks, and no spellcasting.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub armor_untrained: Vec<String>,
+    /// Too much to carry, in words ("over 150 lb: speed 5 ft"); empty: fine.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub encumbrance: String,
+    /// Ammunition shot since it was last recovered, by item id.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub ammo_spent: BTreeMap<String, u32>,
     pub conditions: Vec<String>,
+    /// Spells on the character now, with who cast them and how long they last.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub spell_effects: Vec<crate::model::SpellOn>,
     pub exhaustion: u32,
     pub inspiration: bool,
     pub death_saves: DeathSaves,
@@ -231,15 +414,49 @@ pub struct Sheet {
     /// always prepared and never counted against the limits.
     #[serde(default)]
     pub spells_granted: Vec<String>,
+    /// Spells a feature lets them cast at will, with no slot (Armor of
+    /// Shadows: mage armor).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub at_will: Vec<String>,
+    /// Ability check bonuses a feature adds to (Jack of All Trades,
+    /// Remarkable Athlete), by ability; the others are the modifier.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub checks: BTreeMap<String, i32>,
+    /// A druid in a beast's shape: which, and for how long (see
+    /// [`crate::wild_shape`]). The numbers above are already the beast's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub beast_form: Option<crate::wild_shape::BeastForm>,
+    /// The beasts this druid's Wild Shape can take, lowest challenge first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub beast_shapes: Vec<crate::wild_shape::BeastChoice>,
     /// How many skills the character may pick for expertise (rogue, bard).
     #[serde(default)]
     pub expertise_picks: u32,
+    /// Sneak Attack's d6s (`attack.sneak_dice`), once a turn; 0 without it.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub sneak_dice: u32,
+    /// Attacks in one Attack action (`attack.count`, Extra Attack).
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub attacks_per_action: u32,
+    /// Divine Smite: a slot spent on a melee hit for radiant damage (`attack.smite`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub smite: bool,
+    /// Reckless Attack (`attack.reckless`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reckless: bool,
     /// Spell ranges in percent of what the spell says (target `spell.range`,
     /// e.g. a feat that doubles them sets 200).
     #[serde(default)]
     pub spell_range_pct: u32,
     /// Targets the engine does not know; homebrew can read them.
     pub other: BTreeMap<String, f64>,
+    /// Advantage and disadvantage from features, for the rolls themselves:
+    /// the table works out which apply ([`Edge::when`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub edges: Vec<Edge>,
+    /// Resistances, immunities and vulnerabilities, for dealing damage.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub defenses: Vec<Defense>,
     /// Advantage / disadvantage / notes keyed by target.
     pub notes: BTreeMap<String, Vec<String>>,
     pub warnings: Vec<String>,
@@ -264,6 +481,8 @@ struct Pending {
 #[derive(Debug, Clone)]
 struct Resolved {
     op: ModOp,
+    /// The modifier's note: for dice on damage, their damage type.
+    kind: String,
     value: f64,
     source: String,
     text: String,
@@ -309,7 +528,7 @@ fn die_size(damage: &str) -> Option<i32> {
     damage.trim().strip_prefix("1d")?.parse().ok()
 }
 
-fn norm(s: &str) -> String {
+pub(crate) fn norm(s: &str) -> String {
     s.trim().to_lowercase().replace([' ', '-'], "_")
 }
 
@@ -335,6 +554,12 @@ impl<'a> Engine<'a> {
             .filter(|(k, l)| k.starts_with(prefix) && l.iter().any(|r| r.op == ModOp::Grant))
             .map(|(k, _)| k[prefix.len()..].to_string())
             .collect()
+    }
+
+    /// The dice added to these targets, to roll with them ("1d4 - 1d4").
+    fn dice_on(&self, keys: &[&str]) -> String {
+        let dice: Vec<String> = keys.iter().flat_map(|k| self.resolved.get(*k).into_iter().flatten()).filter(|r| !r.text.is_empty() && r.op == ModOp::Add).map(|r| r.text.clone()).collect();
+        crate::spell_effects::join_dice(&dice)
     }
 
     fn push_mods(&mut self, mods: &[Modifier], source: &str) {
@@ -451,7 +676,7 @@ impl<'a> Engine<'a> {
         let before = self.cast_as(&line, ability);
         self.push_mods(&feat.modifiers, &line);
         self.grant_spells(&feat.spells);
-        self.features.push((source.to_string(), Feature { name: line, level, description: feat.description.clone(), action: feat.action.clone(), ..Default::default() }));
+        self.features.push((source.to_string(), Feature { name: line, level, description: feat.description.clone(), summary: feat.summary.clone(), action: feat.action.clone(), works_like: feat.works_like.clone(), works_like_with: feat.works_like_with.clone(), ..Default::default() }));
         // an option that offered itself again would never end
         if depth < 4 {
             for sub in &feat.features {
@@ -582,6 +807,10 @@ impl<'a> Engine<'a> {
                 None => self.sheet.warnings.push(format!("unknown tarot card '{id}'")),
             }
         }
+        // what a second chance at life cost
+        for c in &ch.consequences {
+            self.sheet.features.push(FeatureLine { name: "2nd chance".into(), source: "Consequence".into(), level: 1, description: c.clone(), ..Default::default() });
+        }
         // a Thread of Fate's Confrontation: +2 to one ability, which may go up to 24
         if let Some(k) = ch.fate.as_ref().map(|f| norm(&f.ability)).filter(|k| !k.is_empty()) {
             let source = "Thread of Fate: Confrontation".to_string();
@@ -601,7 +830,7 @@ impl<'a> Engine<'a> {
             if !inv.equipped || inv.custom {
                 continue;
             }
-            if let Some(item) = lib.items.get(&inv.item) {
+            if let Some(item) = lib.item_for(inv) {
                 if item.requires_attunement && !inv.attuned {
                     continue;
                 }
@@ -611,6 +840,10 @@ impl<'a> Engine<'a> {
         }
         // and so does whatever the DM gives by hand
         self.push_mods_as(&ch.modifiers, "Custom", true);
+        // spells on the character now: Bless, Mage Armor, Haste
+        for e in &ch.spell_effects {
+            self.push_mods_as(&e.modifiers, &e.name, true);
+        }
     }
 
     /// Evaluate every pending modifier whose target starts with `prefix`
@@ -657,6 +890,7 @@ impl<'a> Engine<'a> {
                 ModOp::Grant | ModOp::Expertise => {
                     self.resolved.entry(target.clone()).or_default().push(Resolved {
                         op: p.m.op,
+                        kind: String::new(),
                         value: 0.0,
                         source: p.source.clone(),
                         past_max: p.past_max,
@@ -678,6 +912,9 @@ impl<'a> Engine<'a> {
                     } else {
                         format!("{label}: {} ({})", if p.m.note.is_empty() { &p.m.value } else { &p.m.note }, p.source)
                     };
+                    if p.m.op != ModOp::Note {
+                        self.sheet.edges.push(Edge { target: target.clone(), advantage: p.m.op == ModOp::Advantage, when: p.m.note.trim().to_string(), source: p.source.clone() });
+                    }
                     self.sheet.notes.entry(target.clone()).or_default().push(text);
                     trace.applied = true;
                 }
@@ -688,9 +925,16 @@ impl<'a> Engine<'a> {
                             trace.resolved = Some(r.value);
                             trace.applied = true;
                             let text = if r.rolls.is_empty() { String::new() } else { value_src.to_string() };
+                            // dice are rolled where they're used (damage, an attack roll),
+                            // never averaged into a number; elsewhere they can't count
+                            let dice = !text.is_empty() && p.m.op == ModOp::Add;
+                            if dice && !(target.starts_with("damage.") || target.starts_with("attack.")) {
+                                self.sheet.warnings.push(format!("{} -> {}: dice ({value_src}) can only be rolled on damage or an attack roll; it counts 0 here", p.source, target));
+                            }
                             self.resolved.entry(target.clone()).or_default().push(Resolved {
                                 op: p.m.op,
-                                value: r.value,
+                                kind: p.m.note.clone(),
+                                value: if dice { 0.0 } else { r.value },
                                 source: p.source.clone(),
                                 past_max: p.past_max,
                                 text,
@@ -800,7 +1044,7 @@ impl<'a> Engine<'a> {
         let mut has_shield = 0.0;
         let mut armor_cat = String::new();
         for inv in ch.inventory.iter().filter(|i| i.equipped && !i.custom) {
-            if let Some(item) = lib.items.get(&inv.item) {
+            if let Some(item) = lib.item_for(inv) {
                 if let Some(a) = &item.armor {
                     if a.category == "shield" || item.kind == "shield" {
                         has_shield = 1.0;
@@ -810,6 +1054,10 @@ impl<'a> Engine<'a> {
                     }
                 }
             }
+        }
+        // the character's conditions, for modifiers that hold only in one ("raging")
+        for c in &ch.conditions {
+            self.env.set(norm(c), 1.0);
         }
         self.env.set("armored", armored);
         self.env.set("shield", has_shield);
@@ -823,11 +1071,13 @@ impl<'a> Engine<'a> {
         // ---- proficiencies
         let first_class = ch.classes.first().and_then(|c| lib.classes.get(&c.class));
         let mut save_prof: BTreeSet<String> = first_class.map(|c| c.saving_throws.iter().map(|s| norm(s)).collect()).unwrap_or_default();
+        let base_saves = save_prof.clone();
         save_prof.extend(self.granted("proficiency.save."));
         let mut skill_prof: BTreeSet<String> = ch.skill_proficiencies.iter().map(|s| norm(s)).collect();
         if let Some(bg) = lib.backgrounds.get(&ch.background) {
             skill_prof.extend(bg.skill_proficiencies.iter().map(|s| norm(s)));
         }
+        let base_skills = skill_prof.clone();
         skill_prof.extend(self.granted("proficiency.skill."));
         let mut expertise: BTreeSet<String> = ch.expertise.iter().map(|s| norm(s)).collect();
         for s in rules.skills.iter() {
@@ -885,6 +1135,23 @@ impl<'a> Engine<'a> {
         self.sheet.damage_resistances = self.damage_kinds("resistance.");
         self.sheet.damage_immunities = self.damage_kinds("immunity.");
         self.sheet.damage_vulnerabilities = self.damage_kinds("vulnerability.");
+        // Fiendish Resilience: the damage type picked at the last rest
+        if self.features.iter().any(|(_, f)| f.name == "Fiendish Resilience" || f.works_like == "Fiendish Resilience") {
+            if let Some(t) = self.ch.choices.get("Fiendish Resilience").and_then(|v| v.first()).cloned() {
+                if !self.sheet.damage_resistances.contains(&t) {
+                    self.sheet.damage_resistances.push(t.clone());
+                }
+                self.sheet.defenses.push(Defense { kind: "resistance".into(), damage: t, when: "Fiendish Resilience".into() });
+            }
+        }
+        for kind in ["resistance", "immunity", "vulnerability"] {
+            let prefix = format!("{kind}.");
+            for (k, list) in self.resolved.iter().filter(|(k, _)| k.starts_with(&prefix)) {
+                for r in list.iter().filter(|r| r.op == ModOp::Grant) {
+                    self.sheet.defenses.push(Defense { kind: kind.into(), damage: k[prefix.len()..].to_string(), when: r.text.trim().to_string() });
+                }
+            }
+        }
 
         // ---- saves
         let save_all = self.num("save.all", 0);
@@ -894,16 +1161,33 @@ impl<'a> Engine<'a> {
             let bonus = self.num(&format!("save.{k}"), base);
             let mut notes = self.notes_for(&format!("save.{k}"));
             notes.extend(self.notes_for("save.all"));
-            self.sheet.saves.push(SaveLine { key: k.to_string(), name: ability_name(k).to_string(), bonus, proficient, notes });
+            let dice = self.dice_on(&[&format!("save.{k}"), "save.all"]);
+            self.sheet.saves.push(SaveLine { key: k.to_string(), name: ability_name(k).to_string(), bonus, proficient, notes, dice });
             self.env.set(format!("save.{k}"), bonus as f64);
         }
 
         // ---- skills
         let skill_all = self.num("skill.all", 0);
+        // half proficiency on checks without it: Jack of All Trades (rounded
+        // down, any check), Remarkable Athlete (rounded up, Str, Dex, Con)
+        let jack = self.features.iter().any(|(_, f)| f.name == "Jack of All Trades" || f.works_like == "Jack of All Trades");
+        let athlete = self.features.iter().any(|(_, f)| f.name == "Remarkable Athlete" || f.works_like == "Remarkable Athlete");
+        let half = |ability: &str| {
+            let mut h = if jack { pb / 2 } else { 0 };
+            if athlete && matches!(ability, "str" | "dex" | "con") {
+                h = h.max((pb + 1) / 2);
+            }
+            h
+        };
+        for k in ["str", "dex", "con", "int", "wis", "cha"] {
+            if half(k) > 0 {
+                self.sheet.checks.insert(k.to_string(), abilities.modifier(k) + half(k));
+            }
+        }
         for s in &rules.skills {
             let proficient = skill_prof.contains(&s.key);
             let exp = expertise.contains(&s.key);
-            let prof_bonus = if exp { pb * 2 } else if proficient { pb } else { 0 };
+            let prof_bonus = if exp { pb * 2 } else if proficient { pb } else { half(&s.ability) };
             let base = abilities.modifier(&s.ability) + prof_bonus + skill_all;
             let bonus = self.num(&format!("skill.{}", s.key), base);
             let mut notes = self.notes_for(&format!("skill.{}", s.key));
@@ -930,10 +1214,18 @@ impl<'a> Engine<'a> {
         let mut candidates: Vec<(String, i32)> = vec![("Unarmored (10 + Dex)".into(), 10 + dex_mod)];
         let mut shield = 0;
         let mut shield_name = String::new();
+        let mut untrained: Vec<String> = Vec::new();
         let mut heavy_penalty = false;
         for inv in ch.inventory.iter().filter(|i| i.equipped && !i.custom) {
-            if let Some(item) = lib.items.get(&inv.item) {
+            if let Some(item) = lib.item_for(inv) {
                 if let Some(a) = &item.armor {
+                    // worn without proficiency: disadvantage, and no spells
+                    let shield_kind = a.category == "shield" || item.kind == "shield";
+                    let cat = if shield_kind { "shield".to_string() } else { norm(&a.category) };
+                    let trained = cat.is_empty() || armor.contains(&cat) || armor.contains(&format!("{cat}s")) || armor.contains(&format!("{cat}_armor")) || armor.contains("all_armor") || armor.contains(&norm(&item.id));
+                    if !trained {
+                        untrained.push(item.name.clone());
+                    }
                     if a.category == "shield" || item.kind == "shield" {
                         shield += a.base_ac + a.bonus;
                         shield_name = item.name.clone();
@@ -965,6 +1257,12 @@ impl<'a> Engine<'a> {
                 candidates.push((r.source.clone(), r.value.round() as i32));
             }
         }
+        for name in &untrained {
+            for t in ["check.str", "check.dex", "save.str", "save.dex"] {
+                self.sheet.edges.push(Edge { target: t.into(), advantage: false, when: String::new(), source: format!("{name} (not proficient)") });
+            }
+        }
+        self.sheet.armor_untrained = untrained;
         let (best_name, best) = candidates.iter().max_by_key(|(_, v)| *v).cloned().unwrap();
         let ac = self.num("ac", best + shield);
         let mut breakdown = format!("{best_name} {best}");
@@ -1007,6 +1305,11 @@ impl<'a> Engine<'a> {
         if let Some(o) = ch.hp.max_override {
             hp = o;
         }
+        // exhaustion 4: hit point maximum halved
+        if ch.exhaustion >= 4 {
+            hp /= 2;
+            self.sheet.notes.entry("hp.max".into()).or_default().push(format!("halved: exhaustion {}", ch.exhaustion));
+        }
         self.sheet.hp_max = hp.max(1);
         self.sheet.hp_current = ch.hp.current.min(self.sheet.hp_max);
         self.sheet.hp_temp = ch.hp.temp;
@@ -1017,16 +1320,28 @@ impl<'a> Engine<'a> {
         self.sheet.initiative = self.num("initiative", dex_mod);
         let species = lib.species.get(&ch.species);
         let base_speed = species.map(|s| s.speed as i32).unwrap_or(30);
+        // "a flying speed equal to your walking speed" (a potion): the walking one before anything changes it
+        self.env.set("walk_speed", base_speed as f64);
         let mut speed = self.num("speed", base_speed);
-        if heavy_penalty {
+        // too weak for the armor: 10 feet slower, except a dwarf or anyone else it never slows
+        if heavy_penalty && !self.has_grant("armor.full_speed") {
             speed -= 10;
             self.sheet.notes.entry("speed".into()).or_default().push("-10 ft: armor Strength requirement not met".into());
         }
-        self.sheet.speed = speed.max(0);
+        // exhaustion 2: speed halved; 5: speed 0
+        let tired = |s: i32| match ch.exhaustion {
+            0 | 1 => s,
+            2..=4 => s / 2,
+            _ => 0,
+        };
+        if ch.exhaustion >= 2 {
+            self.sheet.notes.entry("speed".into()).or_default().push(format!("{}: exhaustion {}", if ch.exhaustion >= 5 { "0" } else { "halved" }, ch.exhaustion));
+        }
+        self.sheet.speed = tired(speed.max(0));
         self.sheet.speeds.insert("walk".into(), self.sheet.speed);
         if let Some(sp) = species {
             for (mode, v) in &sp.speeds {
-                let val = self.num(&format!("speed.{}", norm(mode)), *v as i32);
+                let val = tired(self.num(&format!("speed.{}", norm(mode)), *v as i32));
                 self.sheet.speeds.insert(mode.clone(), val);
             }
         }
@@ -1044,7 +1359,14 @@ impl<'a> Engine<'a> {
 
         // ---- attacks
         self.attacks(pb, &weapons);
+        for inv in self.ch_inventory_explosives() {
+            self.sheet.explosives.push(inv);
+        }
         self.sheet.spell_range_pct = self.num("spell.range", 100).max(0) as u32;
+        self.sheet.sneak_dice = self.num("attack.sneak_dice", 0).max(0) as u32;
+        self.sheet.attacks_per_action = self.num("attack.count", 1).max(1) as u32;
+        self.sheet.smite = self.has_grant("attack.smite");
+        self.sheet.reckless = self.has_grant("attack.reckless");
 
         // ---- features
         let feats = std::mem::take(&mut self.features);
@@ -1075,7 +1397,16 @@ impl<'a> Engine<'a> {
             } else if f.options.is_empty() {
                 (0, Vec::new())
             } else {
-                let n = if f.choose.trim().is_empty() {
+                // "if you already have it, choose instead": only with it from elsewhere
+                let had_already = || {
+                    let key = norm(&f.if_already);
+                    let own = format!("{source}: {}", f.name);
+                    let elsewhere = self.resolved.get(&format!("proficiency.{key}")).is_some_and(|l| l.iter().any(|r| r.op == ModOp::Grant && r.source != own));
+                    elsewhere || key.strip_prefix("save.").is_some_and(|k| base_saves.contains(k)) || key.strip_prefix("skill.").is_some_and(|k| base_skills.contains(k))
+                };
+                let n = if !f.if_already.trim().is_empty() && !had_already() {
+                    0
+                } else if f.choose.trim().is_empty() {
                     1
                 } else {
                     match expr::eval_int(&f.choose, &self.env) {
@@ -1097,6 +1428,7 @@ impl<'a> Engine<'a> {
                 source,
                 level: f.level,
                 description: f.description.clone(),
+                summary: f.summary.clone(),
                 uses,
                 recharge: f.recharge.clone(),
                 options: f.options.clone(),
@@ -1105,13 +1437,20 @@ impl<'a> Engine<'a> {
                 spell_choice: f.spell_choice.clone(),
                 spells: f.spells.clone(),
                 action: f.action.clone(),
+                works_like: f.works_like.clone(),
+                works_like_with: f.works_like_with.clone(),
+                effect: f.effect.clone(),
+                uses_from: f.uses_from.clone(),
             });
         }
+
+        // invocations that cast a spell at will
+        self.sheet.at_will = crate::class_options::at_will_spells(&self.sheet);
 
         // ---- inventory
         let mut total = 0.0;
         for inv in &ch.inventory {
-            let (name, weight, kind) = match lib.items.get(&inv.item) {
+            let (name, weight, kind) = match lib.item_for(inv) {
                 Some(item) if !inv.custom => (
                     if inv.name.is_empty() { item.name.clone() } else { inv.name.clone() },
                     item.weight,
@@ -1120,7 +1459,15 @@ impl<'a> Engine<'a> {
                 _ => (if inv.name.is_empty() { inv.item.clone() } else { inv.name.clone() }, 0.0, "custom".into()),
             };
             total += weight * inv.qty as f64;
+            let x = crate::item_use::line_extras(lib, inv);
             self.sheet.inventory.push(InventoryLine {
+                use_verb: x.use_verb,
+                use_on_others: x.use_on_others,
+                charges: x.charges,
+                ammo: x.ammo,
+                casts: x.casts,
+                dawn: inv.dawn,
+                regain: x.regain,
                 item: inv.item.clone(),
                 name,
                 qty: inv.qty,
@@ -1131,15 +1478,31 @@ impl<'a> Engine<'a> {
                 notes: inv.notes.clone(),
                 hidden: inv.hidden,
                 dm_notes: inv.dm_notes.clone(),
+                needs_attunement: crate::attunement::needs_attunement(lib, inv),
+                attunement_by: if inv.custom { String::new() } else { lib.item_for(inv).map(|i| i.attuned_by()).unwrap_or_default() },
+                cursed: crate::attunement::is_cursed(lib, inv),
+                curse_known: inv.curse_known,
+                description: if !inv.custom && lib.dm_only(crate::Kind::Item, &inv.item) { crate::describe::describe(lib, crate::Kind::Item, &inv.item).unwrap_or_default() } else { String::new() },
             });
         }
         let coins = ch.currency.cp + ch.currency.sp + ch.currency.ep + ch.currency.gp + ch.currency.pp;
         total += coins as f64 / 50.0;
         self.sheet.total_weight = (total * 10.0).round() / 10.0;
         self.sheet.carrying_capacity = self.num("carrying_capacity", abilities.str * 15);
+        // too much to carry: only dragged along, at 5 feet
+        if self.sheet.total_weight > self.sheet.carrying_capacity as f64 && self.sheet.carrying_capacity > 0 {
+            self.sheet.encumbrance = format!("over {} lb: speed 5 ft", self.sheet.carrying_capacity);
+            self.sheet.speed = self.sheet.speed.min(5);
+            for v in self.sheet.speeds.values_mut() {
+                *v = (*v).min(5);
+            }
+            self.sheet.notes.entry("speed".into()).or_default().push(format!("5 ft: carrying more than {} lb", self.sheet.carrying_capacity));
+        }
+        self.sheet.ammo_spent = ch.ammo_spent.clone();
 
         // ---- state passthrough
         self.sheet.conditions = ch.conditions.clone();
+        self.sheet.spell_effects = ch.spell_effects.clone();
         self.sheet.exhaustion = ch.exhaustion;
         self.sheet.inspiration = ch.inspiration;
         self.sheet.death_saves = ch.death_saves.clone();
@@ -1150,7 +1513,7 @@ impl<'a> Engine<'a> {
         // ---- unknown targets
         let known_prefixes = [
             "ability.", "ability_max.", "save.", "skill.", "passive.", "ac", "hp.", "initiative", "speed", "darkvision", "attack.",
-            "damage.", "spell.", "proficiency", "carrying_capacity", "resistance.", "immunity.", "vulnerability.",
+            "damage.", "spell.", "proficiency", "carrying_capacity", "resistance.", "immunity.", "vulnerability.", "armor.", "crit.",
         ];
         for (k, list) in &self.resolved {
             if !known_prefixes.iter().any(|p| k.starts_with(p)) {
@@ -1159,6 +1522,11 @@ impl<'a> Engine<'a> {
         }
 
         self.sheet.env = self.env.vars.iter().map(|(k, v)| (k.clone(), *v)).collect();
+        // a spell that works like another counts as it for what asks for it
+        for id in self.ch.spells.known.iter().chain(&self.sheet.spells_granted) {
+            let Some(like) = self.lib.spells.get(id).map(|s| s.works_like.trim()).filter(|l| !l.is_empty()) else { continue };
+            self.sheet.env.insert(format!("spell.{}", like.to_lowercase().replace(' ', "_")), 1.0);
+        }
         self.sheet
     }
 
@@ -1266,6 +1634,13 @@ impl<'a> Engine<'a> {
             });
         }
         self.sheet.spell_slots = rules.full_caster_slots(caster_level);
+        // slots made with sorcery points, until a long rest
+        for (i, n) in ch.spells.extra_slots.iter().enumerate().filter(|(_, n)| **n > 0) {
+            if self.sheet.spell_slots.len() <= i {
+                self.sheet.spell_slots.resize(i + 1, 0);
+            }
+            self.sheet.spell_slots[i] += n;
+        }
         let mut used = ch.spells.slots_used.clone();
         used.resize(9, 0);
         self.sheet.spell_slots_used = used;
@@ -1291,6 +1666,20 @@ impl<'a> Engine<'a> {
         }
     }
 
+    /// The explosives carried (one line per stack).
+    fn ch_inventory_explosives(&self) -> Vec<ExplosiveLine> {
+        self.ch
+            .inventory
+            .iter()
+            .filter(|i| !i.custom && i.qty > 0)
+            .filter_map(|i| {
+                let item = self.lib.item_for(i)?;
+                let e = item.explosive.clone()?;
+                Some(ExplosiveLine { item: item.id.clone(), name: if i.name.is_empty() { item.name.clone() } else { i.name.clone() }, qty: i.qty, explosive: e, hidden: i.hidden })
+            })
+            .collect()
+    }
+
     fn attacks(&mut self, pb: i32, weapon_profs: &BTreeSet<String>) {
         let ch = self.ch;
         let lib = self.lib;
@@ -1303,14 +1692,35 @@ impl<'a> Engine<'a> {
         let atk_ranged = self.num("attack.ranged", 0) + atk_all;
         let dmg_melee = self.num("damage.melee", 0) + dmg_all;
         let dmg_ranged = self.num("damage.ranged", 0) + dmg_all;
+        let crit_range = self.num("crit.range", 20).clamp(2, 20) as u32;
+        let crit_extra = self.num("crit.extra_dice", 0).max(0) as u32;
+        let dmg_strength = self.num("damage.strength", 0);
+        let dmg_one_hand = self.num("damage.one_handed", 0);
+        let reroll = self.num("damage.reroll", 0).max(0);
+        let offhand_mod = self.has_grant("attack.offhand_mod");
+        // armor without proficiency, and a heavy weapon in Small hands: disadvantage
+        let untrained_dis: Vec<String> = self.sheet.armor_untrained.iter().map(|a| format!("{a} (not proficient)")).collect();
+        let small = matches!(norm(&self.sheet.size).as_str(), "small" | "tiny");
+        // weapons in hand: one alone may get Dueling; two light ones, an off-hand attack
+        let one_weapon = ch.inventory.iter().filter(|i| i.equipped && !i.custom).filter_map(|i| lib.item_for(i)).filter(|i| i.weapon.is_some()).count() == 1;
+        let mut light: Vec<(usize, String, i32)> = Vec::new();
         // the martial arts die (4, 6, 8, 10), 0 without Martial Arts
         let martial_die = self.num("attack.martial_arts", 0).max(0);
-        let dmg_text = |extra: &BTreeMap<String, Vec<Resolved>>, key: &str| -> Vec<String> {
-            extra.get(key).map(|l| l.iter().filter(|r| !r.text.is_empty()).map(|r| format!("+{} ({})", r.text, r.source)).collect()).unwrap_or_default()
+        // dice that features add, rolled with the attack: damage with its type, or the attack roll
+        let dice_of = |extra: &BTreeMap<String, Vec<Resolved>>, keys: &[&str]| -> Vec<ExtraDamage> {
+            keys.iter()
+                .flat_map(|k| extra.get(*k).into_iter().flatten())
+                .filter(|r| !r.text.is_empty() && r.op == ModOp::Add)
+                .map(|r| ExtraDamage { dice: r.text.clone(), damage_type: if crate::creature_book::DAMAGE_TYPES.contains(&norm(&r.kind).as_str()) { norm(&r.kind) } else { String::new() }, source: r.source.clone() })
+                .collect()
         };
+        let dmg_text = |extra: &[ExtraDamage]| -> Vec<String> { extra.iter().map(|x| format!("+{}{} ({})", x.dice, if x.damage_type.is_empty() { String::new() } else { format!(" {}", x.damage_type) }, x.source)).collect() };
+        let melee_dice = dice_of(&self.resolved, &["damage.melee", "damage.all"]);
+        let ranged_dice = dice_of(&self.resolved, &["damage.ranged", "damage.all"]);
+        let to_hit_dice = |ranged: bool| dice_of(&self.resolved, &[if ranged { "attack.ranged" } else { "attack.melee" }, "attack.all"]).into_iter().map(|x| x.dice).collect::<Vec<_>>().join(" + ");
 
         for inv in ch.inventory.iter().filter(|i| i.equipped && !i.custom) {
-            let item = match lib.items.get(&inv.item) {
+            let item = match lib.item_for(inv) {
                 Some(i) => i,
                 None => continue,
             };
@@ -1334,18 +1744,35 @@ impl<'a> Engine<'a> {
             } else {
                 str_mod
             };
-            let proficient = weapon_profs.contains(&norm(&w.category))
-                || weapon_profs.contains(&format!("{}_weapons", norm(&w.category)))
+            // a weapon with a proficiency of its own (firearms) needs that one
+            let group = if w.proficiency.trim().is_empty() { norm(&w.category) } else { norm(&w.proficiency) };
+            let proficient = weapon_profs.contains(&group)
+                || weapon_profs.contains(&format!("{group}_weapons"))
                 || weapon_profs.contains(&norm(&item.id))
                 || weapon_profs.contains(&norm(&item.name))
                 || self.has_grant(&format!("proficiency.weapon.{}", norm(&item.id)))
-                || self.has_grant(&format!("proficiency.weapon.{}", norm(&w.category)));
+                || self.has_grant(&format!("proficiency.weapon.{group}"));
             let (atk_extra, dmg_extra) = if ranged { (atk_ranged, dmg_ranged) } else { (atk_melee, dmg_melee) };
             let bonus = abil_mod + if proficient { pb } else { 0 } + w.bonus + atk_extra;
-            let flat = abil_mod + w.bonus + dmg_extra;
+            let two_handed = props.iter().any(|p| p == "two_handed");
+            let strength = !ranged && abil_mod == str_mod && !(finesse && dex_mod > str_mod) && !(monk_weapon && dex_mod > str_mod);
+            let mut flat = abil_mod + w.bonus + dmg_extra;
+            if strength {
+                flat += dmg_strength;
+            }
+            if !ranged && !two_handed && one_weapon {
+                flat += dmg_one_hand;
+            }
             let mut damage = w.damage.clone();
             if monk_weapon && die_size(&damage).is_some_and(|d| d < martial_die) {
                 damage = format!("1d{martial_die}");
+            }
+            // Great Weapon Fighting: a two-handed weapon's 1s and 2s rolled again
+            if reroll > 0 && !ranged && two_handed && damage.trim().chars().all(|c| c.is_ascii_digit() || c == 'd') {
+                damage = format!("{}r{reroll}", damage.trim());
+            }
+            if !ranged && props.iter().any(|p| p == "light") {
+                light.push((self.sheet.attacks.len(), damage.clone(), flat - if abil_mod > 0 && !offhand_mod { abil_mod } else { 0 }));
             }
             if flat != 0 {
                 damage = format!("{damage} {} {}", if flat > 0 { "+" } else { "-" }, flat.abs());
@@ -1357,8 +1784,9 @@ impl<'a> Engine<'a> {
             if !w.versatile.is_empty() {
                 notes.push(format!("versatile {}", w.versatile));
             }
-            notes.extend(dmg_text(&self.resolved, if ranged { "damage.ranged" } else { "damage.melee" }));
-            notes.extend(dmg_text(&self.resolved, "damage.all"));
+            let extra_damage = if ranged { ranged_dice.clone() } else { melee_dice.clone() };
+            notes.extend(dmg_text(&extra_damage));
+            let attack_dice = to_hit_dice(ranged);
             notes.extend(self.notes_for(if ranged { "attack.ranged" } else { "attack.melee" }));
             notes.extend(self.notes_for("attack.all"));
             let mut reach = crate::range::Reach::default();
@@ -1371,8 +1799,25 @@ impl<'a> Engine<'a> {
                 reach.long = r.long;
             }
             let name = if inv.name.is_empty() { item.name.clone() } else { inv.name.clone() };
+            let shots = (w.reload > 0).then(|| (w.reload.saturating_sub(ch.shots_used.get(&name).copied().unwrap_or(0)), w.reload));
+            if let Some((left, _)) = shots {
+                notes.push(format!("{left} of {} shots", w.reload));
+            }
+            // the ammunition property: what it shoots, and how many are left
+            let ammo_word = crate::item_use::ammo_word(&item).unwrap_or_default();
+            let ammo = (!ammo_word.is_empty()).then(|| crate::item_use::ammo_left(lib, ch, &ammo_word));
+            if let Some(n) = ammo {
+                notes.push(format!("{n} {}", crate::item_use::plural(&ammo_word, n)));
+            }
+            let mut disadvantage = untrained_dis.clone();
+            if props.iter().any(|p| p == "heavy") && small {
+                disadvantage.push(format!("heavy weapon, {} creature", self.sheet.size));
+            }
+            notes.extend(disadvantage.iter().map(|d| format!("disadvantage: {d}")));
             self.sheet.attacks.push(AttackLine {
                 name,
+                shots,
+                burst_fire: w.burst_fire.clone(),
                 bonus,
                 damage,
                 damage_type: w.damage_type.clone(),
@@ -1380,28 +1825,56 @@ impl<'a> Engine<'a> {
                 reach,
                 properties: w.properties.clone(),
                 notes,
+                extra_damage,
+                attack_dice,
+                magical: w.bonus != 0 || !item.rarity.trim().is_empty(),
+                crit_range: if crit_range < 20 { crit_range } else { 0 },
+                crit_extra: if ranged { 0 } else { crit_extra },
+                sneak: finesse || ranged,
+                strength,
+                offhand: false,
+                ammo,
+                ammo_word,
+                disadvantage,
             });
+        }
+        // two light weapons: the second strikes with a bonus action, without
+        // the ability modifier (unless Two-Weapon Fighting)
+        if let Some((i, base, flat)) = light.get(1).cloned() {
+            let mut line = self.sheet.attacks[i].clone();
+            line.name = format!("Off-hand {}", line.name);
+            line.damage = if flat == 0 { base } else { format!("{base} {} {}", if flat > 0 { "+" } else { "-" }, flat.abs()) };
+            line.offhand = true;
+            line.notes.push("bonus action".into());
+            self.sheet.attacks.push(line);
         }
         // Unarmed strike is always available: 1 + Str, or with Martial Arts
         // the martial arts die + the better of Str and Dex.
         let unarmed_reach = crate::range::Reach::melee(self.num("attack.reach", 5).max(0) as u32);
         let (unarmed_mod, unarmed_damage) = if martial_die > 0 {
             let m = str_mod.max(dex_mod);
-            let flat = m + dmg_melee;
+            let flat = m + dmg_melee + if str_mod >= dex_mod { dmg_strength } else { 0 };
             let dice = format!("1d{martial_die}");
             (m, if flat == 0 { dice } else { format!("{dice} {} {}", if flat > 0 { "+" } else { "-" }, flat.abs()) })
         } else {
-            (str_mod, (1 + str_mod + dmg_melee).max(1).to_string())
+            (str_mod, (1 + str_mod + dmg_melee + dmg_strength).max(1).to_string())
         };
         self.sheet.attacks.push(AttackLine {
             name: "Unarmed Strike".into(),
+            crit_range: if crit_range < 20 { crit_range } else { 0 },
+            crit_extra,
+            strength: martial_die == 0 || str_mod >= dex_mod,
+            extra_damage: melee_dice.clone(),
+            attack_dice: to_hit_dice(false),
             bonus: unarmed_mod + pb + atk_melee,
             damage: unarmed_damage,
             damage_type: "bludgeoning".into(),
             range: unarmed_reach.describe(),
             reach: unarmed_reach,
             properties: vec![],
-            notes: vec![],
+            notes: untrained_dis.iter().map(|d| format!("disadvantage: {d}")).collect(),
+            disadvantage: untrained_dis.clone(),
+            ..Default::default()
         });
     }
 }
@@ -1444,8 +1917,10 @@ impl Sheet {
     pub fn player_view(&self) -> Sheet {
         let mut s = self.clone();
         s.inventory.retain(|i| !i.hidden);
+        s.explosives.retain(|e| !e.hidden);
         for i in &mut s.inventory {
             i.dm_notes.clear();
+            i.cursed &= i.curse_known;
         }
         s.trace.clear();
         s.env.clear();
@@ -1467,7 +1942,10 @@ pub fn derive(ch: &Character, lib: &Library) -> Sheet {
         cast_into: None,
         sheet: Sheet::default(),
     };
-    engine.run()
+    let mut s = engine.run();
+    crate::wild_shape::shape_sheet(&mut s, ch, lib);
+    crate::class_options::ranger_notes(&mut s);
+    s
 }
 
 /// Suggested starting HP (full first hit die + Con) for a fresh character.
@@ -1562,6 +2040,28 @@ mod tests {
         ];
         ch.feats = vec!["tough".into()];
         ch
+    }
+
+    #[test]
+    fn a_pick_only_if_you_already_have_it() {
+        // "you gain proficiency in Athletics; if you already have it, choose another skill"
+        let mut lib = lib();
+        lib.insert(Entry::Feat(Feat { id: "skill_arcana".into(), name: "Arcana".into(), tags: vec!["option".into(), "skill_choice".into()], modifiers: vec![Modifier::new("proficiency.skill.arcana", ModOp::Grant, "")], ..Default::default() }), None);
+        let envoy = Feature {
+            name: "Envoy".into(),
+            modifiers: vec![Modifier::new("proficiency.skill.athletics", ModOp::Grant, "")],
+            options: "feat:skill_arcana".into(),
+            if_already: "skill.athletics".into(),
+            ..Default::default()
+        };
+        lib.species.get_mut("dwarf").unwrap().traits.push(envoy);
+        let picks = |ch: &Character| derive(ch, &lib).features.iter().find(|f| f.name == "Envoy").unwrap().picks;
+        let mut ch = fighter();
+        assert_eq!(picks(&ch), 1); // Athletics from the class already
+        ch.skill_proficiencies.clear();
+        assert_eq!(picks(&ch), 0); // only this feature gives it
+        ch.modifiers = vec![Modifier::new("proficiency.skill.athletics", ModOp::Grant, "").with_source("Skilled (DM)")];
+        assert_eq!(picks(&ch), 1);
     }
 
     #[test]

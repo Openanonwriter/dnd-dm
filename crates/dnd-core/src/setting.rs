@@ -7,6 +7,7 @@
 //!   setting.toml     name, terms, calendar
 //!   entities.toml    NPCs, places, factions
 //!   timeline.toml    history, secrets, sessions, planned events
+//!   campaigns.toml   the campaigns played here and their sessions' notes
 //!   maps/*.toml      world maps (the image sits beside them)
 //! ```
 //!
@@ -39,6 +40,10 @@ pub struct Setting {
     /// `maps/<id>.toml`
     #[serde(skip)]
     pub maps: Vec<SettingMap>,
+    /// `campaigns.toml`: the campaigns played here and their sessions' notes,
+    /// to read. The campaigns themselves own them (`crate::sessions`).
+    #[serde(skip)]
+    pub campaigns: Vec<crate::sessions::CampaignRecord>,
 }
 
 fn one() -> u32 {
@@ -57,6 +62,7 @@ impl Default for Setting {
             entities: Vec::new(),
             timeline: Vec::new(),
             maps: Vec::new(),
+            campaigns: Vec::new(),
         }
     }
 }
@@ -158,7 +164,7 @@ impl Default for Calendar {
             weekdays: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"].iter().map(|s| s.to_string()).collect(),
             epoch_weekday: String::new(),
             festivals_in_week: false,
-            months: months.iter().map(|(n, d)| Month { id: crate::Character::slug(n), name: n.to_string(), days: *d, festival: false }).collect(),
+            months: months.iter().map(|(n, d)| Month { id: crate::Character::slug(n), name: n.to_string(), days: *d, festival: false, normal_temperature: None }).collect(),
             eras: Vec::new(),
             date_format: "{weekday}, {day} {month} {year}".into(),
         }
@@ -174,6 +180,10 @@ pub struct Month {
     /// A festival "month" of a day or a few, usually outside the week.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub festival: bool,
+    /// Normal for the season, in degrees Fahrenheit: what the weather is
+    /// rolled from (see `crate::weather`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub normal_temperature: Option<i32>,
 }
 
 /// A way of writing years. An era that counts backward (like "BC") ends at
@@ -382,6 +392,12 @@ pub struct Entity {
     pub dm_notes: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<String>,
+    /// Other names it goes by.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aliases: Vec<Alias>,
+    /// What campaigns sent here from their own files, a box for each.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub campaign_notes: Vec<CampaignNote>,
     /// A creature id from the content packs, so the NPC can join a fight.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub statblock: String,
@@ -397,6 +413,28 @@ pub struct Entity {
     /// folder (`audio/harbour.ogg`), played in the DM app.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub audio: Vec<crate::audio::Track>,
+}
+
+/// Another name an entry goes by: a disguise, a title, a false history.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct Alias {
+    /// Unique within its entry; campaigns refer to it.
+    pub id: String,
+    pub name: String,
+    /// What it looks like under this name (for the DM).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
+    /// What players who know only this name are told.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub told: String,
+}
+
+/// What one campaign found out about an entry.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct CampaignNote {
+    /// The campaign's key (`Setting::campaigns`).
+    pub campaign: String,
+    pub text: String,
 }
 
 /// A connection from one entry to another.
@@ -480,7 +518,7 @@ mod tests {
     use super::*;
 
     fn reach() -> Calendar {
-        let m = |id: &str, days: u32, festival: bool| Month { id: id.into(), name: id.into(), days, festival };
+        let m = |id: &str, days: u32, festival: bool| Month { id: id.into(), name: id.into(), days, festival, normal_temperature: None };
         Calendar {
             weekdays: ["Moonday", "Ashday", "Forgeday", "Tideday", "Starday", "Restday"].iter().map(|s| s.to_string()).collect(),
             epoch_weekday: "Moonday".into(),

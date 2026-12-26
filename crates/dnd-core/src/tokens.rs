@@ -168,6 +168,43 @@ pub fn add_token(from: &Path, tokens_dir: &Path, group: &str, size: &str) -> Res
     Ok(to)
 }
 
+/// The plain name in a picture's file name, and the size it gives ("" for
+/// none): "C_Ember_Imp_Tiny" is ("Ember Imp", "Tiny").
+pub fn plain_name(stem: &str) -> (String, String) {
+    let mut name = stem.trim();
+    for p in ["TD_", "C_"] {
+        if name.get(..p.len()).is_some_and(|s| s.eq_ignore_ascii_case(p)) {
+            name = &name[p.len()..];
+            break;
+        }
+    }
+    let parts: Vec<&str> = name.split(['_', ' ']).filter(|p| !p.is_empty()).collect();
+    let keep = parts.iter().rposition(|p| !size_in_name(p).is_empty()).filter(|&i| i > 0);
+    let size = keep.map(|i| size_in_name(parts[i])).unwrap_or_default();
+    (parts[..keep.unwrap_or(parts.len())].join(" "), size)
+}
+
+/// Where a circle token made for `name` goes in a pack's tokens folder:
+/// `circle/C_<name>_<Size>.png`, so the map finds it by the name. `_2`, `_3`
+/// is put after the size when the file is there already, or when `taken`
+/// says its key is another book's token (one would hide the other).
+pub fn circle_path(tokens_dir: &Path, name: &str, size: &str, taken: impl Fn(&str) -> bool) -> PathBuf {
+    // what a Windows file name can't have becomes a space
+    let clean: String = name.chars().map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { ' ' } else { c }).collect();
+    let clean: String = clean.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(80).collect();
+    let stem = format!("C_{}_{size}", if clean.is_empty() { "token" } else { clean.as_str() });
+    let dir = tokens_dir.join("circle");
+    let mut n = 1;
+    loop {
+        let file = if n == 1 { stem.clone() } else { format!("{stem}_{n}") };
+        let to = dir.join(format!("{file}.png"));
+        if !to.exists() && !taken(&token_id(&file)) {
+            return to;
+        }
+        n += 1;
+    }
+}
+
 /// Every token under `dir` (a pack's `tokens/` folder), sub-folders too.
 pub fn scan(dir: &Path) -> Vec<Token> {
     let mut out = Vec::new();
@@ -258,5 +295,30 @@ mod tests {
         let big = found.iter().find(|t| t.name == "Dire Wolf_Large").unwrap();
         assert_eq!((big.group.as_str(), big.size.as_str()), ("creatures", "Large"));
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_made_token_is_found_by_the_name_it_was_made_for() {
+        assert_eq!(plain_name("C_Ember_Imp_Tiny"), ("Ember Imp".into(), "Tiny".into()));
+        assert_eq!(plain_name("IMG_2041"), ("IMG 2041".into(), String::new()));
+        assert_eq!(plain_name("Huge"), ("Huge".into(), String::new()));
+        let dir = std::env::temp_dir().join(format!("dnd_circle_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for name in ["Goblin", "Devil's Glove", "Huge Rat", "Half-Ogre: the Elder", "Small Fry"] {
+            let first = circle_path(&dir, name, "Medium", |_| false);
+            std::fs::create_dir_all(first.parent().unwrap()).unwrap();
+            std::fs::write(&first, b"x").unwrap();
+            let second = circle_path(&dir, name, "Medium", |_| false);
+            assert_ne!(first, second, "never over another");
+            std::fs::write(&second, b"x").unwrap();
+            for p in [first, second] {
+                let t = scan(&dir).into_iter().find(|t| t.path == p).unwrap();
+                assert_eq!((t.subject(), t.size.as_str(), t.kind()), (match_key(name), "Medium", TokenKind::Circle), "{}", t.name);
+            }
+        }
+        // another book's token with the same key isn't hidden either
+        let p = circle_path(&dir, "Wolf", "Medium", |id| id == "c_wolf_medium");
+        assert_eq!(p.file_name().unwrap(), "C_Wolf_Medium_2.png");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

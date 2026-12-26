@@ -97,6 +97,15 @@ pub struct Feature {
     pub level: u32,
     #[serde(default)]
     pub description: String,
+    /// A short version of the description for printouts (stat block,
+    /// cheat sheet), where the SRD's full text would not fit on a page.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub summary: String,
+    /// The book that added this feature to a class from a file of its own
+    /// (`add_to = "barbarian"`, see [`crate::library::ClassAddition`]).
+    /// Set when the content loads, never written back to the class's file.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub added_by: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub modifiers: Vec<Modifier>,
     /// Limited-use features, e.g. `uses = "1 + floor(level / 4)"`.
@@ -117,6 +126,12 @@ pub struct Feature {
     /// `"if(class.warlock.level >= 5, 3, 2)"`.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub choose: String,
+    /// A proficiency this feature gives (`"skill.persuasion"`, `"save.wis"`)
+    /// whose `options` pick is only for a character who already has it from
+    /// something else: "if you already have this proficiency, you instead
+    /// gain…". Without it elsewhere, the pick is 0.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub if_already: String,
     /// Spell ids this feature grants: always prepared, never counted
     /// against the prepared or known limits (domain spells, racial magic).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -146,6 +161,55 @@ pub struct Feature {
     /// Empty: none of its own.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub spellcasting_ability: String,
+    /// A feature the app already puts into play that this one works like
+    /// (`"Evasion"`, `"Divine Strike"`, `"Bardic Inspiration"`): a
+    /// homebrew feature of any name gets its Use button or what it does on
+    /// its own. See [`crate::passives::BUILT_INS`].
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub works_like: String,
+    /// Numbers of its own where the built-in it works like has fixed ones.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub works_like_with: Option<LikeWith>,
+    /// What using it does, as a spell would: see [`FeatureEffect`]. Its Use
+    /// button casts it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effect: Option<Box<FeatureEffect>>,
+    /// Another feature whose uses it spends (`"Channel Divinity"`).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub uses_from: String,
+}
+
+/// What a feature that works like a built-in one does differently: the
+/// class whose level counts, its dice, its range and its damage type.
+/// Anything left out keeps the built-in's own.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct LikeWith {
+    /// The class whose level the built-in goes by (a bard's level for
+    /// Bardic Inspiration's die): `"my_class"`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub class: String,
+    /// Dice instead of the built-in's (`"1d6"`, `"d8"`).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub dice: String,
+    /// Feet instead of the built-in's reach (an aura's 10 ft).
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub range: u32,
+    /// A damage type instead of the built-in's.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub damage_type: String,
+}
+
+fn is_zero_u32(n: &u32) -> bool {
+    *n == 0
+}
+
+impl Feature {
+    /// True when the description already gives the attack in words, as the
+    /// SRD's stat blocks do ("Melee Weapon Attack: +4 to hit, reach 5 ft.…"),
+    /// so a stat block shows the description and not the numbers again.
+    pub fn states_its_attack(&self) -> bool {
+        self.attack.is_some() && self.description.contains(" to hit")
+    }
 }
 
 /// A pick of spells a feature offers: how many, from which class's list
@@ -273,4 +337,88 @@ pub struct Attack {
     pub damage_type: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub extra: String,
+}
+
+/// What a feature does when used, in a spell's own words (see
+/// [`crate::feature_effects`]): its Use button casts it as a spell that
+/// costs no slot. Formulas may use the sheet's variables (`pb`, `wis_mod`,
+/// `class.cleric.level`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct FeatureEffect {
+    /// Who it is for: `"self"`, `"ally"`, `"creature"` or `"area"` (left
+    /// out: from its range and area).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub targets: String,
+    /// "Self", "Touch", "30 feet".
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub range: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub area: Option<Area>,
+    /// The ability of its saving throw (`"wis"`).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub save: String,
+    /// The save's DC, a formula (`"8 + pb + wis_mod"`); left out: the
+    /// character's spell save DC.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub dc: String,
+    /// An attack roll's bonus, a formula (`"pb + str_mod"`); left out: no
+    /// attack roll.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub attack: String,
+    /// The ability whose modifier `mod` is in `heal` and `damage`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub ability: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub damage: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub damage_type: String,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub save_half: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub heal: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub temp_hp: String,
+    /// Conditions it brings ("frightened").
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub condition: String,
+    /// "1 minute", "Instantaneous".
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub duration: String,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub repeat_save: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub concentration: bool,
+    /// Its targets' numbers while it lasts, as a spell's.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub modifiers: Vec<Modifier>,
+    /// The user's weapon hits on its target add this (`"1d6"`).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub mark: String,
+    /// Its look on the map, when not the automatic one (see spells).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub animation: String,
+    // ---- triggers (see [`crate::triggers`])
+    /// What sets it off on its own, instead of a Use button only:
+    /// `"on_hit"`, `"hit_taken"`, `"turn_start"`, `"turn_end"`,
+    /// `"drop_foe"`, `"on_save"` or `"aura"`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub when: String,
+    /// `on_hit` and `hit_taken`: `"melee"` or `"ranged"` only (left out: any).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub weapon: String,
+    /// At most once on each turn.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub once_per_turn: bool,
+    /// It takes the reaction (always for `hit_taken`).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub reaction: bool,
+    /// The player chooses to use it: it is offered, not done on its own.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub ask: bool,
+    /// `on_save`: only on a made save (`true`) or a failed one (`false`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub made: Option<bool>,
+    /// Only while this formula holds (`"raging"`, `"hp.max > 10"`).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub only_if: String,
 }

@@ -1,24 +1,41 @@
 id = "fiend"
 name = "The Fiend"
 class = "warlock"
-description = "You have made a pact with a fiend from the lower planes of existence, a being whose aims are evil."
+description = "You have made a pact with a fiend from the lower planes of existence, a being whose aims are evil, even if you strive against those aims. Such beings desire the corruption or destruction of all things, ultimately including you. Fiends powerful enough to forge a pact include demon lords such as Demogorgon, Orcus, Fraz'Urb-luu, and Baphomet; archdevils such as Asmodeus, Dispater, Mephistopheles, and Belial; pit fiends and balors that are especially mighty; and ultroloths and other lords of the yugoloths."
+summary = "You have made a pact with a fiend from the lower planes of existence, a being whose aims are evil."
 
 [[features]]
 name = "Expanded Spell List"
 level = 1
-description = "These spells are added to the warlock list for you (you still learn them as spells known): burning hands, command (1st); blindness/deafness, scorching ray (2nd); fireball, stinking cloud (3rd); fire shield, wall of fire (4th); flame strike, hallow (5th)."
+description = '''
+The Fiend lets you choose from an expanded list of spells when you learn a warlock spell. The following spells are added to the warlock spell list for you.
+
+Fiend Expanded Spells (table)
+
+Spell Level: Spells
+1st: burning hands, command
+2nd: blindness/deafness, scorching ray
+3rd: fireball, stinking cloud
+4th: fire shield, wall of fire
+5th: flame strike, hallow'''
+summary = "These spells are added to the warlock list for you (you still learn them as spells known): burning hands, command (1st); blindness/deafness, scorching ray (2nd); fireball, stinking cloud (3rd); fire shield, wall of fire (4th); flame strike, hallow (5th)."
 
 [[features]]
 name = "Dark One's Blessing"
 action = "passive"
 level = 1
-description = "When you reduce a hostile creature to 0 hit points, gain temporary hit points equal to your Charisma modifier + warlock level (minimum 1)."
+description = "Starting at 1st level, when you reduce a hostile creature to 0 hit points, you gain temporary hit points equal to your Charisma modifier + your warlock level (minimum of 1)."
+summary = "When you reduce a hostile creature to 0 hit points, gain temporary hit points equal to your Charisma modifier + warlock level (minimum 1)."
 
 [[features]]
 name = "Dark One's Own Luck"
 action = "free"
 level = 6
-description = "When you make an ability check or saving throw, add a d10 to it. You can decide after seeing the roll but before its effects occur."
+description = '''
+Starting at 6th level, you can call on your patron to alter fate in your favor. When you make an ability check or a saving throw, you can use this feature to add a d10 to your roll. You can do so after seeing the initial roll but before any of the roll's effects occur.
+
+Once you use this feature, you can't use it again until you finish a short or long rest.'''
+summary = "When you make an ability check or saving throw, add a d10 to it. You can decide after seeing the roll but before its effects occur."
 uses = "1"
 recharge = "short_rest"
 
@@ -26,12 +43,19 @@ recharge = "short_rest"
 name = "Fiendish Resilience"
 action = "passive"
 level = 10
-description = "When you finish a short or long rest, choose one damage type. You resist it until you choose another; damage from magical or silvered weapons ignores this resistance."
+description = "Starting at 10th level, you can choose one damage type when you finish a short or long rest. You gain resistance to that damage type until you choose a different one with this feature. Damage from magical weapons or silver weapons ignores this resistance."
+summary = "When you finish a short or long rest, choose one damage type. You resist it until you choose another; damage from magical or silvered weapons ignores this resistance."
 
 [[features]]
 name = "Hurl Through Hell"
 action = "free"
 level = 14
-description = "When you hit a creature with an attack, send it through the lower planes. It vanishes until the end of your next turn, then returns to its space (or the nearest free one); unless it is a fiend it takes 10d10 psychic damage as it reels from the experience."
+description = '''
+Starting at 14th level, when you hit a creature with an attack, you can use this feature to instantly transport the target through the lower planes. The creature disappears and hurtles through a nightmare landscape.
+
+At the end of your next turn, the target returns to the space it previously occupied, or the nearest unoccupied space. If the target is not a fiend, it takes 10d10 psychic damage as it reels from its horrific experience.
+
+Once you use this feature, you can't use it again until you finish a long rest.'''
+summary = "When you hit a creature with an attack, send it through the lower planes. It vanishes until the end of your next turn, then returns to its space (or the nearest free one); unless it is a fiend it takes 10d10 psychic damage as it reels from the experience."
 uses = "1"
 recharge = "long_rest"

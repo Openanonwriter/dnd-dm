@@ -3,7 +3,10 @@ name = "Halfling (Lightfoot)"
 size = "Small"
 speed = 25
 languages = ["Common", "Halfling"]
-description = "Small, cheerful and lucky; lightfoots are stealthy, easily hidden and tend to get along with everyone."
+description = '''
+As a lightfoot halfling, you can easily hide from notice, even using other people as cover. You're inclined to be affable and get along well with others.
+Lightfoots are more prone to wanderlust than other halflings, and often dwell alongside other races or take up a nomadic life.'''
+summary = "Small, cheerful and lucky; lightfoots are stealthy, easily hidden and tend to get along with everyone."
 
 [[modifiers]]
 target = "ability.dex"
@@ -15,7 +18,8 @@ value = "1"
 [[traits]]
 name = "Lucky"
 action = "passive"
-description = "When you roll a 1 on an attack roll, ability check or saving throw, you can reroll the die and must use the new roll."
+description = "When you roll a 1 on the d20 for an attack roll, ability check, or saving throw, you can reroll the die and must use the new roll."
+summary = "When you roll a 1 on an attack roll, ability check or saving throw, you can reroll the die and must use the new roll."
 
 [[traits]]
 name = "Brave"
@@ -30,4 +34,5 @@ description = "You can move through the space of any creature that is of a size 
 
 [[traits]]
 name = "Naturally Stealthy"
-description = "You can attempt to hide even when obscured only by a creature at least one size larger than you."
+description = "You can attempt to hide even when you are obscured only by a creature that is at least one size larger than you."
+summary = "You can attempt to hide even when obscured only by a creature at least one size larger than you."

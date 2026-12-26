@@ -127,6 +127,7 @@ pub fn load_campaign(dir: &Path) -> Result<Campaign> {
             }
         }
     }
+    camp.notes_to_session();
     camp.map.normalize();
     let maps_dir = dir.join("maps");
     if maps_dir.is_dir() {
@@ -301,8 +302,14 @@ struct TimelineFile {
     events: Vec<crate::setting::TimelineEvent>,
 }
 
+#[derive(serde::Serialize, serde::Deserialize, Default)]
+struct CampaignsFile {
+    #[serde(default)]
+    campaigns: Vec<crate::sessions::CampaignRecord>,
+}
+
 /// Save a setting into its folder: `setting.toml`, `entities.toml`,
-/// `timeline.toml` and `maps/<id>.toml`. Map pictures are left alone.
+/// `timeline.toml`, `campaigns.toml` and `maps/<id>.toml`. Map pictures are left alone.
 pub fn save_setting(s: &Setting, dir: &Path) -> Result<()> {
     std::fs::create_dir_all(dir)?;
     write_if_changed(&dir.join("setting.toml"), &toml::to_string_pretty(s)?)?;
@@ -315,6 +322,10 @@ pub fn save_setting(s: &Setting, dir: &Path) -> Result<()> {
         let mut events = s.timeline.clone();
         events.sort_by_key(|e| s.calendar.ordinal(&e.date));
         write_if_changed(&timeline, &toml::to_string_pretty(&TimelineFile { events })?)?;
+    }
+    let campaigns = dir.join("campaigns.toml");
+    if !s.campaigns.is_empty() || campaigns.is_file() {
+        write_if_changed(&campaigns, &toml::to_string_pretty(&CampaignsFile { campaigns: s.campaigns.clone() })?)?;
     }
     let maps_dir = dir.join("maps");
     if !s.maps.is_empty() || maps_dir.is_dir() {
@@ -349,6 +360,11 @@ pub fn load_setting(dir: &Path) -> Result<Setting> {
     if timeline.is_file() {
         let text = std::fs::read_to_string(&timeline)?;
         s.timeline = toml::from_str::<TimelineFile>(&text).with_context(|| format!("parsing {}", timeline.display()))?.events;
+    }
+    let campaigns = dir.join("campaigns.toml");
+    if campaigns.is_file() {
+        let text = std::fs::read_to_string(&campaigns)?;
+        s.campaigns = toml::from_str::<CampaignsFile>(&text).with_context(|| format!("parsing {}", campaigns.display()))?.campaigns;
     }
     let maps_dir = dir.join("maps");
     if maps_dir.is_dir() {
@@ -479,12 +495,14 @@ mod tests {
         s.timeline.push(TimelineEvent { id: "late".into(), title: "Late".into(), date: late, kind: "planned".into(), visibility: Visibility::Dm, campaign: "webb".into(), session: None, entities: vec![], description: String::new(), audio: Vec::new() });
         s.timeline.push(TimelineEvent { id: "early".into(), title: "Early".into(), date: early, kind: "history".into(), visibility: Visibility::Lore, campaign: String::new(), session: None, entities: vec![], description: String::new(), audio: Vec::new() });
         s.maps.push(SettingMap { id: "reach".into(), name: "The Reach".into(), image: "maps/reach.png".into(), ..Default::default() });
+        s.campaigns.push(crate::sessions::CampaignRecord { id: "webb".into(), name: "Webb".into(), sessions: vec![crate::sessions::SessionRecord { number: 1, notes: "Two\nlines.".into(), date: Some(s.calendar.first_day(2)), ..Default::default() }] });
         save_setting(&s, &dir).unwrap();
         std::fs::write(dir.join("maps/reach.png"), b"picture").unwrap();
         let loaded = load_setting(&dir).unwrap();
         assert_eq!(loaded.id, "ashen-reach");
         assert_eq!(loaded.terms.session, "Chapter");
         assert_eq!(loaded.entities, s.entities);
+        assert_eq!(loaded.campaigns, s.campaigns);
         assert_eq!(loaded.timeline.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), ["early", "late"], "saved in date order");
         assert_eq!(loaded.maps[0].id, "reach");
         assert_eq!(list_settings(&root), vec![("ashen-reach".to_string(), "The Ashen Reach".to_string())]);

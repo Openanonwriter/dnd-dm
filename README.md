@@ -69,7 +69,7 @@ screenshot switches (see [docs/DEVELOPING.md](docs/DEVELOPING.md)).
     <td><img src="docs/img/dm-campaign.png" alt="Campaign tab: name, description, DM notes, save and save copy, and the rules for players: pick own character, move own token, attacks change hit points, enforce reach range and movement, see monster HP, break the rules, and the starting level of player-made characters"></td>
   </tr>
   <tr>
-    <td><sub><b>Encounter</b>: initiative, turns, hit points and conditions, with attacks and areas of effect against a target. Turns are announced to the whole table.</sub></td>
+    <td><sub><b>Encounter</b>: initiative, turns, hit points and conditions, with attacks and areas of effect against a target. Turns are announced to the whole table. A Difficulty box says how hard the fight is (2014 rules: Easy to Deadly) and the XP it is worth.</sub></td>
     <td><sub><b>Campaign</b>: notes, saves and the rules for players, such as who moves tokens, whether reach and range are enforced and whether players see monster hit points.</sub></td>
   </tr>
 </table>
@@ -99,7 +99,7 @@ screenshot switches (see [docs/DEVELOPING.md](docs/DEVELOPING.md)).
     <td><sub><b>Dice</b>: and every roll at the table.</sub></td>
     <td><sub><b>Builder</b>: works with no DM in reach.</sub></td>
     <td><sub><b>Your games</b>: one per DM and campaign.</sub></td>
-    <td><sub><b>Offline</b>: read-only until the DM is back.</sub></td>
+    <td><sub><b>Offline</b>: read-only until the DM is back; the dice still roll.</sub></td>
   </tr>
 </table>
 
@@ -122,6 +122,12 @@ screenshot switches (see [docs/DEVELOPING.md](docs/DEVELOPING.md)).
 **Fights and maps**
 - Initiative tracker, hit points, conditions, attacks and spells rolled
   against a target (AC, saves, resistances, upcasting, healing).
+- **Your own dice**: switch on **Manual** in the DM app's top bar and every
+  roll the app would make (the Roll box, initiative, attacks and damage,
+  spells and saves) asks for the number instead: roll at the table, type
+  what the die shows, and it is recorded as usual. Cancel rolls nothing.
+  Players get the same on their phones (Manual), at the table
+  when the DM allows it.
 - Reach, range, line of sight and movement are enforced from the sheet.
 - Distance by 5e, 5-10-5 or Euclidean rules; "who is within 20 ft"; spheres,
   cubes, cones and lines highlighted on the battle map.
@@ -129,7 +135,9 @@ screenshot switches (see [docs/DEVELOPING.md](docs/DEVELOPING.md)).
   sight per character; dungeon, cave and outdoor generators; several maps per
   campaign. See [docs/MAPS.md](docs/MAPS.md).
 - **Death is final**: three failed death saves and the character is dead
-  until revivify, raise dead, resurrection or the DM brings them back.
+  until revivify, raise dead, resurrection or the DM brings them back. The
+  DM can write scenes for death saves, which only that player sees, and
+  offer a **2nd Chance** at life with a consequence.
 
 **At the table**
 - Wi-Fi server with a JSON API and WebSocket push. Phones find the DM by
@@ -167,22 +175,30 @@ screenshot switches (see [docs/DEVELOPING.md](docs/DEVELOPING.md)).
   class, subclass, background, ability scores, skills, class choices, feats,
   starting gear, spells and personality suggestions are all there.
 - **Offline is read-only**: with the DM's server out of reach the app shows
-  the copy of the sheet kept on the phone, to read but not to change. It
+  the copy of the sheet kept on the phone, to read but not to change. The
+  dice still roll there, for the player only (nothing is sent to the DM). It
   comes back to life by itself when the server answers.
 
 **Content you own**
 - `content/` holds SRD material only: the 12 classes (levels 1 to 20), each
   with its SRD subclass and every class choice (fighting styles,
-  invocations, metamagic and more); 11 races and subraces, including the
-  Goliath and Orc from SRD 5.2.1; 320 spells with class lists; 25
-  creatures; the full weapon and armor tables, adventuring gear, packs and
-  poisons; and the Acolyte background with suggested personality traits,
-  ideals, bonds and flaws.
+  invocations, metamagic and more); 9 races and subraces; 321 spells with
+  class lists (Chromatic Orb and Ray of Sickness from SRD 5.2.1, where they
+  work as in 2014); the Grappler feat; all 322 of the SRD's monsters; the
+  full weapon and armor tables, adventuring gear, packs, poisons, tools,
+  mounts, tack and vehicles; lifestyles, food, drink, lodging, services and
+  trade goods; all of the SRD's magic items (every variant its own entry,
+  such as each Belt of Giant Strength); the Acolyte background with suggested
+  personality traits, ideals, bonds and flaws; and the SRD's rules chapters
+  (combat, movement, the environment, madness, pantheons and the rest), to
+  read on the Content screen's Extras tab.
 - Anything from other books (classes, subclasses, species, backgrounds,
   feats, spells) goes in your own `homebrew/` pack, which stays on your
   machine: git ignores it. The DM app loads it on top of the base pack and
   sends it to players with the rest.
-- Form-based editing on the Content tab: the app writes the TOML for you.
+- Form-based editing on the Content screen, and for monsters on the Creatures
+  screen: the app writes the TOML for you. A creature shows its stat block
+  above its form, with a builder that suggests numbers for a challenge rating.
   Base content is never touched; edits become overrides in `homebrew/`.
   New entries go in a book you pick or make there: a folder in
   `homebrew/Optional/`, which players turn on themselves in the player app.
@@ -226,7 +242,10 @@ screenshot switches (see [docs/DEVELOPING.md](docs/DEVELOPING.md)).
   then the picture, looks and story, and a spell page), with nothing to download. Features are
   one line each there; "Character sheet and cheat sheet" adds every
   feature in level order and every spell in full after it, with every
-  spell a cleric or druid can prepare. "Action Economy" is one page for a
+  spell a cleric or druid can prepare (a race's speed, size, ability
+  scores and languages are on the sheet, so they aren't repeated). A book
+  can bring a character sheet of its own, offered too when the book is on
+  ([format](docs/CONTENT_FORMAT.md#a-books-character-sheet-sheet)). "Action Economy" is one page for a
   fight: armor class, speed and spellcasting (ability, modifier, save DC)
   on top, then actions (weapon attacks first), bonus actions, reactions,
   free actions and the combat features that are always on.
@@ -395,8 +414,9 @@ built both ways, every screen of both apps is opened on a virtual display,
 old campaign saves must still load, and lints, dependencies, links in the
 docs and spelling are checked. A PR whose checks fail isn't merged (see
 "PR checks" in [docs/DEVELOPING.md](docs/DEVELOPING.md)).
-Code is Rust only. Content in `content/` must come from SRD 5.1 or
-SRD 5.2.1, written in our own words; anything else stays in your own
+Code is Rust only. The app plays by the 2014 rules. Content in `content/`
+must come from SRD 5.1, or from SRD 5.2.1 only where it works as the 2014
+rules do; anything else stays in your own
 `homebrew/`, which git ignores.
 [docs/DEVELOPING.md](docs/DEVELOPING.md) has the build switches and where
 things live.
@@ -410,7 +430,10 @@ two attribution statements:
 
 > This work includes material from the System Reference Document 5.2.1 (“SRD 5.2.1”) by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode.
 
-Descriptions are written in our own words. Only SRD material is included.
+Spells, monsters, items, features, traits, the background and the rules
+use the SRD's own text. The short versions a printed stat block uses
+(`summary`) and the glossary behind the (i) icons are written in our own
+words. Only SRD material is included.
 The apps show the same statements wherever the content goes: on the DM
 app's Dashboard under Content packs, and in the player app's Settings and
 start screen.

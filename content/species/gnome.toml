@@ -5,7 +5,8 @@ speed = 25
 darkvision = 60
 languages = ["Common", "Gnomish"]
 tool_proficiencies = ["tinker's tools"]
-description = "Energetic, curious inventors and tinkers. Rock gnomes have a natural knack for invention and hardiness beyond other gnomes."
+description = "As a rock gnome, you have a natural inventiveness and hardiness beyond that of other gnomes."
+summary = "Energetic, curious inventors and tinkers. Rock gnomes have a natural knack for invention and hardiness beyond other gnomes."
 
 [[modifiers]]
 target = "ability.int"
@@ -17,7 +18,8 @@ value = "1"
 [[traits]]
 name = "Gnome Cunning"
 action = "passive"
-description = "Advantage on all Intelligence, Wisdom and Charisma saving throws against magic."
+description = "You have advantage on all Intelligence, Wisdom, and Charisma saving throws against magic."
+summary = "Advantage on all Intelligence, Wisdom and Charisma saving throws against magic."
 modifiers = [
   { target = "save.int", op = "advantage", note = "vs. magic" },
   { target = "save.wis", op = "advantage", note = "vs. magic" },
@@ -26,8 +28,12 @@ modifiers = [
 
 [[traits]]
 name = "Artificer's Lore"
-description = "On Intelligence (History) checks about magic items, alchemical objects or technological devices, add double your proficiency bonus instead of any proficiency bonus you normally apply."
+description = "Whenever you make an Intelligence (History) check related to magic items, alchemical objects, or technological devices, you can add twice your proficiency bonus, instead of any proficiency bonus you normally apply."
+summary = "On Intelligence (History) checks about magic items, alchemical objects or technological devices, add double your proficiency bonus instead of any proficiency bonus you normally apply."
 
 [[traits]]
 name = "Tinker"
-description = "Proficiency with tinker's tools. Over 1 hour and 10 gp of materials you can build a Tiny clockwork device (AC 5, 1 hp): a toy, a fire starter or a music box. It stops after 24 hours unless you spend an hour repairing it; you can have three at once."
+description = '''
+You have proficiency with artisan's tools (tinker's tools). Using those tools, you can spend 1 hour and 10 gp worth of materials to construct a Tiny clockwork device (AC 5, 1 hp). The device ceases to function after 24 hours (unless you spend 1 hour repairing it to keep the device functioning), or when you use your action to dismantle it; at that time, you can reclaim the materials used to create it. You can have up to three such devices active at a time.
+When you create a device, choose one of the following options:'''
+summary = "Proficiency with tinker's tools. Over 1 hour and 10 gp of materials you can build a Tiny clockwork device (AC 5, 1 hp): a toy, a fire starter or a music box. It stops after 24 hours unless you spend an hour repairing it; you can have three at once."

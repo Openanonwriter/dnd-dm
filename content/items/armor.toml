@@ -1,6 +1,8 @@
 [[items]]
 id = "padded_armor"
 name = "Padded Armor"
+description = '''
+Padded armor consists of quilted layers of cloth and batting.'''
 kind = "armor"
 cost = "5 gp"
 weight = 8.0
@@ -9,6 +11,8 @@ armor = { base_ac = 11, category = "light", stealth_disadvantage = true }
 [[items]]
 id = "leather_armor"
 name = "Leather Armor"
+description = '''
+The breastplate and shoulder protectors of this armor are made of leather that has been stiffened by being boiled in oil. The rest of the armor is made of softer and more flexible materials.'''
 kind = "armor"
 cost = "10 gp"
 weight = 10.0
@@ -17,6 +21,8 @@ armor = { base_ac = 11, category = "light" }
 [[items]]
 id = "studded_leather"
 name = "Studded Leather Armor"
+description = '''
+Made from tough but flexible leather, studded leather is reinforced with close-set rivets or spikes.'''
 kind = "armor"
 cost = "45 gp"
 weight = 13.0
@@ -25,6 +31,8 @@ armor = { base_ac = 12, category = "light" }
 [[items]]
 id = "hide_armor"
 name = "Hide Armor"
+description = '''
+This crude armor consists of thick furs and pelts. It is commonly worn by barbarian tribes, evil humanoids, and other folk who lack access to the tools and materials needed to create better armor.'''
 kind = "armor"
 cost = "10 gp"
 weight = 12.0
@@ -33,6 +41,8 @@ armor = { base_ac = 12, category = "medium", dex_cap = 2 }
 [[items]]
 id = "chain_shirt"
 name = "Chain Shirt"
+description = '''
+Made of interlocking metal rings, a chain shirt is worn between layers of clothing or leather. This armor offers modest protection to the wearer's upper body and allows the sound of the rings rubbing against one another to be muffled by outer layers.'''
 kind = "armor"
 cost = "50 gp"
 weight = 20.0
@@ -41,6 +51,8 @@ armor = { base_ac = 13, category = "medium", dex_cap = 2 }
 [[items]]
 id = "scale_mail"
 name = "Scale Mail"
+description = '''
+This armor consists of a coat and leggings (and perhaps a separate skirt) of leather covered with overlapping pieces of metal, much like the scales of a fish. The suit includes gauntlets.'''
 kind = "armor"
 cost = "50 gp"
 weight = 45.0
@@ -49,6 +61,8 @@ armor = { base_ac = 14, category = "medium", dex_cap = 2, stealth_disadvantage =
 [[items]]
 id = "breastplate"
 name = "Breastplate"
+description = '''
+This armor consists of a fitted metal chest piece worn with supple leather. Although it leaves the legs and arms relatively unprotected, this armor provides good protection for the wearer's vital organs while leaving the wearer relatively unencumbered.'''
 kind = "armor"
 cost = "400 gp"
 weight = 20.0
@@ -57,6 +71,8 @@ armor = { base_ac = 14, category = "medium", dex_cap = 2 }
 [[items]]
 id = "half_plate"
 name = "Half Plate"
+description = '''
+Half plate consists of shaped metal plates that cover most of the wearer's body. It does not include leg protection beyond simple greaves that are attached with leather straps.'''
 kind = "armor"
 cost = "750 gp"
 weight = 40.0
@@ -65,6 +81,8 @@ armor = { base_ac = 15, category = "medium", dex_cap = 2, stealth_disadvantage =
 [[items]]
 id = "ring_mail"
 name = "Ring Mail"
+description = '''
+This armor is leather armor with heavy rings sewn into it. The rings help reinforce the armor against blows from swords and axes. Ring mail is inferior to chain mail, and it's usually worn only by those who can't afford better armor.'''
 kind = "armor"
 cost = "30 gp"
 weight = 40.0
@@ -73,6 +91,8 @@ armor = { base_ac = 14, category = "heavy", dex_cap = 0, stealth_disadvantage = 
 [[items]]
 id = "chain_mail"
 name = "Chain Mail"
+description = '''
+Made of interlocking metal rings, chain mail includes a layer of quilted fabric worn underneath the mail to prevent chafing and to cushion the impact of blows. The suit includes gauntlets.'''
 kind = "armor"
 cost = "75 gp"
 weight = 55.0
@@ -97,6 +117,8 @@ armor = { base_ac = 18, category = "heavy", dex_cap = 0, strength_requirement = 
 [[items]]
 id = "shield"
 name = "Shield"
+description = '''
+A shield is made from wood or metal and is carried in one hand. Wielding a shield increases your Armor Class by 2. You can benefit from only one shield at a time.'''
 kind = "shield"
 cost = "10 gp"
 weight = 6.0

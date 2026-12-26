@@ -45,6 +45,16 @@ pub struct Config {
     /// builder and Browse leave out every other optional book's entries.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub books_on: Vec<String>,
+    /// The version of each thing the DM shared that the player has been told
+    /// of, by character and entry.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub files_seen: std::collections::BTreeMap<String, u64>,
+    /// Play spells on the map as they are cast.
+    #[serde(default = "yes")]
+    pub spell_animations: bool,
+    /// Who rolls this player's dice: the app, or them by hand.
+    #[serde(default)]
+    pub dice_source: crate::owndice::Source,
 }
 
 /// One game the player has joined: a campaign on a DM's server. The same
@@ -126,6 +136,9 @@ impl Default for Config {
             draft_key: String::new(),
             last_local: String::new(),
             books_on: Vec::new(),
+            files_seen: Default::default(),
+            spell_animations: true,
+            dice_source: Default::default(),
         }
     }
 }
@@ -185,6 +198,17 @@ impl Store {
         if let Ok(t) = serde_json::to_string(sheet) {
             let _ = std::fs::write(dir.join(format!("{}.sheet.json", ch.id)), t);
         }
+    }
+
+    /// What the DM shared with a character, to read while the DM is away.
+    pub fn cache_journal(&self, id: &str, info: &dnd_core::journal::JournalInfo) {
+        if let Ok(t) = serde_json::to_string(info) {
+            let _ = std::fs::write(self.game_dir(&self.scope).join("cache").join(format!("{id}.journal.json")), t);
+        }
+    }
+
+    pub fn load_journal(&self, id: &str) -> Option<dnd_core::journal::JournalInfo> {
+        serde_json::from_str(&std::fs::read_to_string(self.game_dir(&self.scope).join("cache").join(format!("{id}.journal.json"))).ok()?).ok()
     }
 
     pub fn load_cached(&self, id: &str) -> Option<(Character, Sheet)> {
@@ -266,7 +290,9 @@ impl Store {
     pub fn clear_draft(&self, key: &str) {
         if !key.is_empty() {
             let _ = std::fs::remove_file(self.drafts_dir().join(format!("{key}.toml")));
-            let _ = std::fs::remove_file(crate::portrait::path(&self.dir, &crate::portrait::Owner::Draft(key.into())));
+            let picture = crate::portrait::path(&self.dir, &crate::portrait::Owner::Draft(key.into()));
+            let _ = std::fs::remove_file(picture.with_extension("sent"));
+            let _ = std::fs::remove_file(picture);
         }
     }
 

@@ -124,7 +124,8 @@ impl Textures {
             let rgba = img.to_rgba8();
             let size = [rgba.width() as usize, rgba.height() as usize];
             let pixels = egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
-            ctx.load_texture(path.display().to_string(), pixels, egui::TextureOptions::LINEAR)
+            // mipmaps, so a big picture drawn small isn't grainy
+            ctx.load_texture(path.display().to_string(), pixels, egui::TextureOptions { mipmap_mode: Some(egui::TextureFilter::Linear), ..egui::TextureOptions::LINEAR })
         });
         self.loaded.insert(path.to_path_buf(), tex.clone());
         tex

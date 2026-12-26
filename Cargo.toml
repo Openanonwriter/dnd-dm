@@ -23,3 +23,17 @@ local-ip-address = "0.6"
 eframe = "0.31"
 egui = "0.31"
 open = "5"
+
+# The speech engine is far too slow unoptimized, even in a debug build.
+[profile.dev.package.candle-core]
+opt-level = 3
+[profile.dev.package.candle-nn]
+opt-level = 3
+[profile.dev.package.candle-transformers]
+opt-level = 3
+[profile.dev.package.gemm]
+opt-level = 3
+[profile.dev.package.gemm-common]
+opt-level = 3
+[profile.dev.package.gemm-f32]
+opt-level = 3

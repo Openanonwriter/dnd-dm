@@ -99,7 +99,7 @@ pub fn apply(ctx: &egui::Context) {
 pub fn section(ui: &mut egui::Ui, text: &str) {
     ui.add_space(10.0);
     ui.horizontal(|ui| {
-        ui.label(egui::RichText::new(text.to_uppercase()).color(MUTED).size(11.5).extra_letter_spacing(0.6));
+        ui.add(egui::Label::new(egui::RichText::new(text.to_uppercase()).color(MUTED).size(11.5).extra_letter_spacing(0.6)).truncate());
         // a (i) with a plain explanation when the heading is a game term
         if let Some(t) = dnd_core::glossary::explain_heading(text) {
             dnd_mapview::help::info(ui, t);
@@ -128,6 +128,28 @@ pub fn chip(ui: &mut egui::Ui, on: bool, text: impl Into<egui::WidgetText>) -> e
     let r = ui.add(if on { b.fill(SELECT).stroke(Stroke::NONE) } else { b });
     ui.visuals_mut().override_text_color = before;
     r
+}
+
+/// A [`chip`] whose text is cut short with "…" to leave `after` points of the
+/// row for what follows it. Without this a long name makes the whole panel
+/// wider than the screen.
+pub fn short_chip(ui: &mut egui::Ui, on: bool, text: &str, after: f32) -> egui::Response {
+    let room = (ui.available_width() - after).max(40.0);
+    ui.scope(|ui| {
+        ui.set_max_width(room);
+        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+        chip(ui, on, text)
+    })
+    .inner
+}
+
+/// A drop-down `width` wide whatever it shows: long text is cut short.
+pub fn short_combo<R>(ui: &mut egui::Ui, salt: impl std::hash::Hash, shown: impl Into<egui::WidgetText>, width: f32, menu: impl FnOnce(&mut egui::Ui) -> R) -> egui::InnerResponse<Option<R>> {
+    ui.scope(|ui| {
+        ui.set_max_width(width);
+        egui::ComboBox::from_id_salt(salt).selected_text(shown).width(width).truncate().show_ui(ui, menu)
+    })
+    .inner
 }
 
 /// One of several choices as chips: sets `current` to `value` when tapped.
@@ -220,6 +242,26 @@ pub fn accent(text: impl Into<String>) -> egui::RichText {
 /// Primary (orange) button.
 pub fn primary(text: &str) -> egui::Button<'static> {
     egui::Button::new(egui::RichText::new(text.to_owned()).color(Color32::BLACK)).fill(ORANGE).stroke(Stroke::NONE)
+}
+
+/// Two columns side by side: a list `width` wide, and what is open in it in
+/// the room left. Like [`egui::Ui::columns`], but not equal halves.
+pub fn list_and_entry<R>(ui: &mut egui::Ui, width: f32, add: impl FnOnce(&mut [egui::Ui]) -> R) -> R {
+    const GAP: f32 = 16.0;
+    let top = ui.cursor().min;
+    let all = ui.available_width();
+    let widths = [width, (all - width - GAP).max(0.0)];
+    let mut columns = [0.0, width + GAP].into_iter().zip(widths).map(|(x, w)| {
+        let rect = egui::Rect::from_min_max(top + egui::vec2(x, 0.0), egui::pos2(top.x + x + w, ui.max_rect().bottom()));
+        let mut c = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::top_down_justified(egui::Align::LEFT)));
+        c.set_width(w);
+        c
+    });
+    let mut columns = [columns.next().unwrap(), columns.next().unwrap()];
+    let out = add(&mut columns);
+    let height = columns[0].min_size().y.max(columns[1].min_size().y);
+    ui.advance_cursor_after_rect(egui::Rect::from_min_size(top, egui::vec2(all, height)));
+    out
 }
 
 /// How far in from an edge a scroll area may end and still get its bar on

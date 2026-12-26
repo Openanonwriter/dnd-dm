@@ -1,0 +1,135 @@
+# The SRD's lifestyles and downtime activities (System Reference Document 5.1).
+# See dnd_core::downtime; a book's activities go in a pack's own downtime.toml.
+
+[[lifestyles]]
+id = "wretched"
+name = "Wretched"
+per_day = ""
+description = '''
+Wretched. You live in inhumane conditions. With no place to call home, you shelter wherever you can, sneaking into barns, huddling in old crates, and relying on the good graces of people better off than you. A wretched lifestyle presents abundant dangers. Violence, disease, and hunger follow you wherever you go. Other wretched people covet your armor, weapons, and adventuring gear, which represent a fortune by their standards. You are beneath the notice of most people.'''
+
+[[lifestyles]]
+id = "squalid"
+name = "Squalid"
+per_day = "1 sp"
+description = '''
+Squalid. You live in a leaky stable, a mud-floored hut just outside town, or a vermin-infested boarding house in the worst part of town. You have shelter from the elements, but you live in a desperate and often violent environment, in places rife with disease, hunger, and misfortune. You are beneath the notice of most people, and you have few legal protections. Most people at this lifestyle level have suffered some terrible setback. They might be disturbed, marked as exiles, or suffer from disease.'''
+
+[[lifestyles]]
+id = "poor"
+name = "Poor"
+per_day = "2 sp"
+description = '''
+Poor. A poor lifestyle means going without the comforts available in a stable community. Simple food and lodgings, threadbare clothing, and unpredictable conditions result in a sufficient, though probably unpleasant, experience. Your accommodations might be a room in a flophouse or in the common room above a tavern. You benefit from some legal protections, but you still have to contend with violence, crime, and disease. People at this lifestyle level tend to be unskilled laborers, costermongers, peddlers, thieves, mercenaries, and other disreputable types.'''
+
+[[lifestyles]]
+id = "modest"
+name = "Modest"
+per_day = "1 gp"
+description = '''
+Modest. A modest lifestyle keeps you out of the slums and ensures that you can maintain your equipment. You live in an older part of town, renting a room in a boarding house, inn, or temple. You don't go hungry or thirsty, and your living conditions are clean, if simple. Ordinary people living modest lifestyles include soldiers with families, laborers, students, priests, hedge wizards, and the like.'''
+
+[[lifestyles]]
+id = "comfortable"
+name = "Comfortable"
+per_day = "2 gp"
+description = '''
+Comfortable. Choosing a comfortable lifestyle means that you can afford nicer clothing and can easily maintain your equipment. You live in a small cottage in a middle-class neighborhood or in a private room at a fine inn. You associate with merchants, skilled tradespeople, and military officers.'''
+
+[[lifestyles]]
+id = "wealthy"
+name = "Wealthy"
+per_day = "4 gp"
+description = '''
+Wealthy. Choosing a wealthy lifestyle means living a life of luxury, though you might not have achieved the social status associated with the old money of nobility or royalty. You live a lifestyle comparable to that of a highly successful merchant, a favored servant of the royalty, or the owner of a few small businesses. You have respectable lodgings, usually a spacious home in a good part of town or a comfortable suite at a fine inn. You likely have a small staff of servants.'''
+
+[[lifestyles]]
+id = "aristocratic"
+name = "Aristocratic"
+per_day = "10 gp"
+# the SRD says "10 gp minimum"
+description = '''
+Aristocratic. You live a life of plenty and comfort. You move in circles populated by the most powerful people in the community. You have excellent lodgings, perhaps a townhouse in the nicest part of town or rooms in the finest inn. You dine at the best restaurants, retain the most skilled and fashionable tailor, and have servants attending to your every need. You receive invitations to the social gatherings of the rich and powerful, and spend evenings in the company of politicians, guild leaders, high priests, and nobility. You must also contend with the highest levels of deceit and treachery. The wealthier you are, the greater the chance you will be drawn into political intrigue as a pawn or participant.'''
+
+[[activities]]
+id = "crafting"
+name = "Crafting"
+kind = "craft"
+progress = "5 gp"
+materials = 0.5
+covers = "modest"
+halves = "comfortable"
+summary = "Make a nonmagical object: 5 gp of its value a day, materials half its value."
+description = '''
+You can craft nonmagical objects, including adventuring equipment and works of art. You must be proficient with tools related to the object you are trying to create (typically artisan's tools). You might also need access to special materials or locations necessary to create it.
+
+For example, someone proficient with smith's tools needs a forge in order to craft a sword or suit of armor.
+
+For every day of downtime you spend crafting, you can craft one or more items with a total market value not exceeding 5 gp, and you must expend raw materials worth half the total market value. If something you want to craft has a market value greater than 5 gp, you make progress every day in 5-gp increments until you reach the market value of the item.
+
+For example, a suit of plate armor (market value 1,500 gp) takes 300 days to craft by yourself.
+
+Multiple characters can combine their efforts toward the crafting of a single item, provided that the characters all have proficiency with the requisite tools and are working together in the same place. Each character contributes 5 gp worth of effort for every day spent helping to craft the item. For example, three characters with the requisite tool proficiency and the proper facilities can craft a suit of plate armor in 100 days, at a total cost of 750 gp.
+
+While crafting, you can maintain a modest lifestyle without having to pay 1 gp per day, or a comfortable lifestyle at half the normal cost.'''
+
+[[activities]]
+id = "profession"
+name = "Practicing a Profession"
+kind = "profession"
+covers = "modest"
+covers_guild = "comfortable"
+covers_performer = "wealthy"
+summary = "Work pays a modest lifestyle (comfortable in an organization, wealthy with Performance)."
+description = '''
+You can work between adventures, allowing you to maintain a modest lifestyle without having to pay 1 gp per day. This benefit lasts as long you continue to practice your profession.
+
+If you are a member of an organization that can provide gainful employment, such as a temple or a thieves' guild, you earn enough to support a comfortable lifestyle instead.
+
+If you have proficiency in the Performance skill and put your performance skill to use during your downtime, you earn enough to support a wealthy lifestyle instead.'''
+
+[[activities]]
+id = "recuperating"
+name = "Recuperating"
+kind = "recuperate"
+days = 3
+check = "save:con"
+dc = 15
+summary = "After 3 days, a DC 15 Constitution save against an injury, disease or poison."
+description = '''
+You can use downtime between adventures to recover from a debilitating injury, disease, or poison.
+
+After three days of downtime spent recuperating, you can make a DC 15 Constitution saving throw. On a successful save, you can choose one of the following results:
+
+- End one effect on you that prevents you from regaining hit points.
+- For the next 24 hours, gain advantage on saving throws against one disease or poison currently affecting you.'''
+
+[[activities]]
+id = "researching"
+name = "Researching"
+kind = "research"
+cost_per_day = "1 gp"
+summary = "1 gp a day; the DM says what is found and how long it takes."
+description = '''
+The time between adventures is a great chance to perform research, gaining insight into mysteries that have unfurled over the course of the campaign. Research can include poring over dusty tomes and crumbling scrolls in a library or buying drinks for the locals to pry rumors and gossip from their lips.
+
+When you begin your research, the GM determines whether the information is available, how many days of downtime it will take to find it, and whether there are any restrictions on your research (such as needing to seek out a specific individual, tome, or location). The GM might also require you to make one or more ability checks, such as an Intelligence (Investigation) check to find clues pointing toward the information you seek, or a Charisma (Persuasion) check to secure someone's aid. Once those conditions are met, you learn the information if it is available.
+
+For each day of research, you must spend 1 gp to cover your expenses.
+
+This cost is in addition to your normal lifestyle expenses.'''
+
+[[activities]]
+id = "training"
+name = "Training"
+kind = "train"
+days = 250
+cost_per_day = "1 gp"
+summary = "250 days and 1 gp a day with a teacher: a language or a tool."
+description = '''
+You can spend time between adventures learning a new language or training with a set of tools. Your GM might allow additional training options.
+
+First, you must find an instructor willing to teach you. The GM determines how long it takes, and whether one or more ability checks are required.
+
+The training lasts for 250 days and costs 1 gp per day. After you spend the requisite amount of time and money, you learn the new language or gain proficiency with the new tool.'''
+

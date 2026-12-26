@@ -1,0 +1,312 @@
+# Tools and kits from the SRD equipment tables: artisan's tools, gaming
+# sets, musical instruments and the other kits. Descriptions are the SRD's
+# own text where it has one.
+# Thieves' tools and the lute are in gear.toml.
+#
+# Proficiency with a tool adds your proficiency bonus to ability checks made
+# with it; each kind of tool is its own proficiency.
+
+# ------------------------------------------------------------ artisan's tools
+
+[[items]]
+id = "alchemists_supplies"
+name = "Alchemist's supplies"
+kind = "tool"
+cost = "50 gp"
+weight = 8.0
+description = '''
+These special tools include the items needed to pursue a craft or trade. The table shows examples of the most common types of tools, each providing items related to a single craft. Proficiency with a set of artisan's tools lets you add your proficiency bonus to any ability checks you make using the tools in your craft. Each type of artisan's tools requires a separate proficiency.'''
+
+[[items]]
+id = "brewers_supplies"
+name = "Brewer's supplies"
+kind = "tool"
+cost = "20 gp"
+weight = 9.0
+description = '''
+These special tools include the items needed to pursue a craft or trade. The table shows examples of the most common types of tools, each providing items related to a single craft. Proficiency with a set of artisan's tools lets you add your proficiency bonus to any ability checks you make using the tools in your craft. Each type of artisan's tools requires a separate proficiency.'''
+
+[[items]]
+id = "calligraphers_supplies"
+name = "Calligrapher's supplies"
+kind = "tool"
+cost = "10 gp"
+weight = 5.0
+description = '''
+These special tools include the items needed to pursue a craft or trade. The table shows examples of the most common types of tools, each providing items related to a single craft. Proficiency with a set of artisan's tools lets you add your proficiency bonus to any ability checks you make using the tools in your craft. Each type of artisan's tools requires a separate proficiency.'''
+
+[[items]]
+id = "carpenters_tools"
+name = "Carpenter's tools"
+kind = "tool"
+cost = "8 gp"
+weight = 6.0
+description = '''
+These special tools include the items needed to pursue a craft or trade. The table shows examples of the most common types of tools, each providing items related to a single craft. Proficiency with a set of artisan's tools lets you add your proficiency bonus to any ability checks you make using the tools in your craft. Each type of artisan's tools requires a separate proficiency.'''
+
+[[items]]
+id = "cartographers_tools"
+name = "Cartographer's tools"
+kind = "tool"
+cost = "15 gp"
+weight = 6.0
+description = '''
+These special tools include the items needed to pursue a craft or trade. The table shows examples of the most common types of tools, each providing items related to a single craft. Proficiency with a set of artisan's tools lets you add your proficiency bonus to any ability checks you make using the tools in your craft. Each type of artisan's tools requires a separate proficiency.'''
+
+[[items]]
+id = "cobblers_tools"
+name = "Cobbler's tools"
+kind = "tool"
+cost = "5 gp"
+weight = 5.0
+description = '''
+These special tools include the items needed to pursue a craft or trade. The table shows examples of the most common types of tools, each providing items related to a single craft. Proficiency with a set of artisan's tools lets you add your proficiency bonus to any ability checks you make using the tools in your craft. Each type of artisan's tools requires a separate proficiency.'''
+
+[[items]]
+id = "cooks_utensils"
+name = "Cook's utensils"
+kind = "tool"
+cost = "1 gp"
+weight = 8.0
+description = '''
+These special tools include the items needed to pursue a craft or trade. The table shows examples of the most common types of tools, each providing items related to a single craft. Proficiency with a set of artisan's tools lets you add your proficiency bonus to any ability checks you make using the tools in your craft. Each type of artisan's tools requires a separate proficiency.'''
+
+[[items]]
+id = "glassblowers_tools"
+name = "Glassblower's tools"
+kind = "tool"
+cost = "30 gp"
+weight = 5.0
+description = '''
+These special tools include the items needed to pursue a craft or trade. The table shows examples of the most common types of tools, each providing items related to a single craft. Proficiency with a set of artisan's tools lets you add your proficiency bonus to any ability checks you make using the tools in your craft. Each type of artisan's tools requires a separate proficiency.'''
+
+[[items]]
+id = "jewelers_tools"
+name = "Jeweler's tools"
+kind = "tool"
+cost = "25 gp"
+weight = 2.0
+description = '''
+These special tools include the items needed to pursue a craft or trade. The table shows examples of the most common types of tools, each providing items related to a single craft. Proficiency with a set of artisan's tools lets you add your proficiency bonus to any ability checks you make using the tools in your craft. Each type of artisan's tools requires a separate proficiency.'''
+
+[[items]]
+id = "leatherworkers_tools"
+name = "Leatherworker's tools"
+kind = "tool"
+cost = "5 gp"
+weight = 5.0
+description = '''
+These special tools include the items needed to pursue a craft or trade. The table shows examples of the most common types of tools, each providing items related to a single craft. Proficiency with a set of artisan's tools lets you add your proficiency bonus to any ability checks you make using the tools in your craft. Each type of artisan's tools requires a separate proficiency.'''
+
+[[items]]
+id = "masons_tools"
+name = "Mason's tools"
+kind = "tool"
+cost = "10 gp"
+weight = 8.0
+description = '''
+These special tools include the items needed to pursue a craft or trade. The table shows examples of the most common types of tools, each providing items related to a single craft. Proficiency with a set of artisan's tools lets you add your proficiency bonus to any ability checks you make using the tools in your craft. Each type of artisan's tools requires a separate proficiency.'''
+
+[[items]]
+id = "painters_supplies"
+name = "Painter's supplies"
+kind = "tool"
+cost = "10 gp"
+weight = 5.0
+description = '''
+These special tools include the items needed to pursue a craft or trade. The table shows examples of the most common types of tools, each providing items related to a single craft. Proficiency with a set of artisan's tools lets you add your proficiency bonus to any ability checks you make using the tools in your craft. Each type of artisan's tools requires a separate proficiency.'''
+
+[[items]]
+id = "potters_tools"
+name = "Potter's tools"
+kind = "tool"
+cost = "10 gp"
+weight = 3.0
+description = '''
+These special tools include the items needed to pursue a craft or trade. The table shows examples of the most common types of tools, each providing items related to a single craft. Proficiency with a set of artisan's tools lets you add your proficiency bonus to any ability checks you make using the tools in your craft. Each type of artisan's tools requires a separate proficiency.'''
+
+[[items]]
+id = "smiths_tools"
+name = "Smith's tools"
+kind = "tool"
+cost = "20 gp"
+weight = 8.0
+description = '''
+These special tools include the items needed to pursue a craft or trade. The table shows examples of the most common types of tools, each providing items related to a single craft. Proficiency with a set of artisan's tools lets you add your proficiency bonus to any ability checks you make using the tools in your craft. Each type of artisan's tools requires a separate proficiency.'''
+
+[[items]]
+id = "tinkers_tools"
+name = "Tinker's tools"
+kind = "tool"
+cost = "50 gp"
+weight = 10.0
+description = '''
+These special tools include the items needed to pursue a craft or trade. The table shows examples of the most common types of tools, each providing items related to a single craft. Proficiency with a set of artisan's tools lets you add your proficiency bonus to any ability checks you make using the tools in your craft. Each type of artisan's tools requires a separate proficiency.'''
+
+[[items]]
+id = "weavers_tools"
+name = "Weaver's tools"
+kind = "tool"
+cost = "1 gp"
+weight = 5.0
+description = '''
+These special tools include the items needed to pursue a craft or trade. The table shows examples of the most common types of tools, each providing items related to a single craft. Proficiency with a set of artisan's tools lets you add your proficiency bonus to any ability checks you make using the tools in your craft. Each type of artisan's tools requires a separate proficiency.'''
+
+[[items]]
+id = "woodcarvers_tools"
+name = "Woodcarver's tools"
+kind = "tool"
+cost = "1 gp"
+weight = 5.0
+description = '''
+These special tools include the items needed to pursue a craft or trade. The table shows examples of the most common types of tools, each providing items related to a single craft. Proficiency with a set of artisan's tools lets you add your proficiency bonus to any ability checks you make using the tools in your craft. Each type of artisan's tools requires a separate proficiency.'''
+
+# ---------------------------------------------------------------- gaming sets
+
+[[items]]
+id = "dice_set"
+name = "Dice set"
+kind = "tool"
+cost = "1 sp"
+weight = 0.0
+description = '''
+This item encompasses a wide range of game pieces, including dice and decks of cards (for games such as Three-Dragon Ante). A few common examples appear on the Tools table, but other kinds of gaming sets exist. If you are proficient with a gaming set, you can add your proficiency bonus to ability checks you make to play a game with that set. Each type of gaming set requires a separate proficiency.'''
+
+[[items]]
+id = "playing_card_set"
+name = "Playing card set"
+kind = "tool"
+cost = "5 sp"
+weight = 0.0
+description = '''
+This item encompasses a wide range of game pieces, including dice and decks of cards (for games such as Three-Dragon Ante). A few common examples appear on the Tools table, but other kinds of gaming sets exist. If you are proficient with a gaming set, you can add your proficiency bonus to ability checks you make to play a game with that set. Each type of gaming set requires a separate proficiency.'''
+
+# -------------------------------------------------------- musical instruments
+
+[[items]]
+id = "bagpipes"
+name = "Bagpipes"
+kind = "tool"
+cost = "30 gp"
+weight = 6.0
+description = '''
+Several of the most common types of musical instruments are shown on the table as examples. If you have proficiency with a given musical instrument, you can add your proficiency bonus to any ability checks you make to play music with the instrument. A bard can use a musical instrument as a spellcasting focus. Each type of musical instrument requires a separate proficiency.'''
+
+[[items]]
+id = "drum"
+name = "Drum"
+kind = "tool"
+cost = "6 gp"
+weight = 3.0
+description = '''
+Several of the most common types of musical instruments are shown on the table as examples. If you have proficiency with a given musical instrument, you can add your proficiency bonus to any ability checks you make to play music with the instrument. A bard can use a musical instrument as a spellcasting focus. Each type of musical instrument requires a separate proficiency.'''
+
+[[items]]
+id = "dulcimer"
+name = "Dulcimer"
+kind = "tool"
+cost = "25 gp"
+weight = 10.0
+description = '''
+Several of the most common types of musical instruments are shown on the table as examples. If you have proficiency with a given musical instrument, you can add your proficiency bonus to any ability checks you make to play music with the instrument. A bard can use a musical instrument as a spellcasting focus. Each type of musical instrument requires a separate proficiency.'''
+
+[[items]]
+id = "flute"
+name = "Flute"
+kind = "tool"
+cost = "2 gp"
+weight = 1.0
+description = '''
+Several of the most common types of musical instruments are shown on the table as examples. If you have proficiency with a given musical instrument, you can add your proficiency bonus to any ability checks you make to play music with the instrument. A bard can use a musical instrument as a spellcasting focus. Each type of musical instrument requires a separate proficiency.'''
+
+[[items]]
+id = "horn"
+name = "Horn"
+kind = "tool"
+cost = "3 gp"
+weight = 2.0
+description = '''
+Several of the most common types of musical instruments are shown on the table as examples. If you have proficiency with a given musical instrument, you can add your proficiency bonus to any ability checks you make to play music with the instrument. A bard can use a musical instrument as a spellcasting focus. Each type of musical instrument requires a separate proficiency.'''
+
+[[items]]
+id = "lyre"
+name = "Lyre"
+kind = "tool"
+cost = "30 gp"
+weight = 2.0
+description = '''
+Several of the most common types of musical instruments are shown on the table as examples. If you have proficiency with a given musical instrument, you can add your proficiency bonus to any ability checks you make to play music with the instrument. A bard can use a musical instrument as a spellcasting focus. Each type of musical instrument requires a separate proficiency.'''
+
+[[items]]
+id = "pan_flute"
+name = "Pan flute"
+kind = "tool"
+cost = "12 gp"
+weight = 2.0
+description = '''
+Several of the most common types of musical instruments are shown on the table as examples. If you have proficiency with a given musical instrument, you can add your proficiency bonus to any ability checks you make to play music with the instrument. A bard can use a musical instrument as a spellcasting focus. Each type of musical instrument requires a separate proficiency.'''
+
+[[items]]
+id = "shawm"
+name = "Shawm"
+kind = "tool"
+cost = "2 gp"
+weight = 1.0
+description = '''
+Several of the most common types of musical instruments are shown on the table as examples. If you have proficiency with a given musical instrument, you can add your proficiency bonus to any ability checks you make to play music with the instrument. A bard can use a musical instrument as a spellcasting focus. Each type of musical instrument requires a separate proficiency.'''
+
+[[items]]
+id = "viol"
+name = "Viol"
+kind = "tool"
+cost = "30 gp"
+weight = 1.0
+description = '''
+Several of the most common types of musical instruments are shown on the table as examples. If you have proficiency with a given musical instrument, you can add your proficiency bonus to any ability checks you make to play music with the instrument. A bard can use a musical instrument as a spellcasting focus. Each type of musical instrument requires a separate proficiency.'''
+
+# ----------------------------------------------------------------- other kits
+
+[[items]]
+id = "disguise_kit"
+name = "Disguise kit"
+kind = "tool"
+cost = "25 gp"
+weight = 3.0
+description = '''
+This pouch of cosmetics, hair dye, and small props lets you create disguises that change your physical appearance. Proficiency with this kit lets you add your proficiency bonus to any ability checks you make to create a visual disguise.'''
+
+[[items]]
+id = "forgery_kit"
+name = "Forgery kit"
+kind = "tool"
+cost = "15 gp"
+weight = 5.0
+description = '''
+This small box contains a variety of papers and parchments, pens and inks, seals and sealing wax, gold and silver leaf, and other supplies necessary to create convincing forgeries of physical documents. Proficiency with this kit lets you add your proficiency bonus to any ability checks you make to create a physical forgery of a document.'''
+
+[[items]]
+id = "herbalism_kit"
+name = "Herbalism kit"
+kind = "tool"
+cost = "5 gp"
+weight = 3.0
+description = '''
+This kit contains a variety of instruments such as clippers, mortar and pestle, and pouches and vials used by herbalists to create remedies and potions. Proficiency with this kit lets you add your proficiency bonus to any ability checks you make to identify or apply herbs. Also, proficiency with this kit is required to create antitoxin and potions of healing.'''
+
+[[items]]
+id = "navigators_tools"
+name = "Navigator's tools"
+kind = "tool"
+cost = "25 gp"
+weight = 2.0
+description = '''
+This set of instruments is used for navigation at sea. Proficiency with navigator's tools lets you chart a ship's course and follow navigation charts. In addition, these tools allow you to add your proficiency bonus to any ability check you make to avoid getting lost at sea.'''
+
+[[items]]
+id = "poisoners_kit"
+name = "Poisoner's kit"
+kind = "tool"
+cost = "50 gp"
+weight = 2.0
+description = '''
+A poisoner's kit includes the vials, chemicals, and other equipment necessary for the creation of poisons. Proficiency with this kit lets you add your proficiency bonus to any ability checks you make to craft or use poisons.'''

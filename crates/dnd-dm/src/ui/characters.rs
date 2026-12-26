@@ -2,6 +2,7 @@
 
 use crate::app::DmApp;
 use crate::ui::{bonus, checked_combo, entry_combo, flag, heading, BAD};
+use crate::ui::roll_asks::clickable;
 use dnd_core::requirements::{self, reasons, Area};
 use dnd_core::model::*;
 use dnd_core::{derive, Library, Sheet};
@@ -17,6 +18,7 @@ pub enum Tab {
     Modifiers,
     Notes,
     PlayerNotes,
+    Model,
 }
 
 #[derive(Default)]
@@ -34,6 +36,8 @@ pub struct CharState {
     pub spell_filter: String,
     pub show_trace: bool,
     pub confirm_delete: bool,
+    /// Loaded photos the players sent.
+    pub photos: crate::ui::tarot::Textures,
     /// A new character goes in the roster only, not the campaign.
     pub create_outside: bool,
     /// Starting-equipment picks on the Build tab, and the character they are for.
@@ -41,6 +45,52 @@ pub struct CharState {
     /// The weapon picked for each "a martial weapon" in that equipment (blank = not picked).
     pub gear_weapons: Vec<String>,
     pub gear_for: String,
+    pub model: dnd_mapview::model3d::Viewer,
+    /// The player's note a link was followed to.
+    pub note_open: Option<String>,
+}
+
+/// A button for the character sheet of each book this campaign uses that has
+/// one of its own.
+fn book_sheet_buttons(ui: &mut egui::Ui, app: &mut DmApp, id: &str) {
+    let names: Vec<String> = {
+        let w = app.world.read().unwrap();
+        w.library.sheets_on(&w.library.off_packs(&w.campaign.settings)).iter().map(|b| b.name.clone()).collect()
+    };
+    for name in names {
+        if ui.button(format!("📄 {name}")).on_hover_text("The character on the book's own sheet, to print or save as a PDF").clicked() {
+            export_sheet(app, id, &Character::slug(&name), None);
+        }
+    }
+}
+
+/// Write one of a character's printable pages to the exports folder and open
+/// it: the sheet, the sheet with the cheat sheet, the action economy page, or
+/// (no `kind`) the book's sheet whose name makes `suffix`.
+fn export_sheet(app: &mut DmApp, id: &str, suffix: &str, kind: Option<usize>) {
+    let html = {
+        let w = app.world.read().unwrap();
+        let ch = w.character_anywhere(id);
+        let photo = ch.and_then(|c| w.portrait_path(c)).and_then(|p| std::fs::read(p).ok()).map(|b| dnd_core::classic_sheet::picture_src("image/png", &b));
+        w.sheet(id).and_then(|s| match kind {
+            None => {
+                let book = w.library.sheets_on(&w.library.off_packs(&w.campaign.settings)).into_iter().find(|b| Character::slug(&b.name) == suffix)?;
+                Some(dnd_core::book_sheet::book_sheet_html(book, &s, ch, photo.as_deref(), &w.library))
+            }
+            Some(0) => Some(dnd_core::classic_sheet::classic_sheet_html(&s, ch, photo.as_deref(), &w.library)),
+            Some(1) => Some(dnd_core::classic_sheet::classic_sheet_with_cheat_sheet_html(&s, ch, photo.as_deref(), &w.library)),
+            Some(_) => Some(dnd_core::action_economy::action_economy_html(&s, &w.library)),
+        })
+    };
+    let Some(html) = html else { return };
+    let path = app.paths.exports_dir.join(format!("{id}_{suffix}.html"));
+    match std::fs::write(&path, html) {
+        Ok(()) => {
+            let _ = open::that(&path);
+            app.set_status(format!("Exported {}", path.display()), false);
+        }
+        Err(e) => app.set_status(format!("Export failed: {e}"), true),
+    }
 }
 
 pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
@@ -49,7 +99,7 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
         type Row = (String, String, String);
         let (here, others): (Vec<Row>, Vec<Row>) = {
             let w = app.world.read().unwrap();
-            let off = &w.campaign.settings.excluded_packs;
+            let off = &w.library.off_packs(&w.campaign.settings);
             let row = |c: &Character| {
                 let s = derive(c, &w.library);
                 // a mark for a character using content this campaign leaves out
@@ -58,6 +108,9 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
             };
             (w.campaign.characters.iter().map(row).collect(), w.roster.iter().map(row).collect())
         };
+        // the "Not in this campaign" list folded away (kept in view.toml)
+        let hidden = app.prefs.hide_other_characters;
+        let mut toggle = false;
         crate::ui::theme::edge_scroll(ui, egui::ScrollArea::vertical().max_height(ui.available_height() - 150.0), |ui| {
             let none = app.no_campaign;
             if none {
@@ -76,9 +129,15 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
             }
             if !others.is_empty() && !none {
                 ui.add_space(8.0);
-                ui.label(egui::RichText::new("Not in this campaign").strong()).on_hover_text("Every other character you have: in other campaigns, or in none. Pick one to edit it or add it to this campaign.");
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(egui::RichText::new("Not in this campaign").strong()).on_hover_text("Every other character you have: in other campaigns, or in none. Pick one to edit it or add it to this campaign.");
+                    let (label, tip) = if hidden { (format!("Show ({})", others.len()), "Show the characters not in this campaign") } else { ("Hide".to_string(), "Hide the characters not in this campaign; the app remembers") };
+                    if ui.small_button(label).on_hover_text(tip).clicked() {
+                        toggle = true;
+                    }
+                });
             }
-            if !others.is_empty() {
+            if !others.is_empty() && (none || !hidden) {
                 for (id, name, sub) in &others {
                     if crate::ui::theme::chip(ui, app.characters.selected.as_deref() == Some(id.as_str()), format!("{name}\n{sub}")).clicked() {
                         pick = Some(id.clone());
@@ -90,6 +149,10 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
                 app.characters.confirm_delete = false;
             }
         });
+        if toggle {
+            app.prefs.hide_other_characters = !hidden;
+            app.prefs.save(&app.paths.root);
+        }
         ui.separator();
         ui.add(crate::ui::theme::line_edit(&mut app.characters.new_name).hint_text("New character name").desired_width(f32::INFINITY));
         if !app.no_campaign {
@@ -143,9 +206,25 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
                 }
             }
         }); }
+        if member {
+            build_row(app, ui, &id);
+            crate::ui::death::chance_row(ui, &mut app.world.write().unwrap(), &id);
+        }
+        photo_row(app, ui, &id);
+        // an STL dropped on the window is this character's model
+        if let Some(file) = ui.ctx().input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).find(|f| dnd_core::stl::is_stl(f))) {
+            let done = app.world.write().unwrap().set_model(&id, &file);
+            match done {
+                Ok(()) => app.set_status("3D model saved with the character".to_string(), false),
+                Err(e) => app.set_status(e, true),
+            }
+            app.characters.tab = Tab::Model;
+        }
         // in a narrow window (or with Windows display scaling) the buttons go
         // on their own row instead of covering the tabs
-        let narrow = ui.available_width() < 840.0;
+        let narrow = ui.available_width() < 1400.0;
+        // a book's own sheet is one button more
+        let books_below = ui.available_width() < 1650.0;
         ui.horizontal_wrapped(|ui| {
             for (t, l) in [
                 (Tab::Build, "Build"),
@@ -155,6 +234,7 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
                 (Tab::Modifiers, "Modifiers"),
                 (Tab::Notes, "Notes & State"),
                 (Tab::PlayerNotes, "Player's notes"),
+                (Tab::Model, "3D model"),
             ] {
                 crate::ui::theme::choice(ui, &mut app.characters.tab, t, l);
             }
@@ -165,6 +245,7 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
                 if app.characters.confirm_delete {
                     if ui.button("Delete for good").on_hover_text("Every campaign loses this character, and its file is deleted").clicked() {
                         let mut w = app.world.write().unwrap();
+                        w.clear_portrait(&id);
                         w.campaign.characters.retain(|c| c.id != id);
                         w.roster.retain(|c| c.id != id);
                         w.campaign.log(format!("character '{id}' deleted"));
@@ -187,34 +268,17 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
                 // the character laid out like the usual three-page 5E sheet,
                 // alone or with every feature and spell in full after it, and
                 // the one page of what it can do in a fight
-                let classic = [
-                    ("📄 Character sheet", "The character on the classic three-page 5E sheet layout, to print or save as a PDF", "5e_sheet", 0),
-                    ("📄 Character sheet + cheat sheet", "The character sheet, then every feature and spell in full (with every spell a cleric or druid can prepare)", "5e_sheet_and_cheat_sheet", 1),
-                    ("⚔ Action economy", "One page for a fight: AC, speed and spellcasting on top, then actions (with weapons), bonus actions, reactions, free actions and combat features", "action_economy", 2),
-                ];
-                for (label, hover, suffix, kind) in classic {
-                    if !ui.button(label).on_hover_text(hover).clicked() {
-                        continue;
+                for (label, hover, suffix, kind) in [
+                    ("📄 Character sheet", "The character on the classic three-page 5E sheet layout, to print or save as a PDF", "sheet", Some(0)),
+                    ("📄 Character sheet + cheat sheet", "The character sheet, then every feature and spell in full (with every spell a cleric or druid can prepare)", "sheet_and_cheat_sheet", Some(1)),
+                    ("⚔ Action economy", "One page for a fight: AC, speed and spellcasting on top, then actions (with weapons), bonus actions, reactions, free actions and combat features", "action_economy", Some(2)),
+                ] {
+                    if ui.button(label).on_hover_text(hover).clicked() {
+                        export_sheet(app, &id, suffix, kind);
                     }
-                    let html = {
-                        let w = app.world.read().unwrap();
-                        let ch = w.character_anywhere(&id);
-                        w.sheet(&id).map(|s| match kind {
-                            0 => dnd_core::classic_sheet::classic_sheet_html(&s, ch, None, &w.library),
-                            1 => dnd_core::classic_sheet::classic_sheet_with_cheat_sheet_html(&s, ch, None, &w.library),
-                            _ => dnd_core::action_economy::action_economy_html(&s, &w.library),
-                        })
-                    };
-                    if let Some(html) = html {
-                        let path = app.paths.exports_dir.join(format!("{id}_{suffix}.html"));
-                        match std::fs::write(&path, html) {
-                            Ok(()) => {
-                                let _ = open::that(&path);
-                                app.set_status(format!("Exported {}", path.display()), false);
-                            }
-                            Err(e) => app.set_status(format!("Export failed: {e}"), true),
-                        }
-                    }
+                }
+                if !books_below {
+                    book_sheet_buttons(ui, app, &id);
                 }
                 if ui.button("Save .toml").clicked() {
                     let res = {
@@ -231,6 +295,10 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
                     }
                 }
             });
+            if books_below {
+                ui.end_row();
+                book_sheet_buttons(ui, app, &id);
+            }
         });
         ui.separator();
         if app.characters.selected.is_none() {
@@ -240,8 +308,14 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
         let world = app.world.clone();
         let mut w = world.write().unwrap();
         let w = &mut *w;
+        let mut journal = w.journal_info(&id);
+        if w.campaign.character(&id).is_none() {
+            journal.given.clear();
+        }
+        let model = w.character_anywhere(&id).and_then(|c| w.model_path(c));
         let lib = &w.library;
-        let off = w.campaign.settings.excluded_packs.clone();
+        let off = w.library.off_packs(&w.campaign.settings);
+        let scenes = w.campaign.settings.death_scenes.clone();
         let found = match w.campaign.characters.iter_mut().find(|c| c.id == id) {
             Some(c) => Some(c),
             None => w.roster.iter_mut().find(|c| c.id == id),
@@ -256,13 +330,111 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
             Tab::Sheet => sheet_tab(ui, ch, lib, &mut app.characters),
             Tab::Inventory => inventory_tab(ui, ch, lib, &mut app.characters),
             Tab::Spells => spells_tab(ui, ch, lib, &mut app.characters),
-            Tab::Modifiers => modifiers_tab(ui, ch),
-            Tab::Notes => notes_tab(ui, ch, lib),
-            Tab::PlayerNotes => player_notes_tab(ui, ch),
+            Tab::Modifiers => modifiers_tab(ui, ch, &weapon_groups(lib)),
+            Tab::Notes => notes_tab(ui, ch, lib, &scenes),
+            Tab::Model => {
+                app.characters.model.show(ui, model.as_deref(), &mut ch.model);
+                ui.label(crate::ui::theme::muted(if ch.model.is_none() { "Drop an STL file on this window to give this character a 3D model, the kind made for printing miniatures." } else { "Drop another STL file on this window to change it." }));
+            }
+            Tab::PlayerNotes => {
+                player_notes_tab(ui, ch, &journal, &mut app.characters.note_open);
+                journal_view(ui, ch, &journal, &mut app.characters.note_open);
+            }
         });
         if *ch != before {
+            let on = |c: &Character| c.conditions.iter().any(|x| x == "concentrating");
+            let lost = on(&before) && !on(ch);
+            // a level put in by hand is one the player no longer has to take
+            ch.level_ups = ch.level_ups.saturating_sub(ch.total_level().saturating_sub(before.total_level()));
             w.revision += 1;
+            // unticked here: their spell ends, and their token knows
+            if let Some(c) = w.pc_combatant(&id).filter(|_| lost) {
+                let _ = w.end_concentration(&c);
+            }
         }
+    });
+}
+
+/// Who may change the character's build, and levels for its player to take.
+fn build_row(app: &mut DmApp, ui: &mut egui::Ui, id: &str) {
+    let Some((locked, played, level, waiting, player)) = app.world.read().unwrap().campaign.character(id).map(|c| (c.locked, c.played, c.total_level(), c.level_ups, c.player.clone())) else { return };
+    let who = if player.is_empty() { "Its player".to_string() } else { player };
+    let mut lock = None;
+    let mut give = None;
+    ui.horizontal_wrapped(|ui| {
+        if locked {
+            ui.label(egui::RichText::new("🔒 Build locked").strong());
+            if ui.button("🔓 Unlock").on_hover_text(format!("Let {who} change race, class, scores and the rest in their app, to fix a mistake. Items, coins, wounds and level stay. It locks again at the next Start game, or when you lock it.")).clicked() {
+                lock = Some(false);
+            }
+        } else {
+            let (text, tip) = if played { ("🔓 Build unlocked", format!("{who} can change it in their app until you lock it, or until the next Start game")) } else { ("🔓 Not locked yet", "Locks by itself when you press Start game on the Dashboard".to_string()) };
+            ui.label(egui::RichText::new(text).weak()).on_hover_text(tip);
+            if ui.button("🔒 Lock").on_hover_text("From now on only you change the build").clicked() {
+                lock = Some(true);
+            }
+        }
+        ui.separator();
+        let tip = format!("{who} gets a message in their app to level up, and picks what level {} brings there", level + waiting + 1);
+        if ui.add_enabled(level + waiting < 20, crate::ui::theme::primary("⬆ Level Up")).on_hover_text(tip).clicked() {
+            give = Some(true);
+        }
+        if waiting > 0 {
+            let n = if waiting == 1 { String::new() } else { format!(" ({waiting} levels)") };
+            ui.label(egui::RichText::new(format!("Waiting for {who} to take level {}{n}", level + waiting)).color(crate::ui::theme::ORANGE));
+            if ui.button("Take back").clicked() {
+                give = Some(false);
+            }
+        }
+    });
+    if lock.is_none() && give.is_none() {
+        return;
+    }
+    let mut w = app.world.write().unwrap();
+    if let Some(l) = lock {
+        w.lock_build(id, l);
+    }
+    if let Some(g) = give {
+        if let Err(e) = w.offer_level(id, g) {
+            drop(w);
+            app.set_status(e, true);
+        }
+    }
+}
+
+/// The photo the character's player sent from their app, if any: small, big
+/// while the pointer is on it, with a way to make a token of it.
+fn photo_row(app: &mut DmApp, ui: &mut egui::Ui, id: &str) {
+    let (path, name) = {
+        let w = app.world.read().unwrap();
+        let Some(ch) = w.character_anywhere(id) else { return };
+        let Some(path) = w.portrait_path(ch) else { return };
+        (path, ch.name.clone())
+    };
+    let tex = app.characters.photos.get(ui.ctx(), &path);
+    ui.horizontal(|ui| {
+        match &tex {
+            Some(t) => {
+                let fit = |side: f32| t.size_vec2() * (side / t.size_vec2().max_elem());
+                ui.add(egui::Image::new(t).fit_to_exact_size(fit(72.0)).corner_radius(4.0)).on_hover_ui(|ui| {
+                    ui.add(egui::Image::new(t).fit_to_exact_size(fit(420.0)));
+                });
+            }
+            None => {
+                ui.colored_label(BAD, "The photo can't be shown");
+            }
+        }
+        ui.vertical(|ui| {
+            ui.label(crate::ui::theme::muted("Photo from the player's app"));
+            if tex.is_some() && ui.button("Make a token").on_hover_text("Fit this photo in a circle, for this character on the map").clicked() {
+                crate::ui::content::flush(app);
+                app.content.tokens = true;
+                app.content.error.clear();
+                app.content.token_added.clear();
+                app.content.maker.open_for(path.clone(), &name);
+                app.view = crate::app::View::Content;
+            }
+        });
     });
 }
 
@@ -831,7 +1003,7 @@ fn pick_rows(ui: &mut egui::Ui, salt: &str, fixed: &[(String, String)], slots: &
     Some(rows)
 }
 
-fn stat_box(ui: &mut egui::Ui, label: &str, value: &str, sub: &str) {
+fn stat_box(ui: &mut egui::Ui, label: &str, value: &str, sub: &str) -> egui::Response {
     // a fixed-width tile, so a row of them wraps instead of each one
     // stretching across the panel; long breakdowns are cut with a tooltip
     let r = egui::Frame::new().fill(crate::ui::theme::CARD).corner_radius(crate::ui::theme::R_CARD).inner_margin(7.0).show(ui, |ui| {
@@ -854,6 +1026,7 @@ fn stat_box(ui: &mut egui::Ui, label: &str, value: &str, sub: &str) {
         other => other,
     };
     dnd_mapview::help::term_in_corner(ui, r.response.rect, key);
+    r.response
 }
 
 fn sheet_tab(ui: &mut egui::Ui, ch: &mut Character, lib: &Library, st: &mut CharState) {
@@ -878,7 +1051,11 @@ fn sheet_tab(ui: &mut egui::Ui, ch: &mut Character, lib: &Library, st: &mut Char
     for row in tiles.chunks(per_row) {
         ui.horizontal(|ui| {
             for (label, value, sub) in row {
-                stat_box(ui, label, value, sub);
+                let r = stat_box(ui, label, value, sub);
+                // the six abilities are checks to ask for
+                if label.len() == 3 {
+                    clickable(ui, r, &ch.id, &format!("check:{}", label.to_lowercase()));
+                }
             }
         });
     }
@@ -922,8 +1099,8 @@ fn sheet_tab(ui: &mut egui::Ui, ch: &mut Character, lib: &Library, st: &mut Char
         for sv in &s.saves {
             ui.horizontal_wrapped(|ui| {
                 ui.label(if sv.proficient { "⏺" } else { "○" });
-                ui.label(format!("{:<13}", sv.name));
-                ui.label(egui::RichText::new(bonus(sv.bonus)).strong());
+                let r = ui.label(format!("{:<13}", sv.name)) | ui.label(egui::RichText::new(bonus(sv.bonus)).strong());
+                clickable(ui, r, &ch.id, &format!("save:{}", sv.key));
                 if !sv.notes.is_empty() {
                     ui.label(egui::RichText::new(sv.notes.join("; ")).weak().small());
                 }
@@ -985,7 +1162,30 @@ fn sheet_tab(ui: &mut egui::Ui, ch: &mut Character, lib: &Library, st: &mut Char
         heading(ui, "Proficiencies");
         ui.label(format!("Armor: {}", s.proficiencies.armor.join(", ")));
         ui.label(format!("Weapons: {}", s.proficiencies.weapons.join(", ")));
-        ui.label(format!("Tools: {}", s.proficiencies.tools.join(", ")));
+        if lib.tools.is_empty() {
+            ui.label(format!("Tools: {}", s.proficiencies.tools.join(", ")));
+        } else {
+            // a book's tool notes (Xanathar's) over each one it knows
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                ui.label("Tools: ");
+                for (i, t) in s.proficiencies.tools.iter().enumerate() {
+                    let sep = if i + 1 < s.proficiencies.tools.len() { ", " } else { "" };
+                    match lib.tools.find(t) {
+                        Some(info) => {
+                            ui.label(egui::RichText::new(t).underline()).on_hover_ui(|ui| {
+                                ui.set_max_width(420.0);
+                                ui.label(info.text());
+                            });
+                        }
+                        None => {
+                            ui.label(t.as_str());
+                        }
+                    }
+                    ui.label(sep);
+                }
+            });
+        }
         ui.label(format!("Languages: {}", s.proficiencies.languages.join(", ")));
         for (label, list) in [("Resistances", &s.damage_resistances), ("Immunities", &s.damage_immunities), ("Vulnerabilities", &s.damage_vulnerabilities)] {
             if !list.is_empty() {
@@ -1004,9 +1204,11 @@ fn sheet_tab(ui: &mut egui::Ui, ch: &mut Character, lib: &Library, st: &mut Char
         for sk in &s.skills {
             ui.horizontal_wrapped(|ui| {
                 ui.label(if sk.expertise { "★" } else if sk.proficient { "⏺" } else { "○" });
-                ui.label(format!("{} ({})", sk.name, sk.ability.to_uppercase()));
+                let r = ui.label(format!("{} ({})", sk.name, sk.ability.to_uppercase()));
+                clickable(ui, r, &ch.id, &format!("skill:{}", sk.key));
                 dnd_mapview::help::term(ui, &sk.key);
-                ui.label(egui::RichText::new(bonus(sk.bonus)).strong());
+                let r = ui.label(egui::RichText::new(bonus(sk.bonus)).strong());
+                clickable(ui, r, &ch.id, &format!("skill:{}", sk.key));
                 if !sk.notes.is_empty() {
                     ui.label(egui::RichText::new(sk.notes.join("; ")).weak().small());
                 }
@@ -1067,14 +1269,24 @@ fn inventory_tab(ui: &mut egui::Ui, ch: &mut Character, lib: &Library, st: &mut 
         }
     });
     heading(ui, "Inventory");
-    ui.label(egui::RichText::new(format!("Weight {} / {} lb", s.total_weight, s.carrying_capacity)).weak());
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new(format!("Weight {} / {} lb", s.total_weight, s.carrying_capacity)).weak());
+        let attuned = dnd_core::attunement::attuned(ch);
+        let text = format!("Attuned {attuned} / {}", dnd_core::attunement::LIMIT);
+        if attuned > dnd_core::attunement::LIMIT {
+            ui.colored_label(crate::ui::theme::BAD, text).on_hover_text("More than the rules allow: a player can't do this, but you can");
+        } else {
+            ui.label(egui::RichText::new(text).weak());
+        }
+    });
     let mut remove: Option<usize> = None;
     ui.label(egui::RichText::new("“Hidden” = fog of war for loot: the player app does not see the item at all (its bonuses still apply). DM notes are never sent to players.").weak().small());
-    egui::Grid::new("inv").striped(true).num_columns(9).spacing([10.0, 4.0]).show(ui, |ui| {
+    egui::Grid::new("inv").striped(true).num_columns(10).spacing([10.0, 4.0]).show(ui, |ui| {
         ui.label(egui::RichText::new("Item").weak());
         ui.label(egui::RichText::new("Qty").weak());
         ui.label(egui::RichText::new("Equipped").weak());
         ui.label(egui::RichText::new("Attuned").weak());
+        ui.label(egui::RichText::new("Curse").weak()).on_hover_text("A cursed item holds on to whoever attunes to it until you remove the curse");
         ui.label(egui::RichText::new("Hidden").weak());
         ui.label(egui::RichText::new("Wt").weak());
         ui.label(egui::RichText::new("Notes").weak());
@@ -1082,8 +1294,8 @@ fn inventory_tab(ui: &mut egui::Ui, ch: &mut Character, lib: &Library, st: &mut 
         ui.label("");
         ui.end_row();
         for (i, inv) in ch.inventory.iter_mut().enumerate() {
-            let item = if inv.custom { None } else { lib.items.get(&inv.item) };
-            let name = item.map(|x| x.name.clone()).unwrap_or_else(|| if inv.name.is_empty() { inv.item.clone() } else { inv.name.clone() });
+            let item = if inv.custom { None } else { lib.item_for(inv) };
+            let name = item.as_ref().map(|x| x.name.clone()).unwrap_or_else(|| if inv.name.is_empty() { inv.item.clone() } else { inv.name.clone() });
             ui.horizontal(|ui| {
                 let r = ui.label(&name);
                 if inv.equipped {
@@ -1092,14 +1304,54 @@ fn inventory_tab(ui: &mut egui::Ui, ch: &mut Character, lib: &Library, st: &mut 
                 if item.is_some() {
                     dnd_mapview::help::entry(ui, lib, Kind::Item, &inv.item);
                 }
+                // Flame Tongue, Armor +1…: which sword or armor it is
+                if let Some(m) = lib.items.get(&inv.item).filter(|m| !inv.custom && !m.base.trim().is_empty()) {
+                    let opts = lib.base_options(m);
+                    if opts.len() > 1 {
+                        let shown = opts.iter().find(|o| o.id == inv.base).map(|o| o.name.clone()).unwrap_or_else(|| "pick which…".into());
+                        egui::ComboBox::from_id_salt(("base", i))
+                            .selected_text(shown)
+                            .height(360.0)
+                            .show_ui(ui, |ui| {
+                                for o in &opts {
+                                    ui.selectable_value(&mut inv.base, o.id.clone(), &o.name);
+                                }
+                            })
+                            .response
+                            .on_hover_text("Which weapon or armor this magic item is. Its damage, AC and weight come from it.");
+                    }
+                }
+                // charges or a kit's uses left, a dawn owed, arrows left
+                let x = dnd_core::item_use::line_extras(lib, inv);
+                if let Some((left, max)) = x.charges {
+                    let mut l = left;
+                    if ui.add(egui::DragValue::new(&mut l).range(0..=max).suffix(format!("/{max}"))).on_hover_text("Charges (or uses) left in the one in hand").changed() {
+                        inv.spent = max - l;
+                    }
+                    if inv.dawn {
+                        ui.label("☀").on_hover_text(format!("A dawn has come: {} charges are owed. The player rolls them on their phone, or set them here.", x.regain));
+                    }
+                }
+                if let Some(n) = x.ammo {
+                    ui.label(egui::RichText::new(format!("{n} left")).weak());
+                }
             });
             ui.add(egui::DragValue::new(&mut inv.qty).range(0..=999));
-            let equippable = item.map(|x| x.weapon.is_some() || x.armor.is_some() || !x.modifiers.is_empty()).unwrap_or(true);
+            let equippable = item.as_ref().map(|x| x.weapon.is_some() || x.armor.is_some() || !x.modifiers.is_empty()).unwrap_or(true);
             ui.add_enabled(equippable, egui::Checkbox::new(&mut inv.equipped, ""));
-            let attunable = item.map(|x| x.requires_attunement).unwrap_or(false);
-            ui.add_enabled(attunable, egui::Checkbox::new(&mut inv.attuned, ""));
+            let attunable = item.as_ref().map(|x| x.requires_attunement).unwrap_or(false);
+            let by = item.as_ref().map(|x| x.attuned_by()).unwrap_or_default();
+            let r = ui.add_enabled(attunable, egui::Checkbox::new(&mut inv.attuned, ""));
+            if r.changed() && inv.attuned && (inv.cursed || item.as_ref().is_some_and(|x| x.is_cursed())) {
+                // attuning finds the curse out
+                inv.curse_known = true;
+            }
+            if !by.is_empty() {
+                r.on_hover_text(format!("Only {by} can attune to it"));
+            }
+            curse_cell(ui, inv, item.as_ref().is_some_and(|x| x.is_cursed()));
             ui.checkbox(&mut inv.hidden, "").on_hover_text("Hidden from the player app");
-            ui.label(format!("{}", item.map(|x| x.weight).unwrap_or(0.0) * inv.qty as f64));
+            ui.label(format!("{}", item.as_ref().map(|x| x.weight).unwrap_or(0.0) * inv.qty as f64));
             ui.add(crate::ui::theme::line_edit(&mut inv.notes).desired_width(160.0));
             ui.add(crate::ui::theme::line_edit(&mut inv.dm_notes).desired_width(160.0).hint_text("secret"));
             if ui.button("✖").clicked() {
@@ -1246,7 +1498,13 @@ fn spells_tab(ui: &mut egui::Ui, ch: &mut Character, lib: &Library, st: &mut Cha
     });
 }
 
-fn modifiers_tab(ui: &mut egui::Ui, ch: &mut Character) {
+/// The proficiencies of their own some weapons need (firearms), from the library.
+fn weapon_groups(lib: &dnd_core::Library) -> Vec<String> {
+    let set: std::collections::BTreeSet<String> = lib.items.values().filter_map(|i| i.weapon.as_ref()).map(|w| w.proficiency.trim().to_lowercase().replace(' ', "_")).filter(|g| !g.is_empty()).collect();
+    set.into_iter().collect()
+}
+
+fn modifiers_tab(ui: &mut egui::Ui, ch: &mut Character, weapon_groups: &[String]) {
     heading(ui, "Custom modifiers (DM / house rules / blessings)");
     ui.label(egui::RichText::new("Targets: ability.str, save.wis, save.all, skill.stealth, skill.all, ac, ac.base, hp.max, hp.per_level, initiative, speed, speed.fly, darkvision, attack.melee, attack.ranged, attack.all, damage.melee, damage.ranged, damage.all, spell.attack, spell.dc, passive.perception, proficiency_bonus, proficiency.skill.x / save.x / armor.x / weapon.x / tool.x / language.x, carrying_capacity — or any name of your own.").weak().small());
     ui.label(egui::RichText::new("Values are formulas: 2, -1, level, floor(level/2)+1, str_mod, pb, class.fighter.level, armored, 1d4. Conditions: level >= 5, armored, !shield, dex > str.").weak().small());
@@ -1276,9 +1534,18 @@ fn modifiers_tab(ui: &mut egui::Ui, ch: &mut Character) {
     if let Some(i) = remove {
         ch.modifiers.remove(i);
     }
-    if ui.button("➕ Add modifier").clicked() {
-        ch.modifiers.push(Modifier { target: "ac".into(), op: ModOp::Add, value: "1".into(), source: "DM".into(), ..Default::default() });
-    }
+    ui.horizontal_wrapped(|ui| {
+        if ui.button("➕ Add modifier").clicked() {
+            ch.modifiers.push(Modifier { target: "ac".into(), op: ModOp::Add, value: "1".into(), source: "DM".into(), ..Default::default() });
+        }
+        // weapons that need a proficiency of their own (firearms): the DM decides who has it
+        for group in weapon_groups {
+            let target = format!("proficiency.weapon.{group}");
+            if !ch.modifiers.iter().any(|m| m.target == target) && ui.button(format!("➕ Proficiency with {}", group.replace('_', " "))).on_hover_text("These weapons need a proficiency of their own: martial weapons doesn't cover them").clicked() {
+                ch.modifiers.push(Modifier { target, op: ModOp::Grant, value: "1".into(), source: "DM".into(), ..Default::default() });
+            }
+        }
+    });
     ui.add_space(6.0);
     ui.label(egui::RichText::new("Custom fields (anything else to track)").strong());
     let mut remove_key: Option<String> = None;
@@ -1303,7 +1570,7 @@ fn modifiers_tab(ui: &mut egui::Ui, ch: &mut Character) {
     }
 }
 
-fn notes_tab(ui: &mut egui::Ui, ch: &mut Character, lib: &Library) {
+fn notes_tab(ui: &mut egui::Ui, ch: &mut Character, lib: &Library, campaign_scenes: &dnd_core::scenes::DeathScenes) {
     heading(ui, "Conditions");
     // columns that line up, as many as fit
     let col = 150.0;
@@ -1311,7 +1578,7 @@ fn notes_tab(ui: &mut egui::Ui, ch: &mut Character, lib: &Library) {
     egui::Grid::new("conditions").num_columns(per_row).min_col_width(col - 8.0).spacing([8.0, 4.0]).show(ui, |ui| {
         for (i, c) in lib.rules.conditions.iter().enumerate() {
             let mut on = ch.conditions.contains(c);
-            if ui.checkbox(&mut on, c).on_hover_text(dnd_core::glossary::explain(c).unwrap_or("")).changed() {
+            if ui.checkbox(&mut on, c).on_hover_text(dnd_core::rule_book::condition_hint(lib, c)).changed() {
                 if on {
                     ch.conditions.push(c.clone());
                 } else {
@@ -1413,13 +1680,79 @@ fn notes_tab(ui: &mut egui::Ui, ch: &mut Character, lib: &Library) {
     }
     ui.label(egui::RichText::new("DM notes (never sent to the player app)").color(crate::ui::theme::ORANGE));
     ui.add(egui::TextEdit::multiline(&mut ch.dm_notes).desired_rows(4).desired_width(f32::INFINITY));
+
+    if !ch.consequences.is_empty() {
+        heading(ui, "Price of a 2nd chance");
+        ui.label(crate::ui::theme::muted("On the character's sheet, where the player reads it.").small());
+        let mut gone = None;
+        for (i, c) in ch.consequences.iter_mut().enumerate() {
+            ui.horizontal(|ui| {
+                if ui.button("✖").on_hover_text("Take it off the sheet").clicked() {
+                    gone = Some(i);
+                }
+                ui.add(egui::TextEdit::multiline(c).id_salt(("consequence", i)).desired_rows(1).desired_width(f32::INFINITY));
+            });
+        }
+        if let Some(i) = gone {
+            ch.consequences.remove(i);
+        }
+    }
+
+    heading(ui, "Death scenes");
+    ui.label(crate::ui::theme::muted("What this character's player alone reads when a death save goes that way. A natural 1 is two failures: it sends the scene for the count it reaches.").small());
+    crate::ui::death::scene_boxes(ui, &mut ch.death_scenes, Some(campaign_scenes));
+}
+
+/// The entries and events the player made, and what they wrote on those the
+/// DM shared, to read. They stay with the character.
+fn journal_view(ui: &mut egui::Ui, ch: &Character, info: &dnd_core::journal::JournalInfo, open: &mut Option<String>) {
+    use crate::ui::setting::{linked_text, type_label, LinkClick};
+    use dnd_core::setting::Visibility;
+    if ch.journal.is_empty() && info.given.is_empty() {
+        return;
+    }
+    let s = dnd_core::journal::as_setting(&ch.notes, &ch.journal, info);
+    let names = s.link_names();
+    let to = open.take();
+    let mut clicked = None;
+    heading(ui, "Entries");
+    for e in s.entities.iter().filter(|e| e.id != dnd_core::journal::NOTES) {
+        let from_dm = e.visibility == Visibility::Lore;
+        let title = format!("{} · {}{}", e.name, type_label(&e.kind), if from_dm { " · shared by you" } else { "" });
+        let r = egui::CollapsingHeader::new(title).id_salt(("note", &e.id)).default_open(!e.dm_notes.trim().is_empty()).open((to.as_ref() == Some(&e.id)).then_some(true)).show(ui, |ui| {
+            if e.dm_notes.trim().is_empty() {
+                ui.label(crate::ui::theme::muted(if from_dm { "They wrote nothing on it." } else { "Nothing written." }));
+            }
+            clicked = clicked.take().or(linked_text(ui, &s.pieces(&e.dm_notes), &s.calendar, &names));
+        });
+        if to.as_ref() == Some(&e.id) {
+            r.header_response.scroll_to_me(Some(egui::Align::Center));
+        }
+    }
+    if !s.timeline.is_empty() {
+        heading(ui, "Their timeline");
+        let mut events: Vec<_> = s.timeline.iter().collect();
+        events.sort_by_key(|e| s.calendar.ordinal(&e.date));
+        for e in events {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(crate::ui::theme::accent(s.calendar.format(&e.date)));
+                ui.label(egui::RichText::new(dnd_core::wikilinks::plain(&e.title)).strong());
+            });
+            if !e.description.trim().is_empty() {
+                clicked = clicked.take().or(linked_text(ui, &s.pieces(&e.description), &s.calendar, &names));
+            }
+        }
+    }
+    if let Some(LinkClick::Entry(id)) = clicked {
+        *open = Some(id);
+    }
 }
 
 /// The campaign notes the player keeps on their phone (the Notes page of the
 /// player app). They come in as the player writes them; the DM reads them
 /// here and leaves them alone, so nothing the player writes is overwritten.
 /// A character without a player (one the DM runs) has notes the DM writes.
-fn player_notes_tab(ui: &mut egui::Ui, ch: &mut Character) {
+fn player_notes_tab(ui: &mut egui::Ui, ch: &mut Character, info: &dnd_core::journal::JournalInfo, open: &mut Option<String>) {
     if ch.player.trim().is_empty() {
         heading(ui, "Notes");
         ui.label(egui::RichText::new("No player has this character; these notes are yours. A player who takes it over sees them on their Notes page.").weak());
@@ -1434,9 +1767,40 @@ fn player_notes_tab(ui: &mut egui::Ui, ch: &mut Character) {
         ui.set_width(ui.available_width());
         if ch.notes.trim().is_empty() {
             ui.label(egui::RichText::new("Nothing written yet.").weak().italics());
+        } else if ch.notes.contains("[[") {
+            let s = dnd_core::journal::as_setting(&ch.notes, &ch.journal, info);
+            if let Some(crate::ui::setting::LinkClick::Entry(id)) = crate::ui::setting::linked_text(ui, &s.pieces(&ch.notes), &s.calendar, &s.link_names()) {
+                *open = Some(id);
+            }
         } else {
             // selectable, so the DM can copy a line out
             ui.add(egui::Label::new(egui::RichText::new(&ch.notes).size(15.0)).selectable(true).wrap());
+        }
+    });
+}
+
+/// The DM's say over a carried item's curse: ☠ when cursed, and a menu to
+/// curse it by hand, tell the player, or remove the curse (which ends the
+/// attunement; the item stays cursed for whoever attunes to it next).
+fn curse_cell(ui: &mut egui::Ui, inv: &mut InventoryItem, item_cursed: bool) {
+    let cursed = item_cursed || inv.cursed;
+    let label = match (cursed, inv.attuned) {
+        (true, true) => egui::RichText::new("☠ cursing").color(crate::ui::theme::BAD),
+        (true, false) => egui::RichText::new("☠").color(crate::ui::theme::BAD),
+        _ => egui::RichText::new("—").weak(),
+    };
+    ui.menu_button(label, |ui| {
+        if item_cursed {
+            ui.label(egui::RichText::new("This item is cursed (its description says how).").weak());
+        } else {
+            ui.checkbox(&mut inv.cursed, "Cursed").on_hover_text("Curse this one by hand: say how in the DM notes");
+        }
+        if cursed {
+            ui.checkbox(&mut inv.curse_known, "The player knows").on_hover_text("Off: their app leaves the curse out of the item's description until they attune to it");
+            if inv.attuned && ui.button("Remove curse").on_hover_text("As remove curse does: the attunement ends and they can let it go").clicked() {
+                inv.attuned = false;
+                ui.close_menu();
+            }
         }
     });
 }

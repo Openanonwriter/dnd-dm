@@ -435,6 +435,162 @@ pub struct Weapon {
     /// Magic bonus to attack and damage.
     #[serde(default)]
     pub bonus: i32,
+    /// The reload property: shots it can fire before it must be reloaded
+    /// (an action or a bonus action). 0: none.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub reload: u32,
+    /// The burst fire property: a spray over an area instead of one attack.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub burst_fire: Option<BurstFire>,
+    /// A proficiency of its own ("firearms"), needed instead of its
+    /// category's: proficiency in martial weapons doesn't cover it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub proficiency: String,
+    /// The ammunition property: a word in the name of what it shoots
+    /// ("arrow"). Unset, it goes by the weapon (a bow shoots arrows, a
+    /// crossbow bolts, a sling bullets, a blowgun needles).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub ammo: String,
+}
+
+/// What using up an item does: a potion drunk, a kit's use, an ointment.
+/// See [`crate::item_use`].
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct OnUse {
+    /// The button's word ("Drink", "Apply"); unset, "Drink" for a potion,
+    /// else "Use".
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub verb: String,
+    /// Hit points regained (a formula the player rolls).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub heal: String,
+    /// Temporary hit points, for as long as `duration`.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub temp_hp: String,
+    /// Damage taken, and its type (a Potion of Poison).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub damage: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub damage_type: String,
+    /// A saving throw ("con") at this DC: on a failure `condition` comes.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub save: String,
+    #[serde(skip_serializing_if = "is_zero_i32")]
+    pub dc: i32,
+    /// Conditions it brings for its `duration` ("invisible"), or on a failed save.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub condition: String,
+    /// The save is made again at the end of each turn, and ends it.
+    #[serde(skip_serializing_if = "is_false")]
+    pub repeat_save: bool,
+    /// How long it lasts ("1 hour", "1d4 hours": the player rolls the dice).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub duration: String,
+    /// A spell whose numbers and conditions it gives, without concentration
+    /// (Bless for a Potion of Heroism).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub spell: String,
+    /// What it does to the numbers while it lasts.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub modifiers: Vec<Modifier>,
+    /// Stabilizes a creature at 0 hit points (a healer's kit).
+    #[serde(skip_serializing_if = "is_false")]
+    pub stabilize: bool,
+    /// Conditions it ends ("poisoned").
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub cures: String,
+    /// Uses in each one before it is used up (a healer's kit: 10); 0 or 1: one.
+    #[serde(skip_serializing_if = "is_zero_u32")]
+    pub uses: u32,
+    /// It can be used on, or given to, a creature within 5 feet.
+    #[serde(skip_serializing_if = "is_false")]
+    pub others: bool,
+    /// Anything else, in words, for the DM.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub note: String,
+}
+
+/// An item's charges: how many, how they come back, and the spells they
+/// cast. Left out, they are read from the item's own words; see
+/// [`crate::item_use::charges_of`].
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Charges {
+    pub max: u32,
+    /// Regained each dawn: a formula ("1d6 + 1"), or "all".
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub regain: String,
+    /// Spending the last one: a d20, and on a 1 the item is destroyed.
+    #[serde(skip_serializing_if = "is_false")]
+    pub destroy: bool,
+    /// The save DC of spells cast from it; 0: the wielder's own.
+    #[serde(skip_serializing_if = "is_zero_i32")]
+    pub dc: i32,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub spells: Vec<ChargeSpell>,
+}
+
+/// A spell cast from an item's charges.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct ChargeSpell {
+    pub spell: String,
+    /// Charges it takes at its own level (default 1).
+    #[serde(skip_serializing_if = "is_zero_u32")]
+    pub cost: u32,
+    /// One charge per spell level (Cure Wounds from a Staff of Healing).
+    #[serde(skip_serializing_if = "is_false")]
+    pub per_level: bool,
+    /// Each charge past `cost` casts it a level higher (a Wand of Fireballs).
+    #[serde(skip_serializing_if = "is_false")]
+    pub upcast: bool,
+    /// The highest level it is cast at from the item; 0: 9th.
+    #[serde(skip_serializing_if = "is_zero_u32")]
+    pub max_level: u32,
+    /// The level it is cast at ("the 7th-level version"); 0: its own.
+    #[serde(skip_serializing_if = "is_zero_u32")]
+    pub level: u32,
+    /// Cast without spending any charges.
+    #[serde(skip_serializing_if = "is_false")]
+    pub at_will: bool,
+}
+
+/// What an explosive does where it goes off.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Explosive {
+    /// How far it can be thrown, in feet (0: it goes off where it is).
+    pub range: u32,
+    /// Each creature within this many feet of where it goes off.
+    pub radius: u32,
+    /// Their saving throw ("dex") and its DC; none: no save.
+    pub save: String,
+    pub dc: i32,
+    pub damage: String,
+    pub damage_type: String,
+    /// A successful save halves the damage (else it avoids it).
+    pub save_half: bool,
+    /// Anything else, in words (a smoke cloud, longer fuses).
+    pub note: String,
+}
+
+/// Burst fire: every creature in a cube of `cube` feet within normal range
+/// makes a saving throw or takes the weapon's damage; it uses `shots`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct BurstFire {
+    #[serde(default)]
+    pub cube: u32,
+    #[serde(default = "dex_key")]
+    pub save: String,
+    #[serde(default)]
+    pub dc: i32,
+    #[serde(default)]
+    pub shots: u32,
+}
+
+fn dex_key() -> String {
+    "dex".into()
 }
 
 fn simple() -> String {
@@ -478,13 +634,43 @@ pub struct Item {
     pub rarity: String,
     #[serde(default)]
     pub requires_attunement: bool,
+    /// Who may attune to it ("a dwarf", "a spellcaster", "a cleric, druid, or
+    /// paladin"). Left out, it is read from the description's
+    /// "(requires attunement by ...)"; see [`Item::attuned_by`].
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub attunement_by: String,
+    /// Attuning to it curses you: you cannot end the attunement, or put it
+    /// down, until the curse is removed. A description with a paragraph that
+    /// starts "Curse." (the SRD's way) is cursed without it; see
+    /// [`Item::is_cursed`].
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub cursed: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weapon: Option<Weapon>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub armor: Option<Armor>,
+    /// A magic item made from any mundane weapon or armor of a kind
+    /// (Flame Tongue: "sword"): what it may be made from. The DM picks
+    /// one when giving it; see [`Item::fits_base`] for the words.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub base: String,
+    /// Added to the base's attack and damage (a weapon) or AC (armor).
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
+    pub bonus: i32,
     /// Modifiers applied while the item is equipped (and attuned, if required).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub modifiers: Vec<Modifier>,
+    /// Something you throw or light (a bomb, a grenade, a keg of powder):
+    /// an action on the sheet that uses one up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub explosive: Option<Explosive>,
+    /// What using one up does (a potion, a healer's kit). A consumable
+    /// without it is still used up, and its words go to the DM.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_use: Option<OnUse>,
+    /// Its charges, when its words don't say them right.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub charges: Option<Charges>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<String>,
     /// Hidden from player apps (DM-only content).
@@ -499,8 +685,72 @@ pub struct Item {
     pub audio: Vec<crate::audio::Track>,
 }
 
+
 fn gear() -> String {
     "gear".into()
+}
+
+fn is_zero_i32(v: &i32) -> bool {
+    *v == 0
+}
+
+/// The mundane swords and axes, by id, for a magic item's `base`.
+const SWORDS: [&str; 5] = ["greatsword", "longsword", "rapier", "scimitar", "shortsword"];
+const AXES: [&str; 3] = ["battleaxe", "greataxe", "handaxe"];
+
+impl Item {
+    /// Cursed: marked so, or a "Curse." paragraph in its description.
+    pub fn is_cursed(&self) -> bool {
+        self.cursed || self.description.split('\n').any(|l| l.trim_start().starts_with("Curse."))
+    }
+
+    /// Who may attune to it, or empty for anyone: the field, or the
+    /// description's "(requires attunement by a dwarf)".
+    pub fn attuned_by(&self) -> String {
+        if !self.attunement_by.trim().is_empty() {
+            return self.attunement_by.trim().to_string();
+        }
+        let Some(at) = self.description.find("requires attunement by ") else { return String::new() };
+        let rest = &self.description[at + "requires attunement by ".len()..];
+        rest[..rest.find([')', '\n']).unwrap_or(rest.len())].trim().to_string()
+    }
+
+    /// A mundane weapon, armor, shield or ammunition a magic item can be made from.
+    pub fn is_mundane(&self) -> bool {
+        self.base.is_empty() && matches!(self.rarity.as_str(), "" | "common") && self.bonus == 0
+    }
+
+    /// Whether `other` fits this magic item's `base`: alternatives split by
+    /// commas, and in one alternative every word must hold. Words: `weapon`,
+    /// `sword`, `axe`, `armor` (not shields), `shield`, `ammunition`, an armor
+    /// category, `melee`/`ranged`, a damage type, or an item id; `-word`
+    /// rules one out.
+    pub fn fits_base(&self, other: &Item) -> bool {
+        if self.base.trim().is_empty() || !other.is_mundane() || other.id == self.id {
+            return false;
+        }
+        self.base.split(',').map(str::trim).filter(|a| !a.is_empty()).any(|alt| alt.split_whitespace().all(|w| match w.strip_prefix('-') {
+            Some(not) => !base_word(not, other),
+            None => base_word(w, other),
+        }))
+    }
+}
+
+fn base_word(w: &str, it: &Item) -> bool {
+    let weapon = it.weapon.as_ref();
+    let armor = it.armor.as_ref();
+    match w {
+        "weapon" => weapon.is_some(),
+        "sword" => SWORDS.contains(&it.id.as_str()),
+        "axe" => AXES.contains(&it.id.as_str()),
+        "armor" => armor.is_some_and(|a| a.category != "shield"),
+        "shield" => armor.is_some_and(|a| a.category == "shield"),
+        "ammunition" => it.kind == "ammunition",
+        "light" | "medium" | "heavy" => armor.is_some_and(|a| a.category == w),
+        "melee" | "ranged" => weapon.is_some_and(|x| x.kind == w),
+        "slashing" | "piercing" | "bludgeoning" => weapon.is_some_and(|x| x.damage_type == w),
+        id => it.id == id,
+    }
 }
 
 // ------------------------------------------------------------------ feats
@@ -517,6 +767,9 @@ pub struct Feat {
     pub audio: Vec<crate::audio::Track>,
     #[serde(default)]
     pub description: String,
+    /// A short version of the description for printouts.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub summary: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub prerequisite: String,
     /// The prerequisite as a formula the app can check, e.g.
@@ -536,6 +789,12 @@ pub struct Feat {
     /// `"reaction"`, `"free"`, `"passive"`), as for a feature.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub action: String,
+    /// A built-in feature it works like, and its own numbers, as for a
+    /// feature ([`Feature::works_like`]).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub works_like: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub works_like_with: Option<crate::model::LikeWith>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<String>,
     /// Hidden from player apps (DM-only content).
@@ -631,9 +890,82 @@ pub struct Spell {
     /// Sound kept beside the entry's file (music, a roar), played in the DM app.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub audio: Vec<crate::audio::Track>,
+    /// How it looks on the map (one of [`crate::spellfx::LOOKS`]), when its
+    /// damage, name and school don't say it right.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub animation: String,
+    /// Whether its area stays on the map for its duration; unset, the app
+    /// goes by its text (see [`crate::spellfx::stays`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stays: Option<bool>,
+    /// Conditions it brings (`"paralyzed"`, `"prone, incapacitated"`): on a
+    /// failed save, or on each target when there is no save.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub condition: String,
+    /// The target saves again at the end of each of its turns, and is free
+    /// of it on a success.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub repeat_save: bool,
+    /// What it does to its targets' numbers while it lasts, as a feature's
+    /// modifiers do; `slot` is the slot level it was cast with.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub modifiers: Vec<Modifier>,
+    /// Dice its caster's weapon hits add against its target (Hunter's Mark).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub mark: String,
+    /// Temporary hit points for each target (a formula; `slot` counts).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub temp_hp: String,
+    /// A spell the rules treat by name that this one counts as (one of
+    /// [`Spell::LIKE`]), as [`Feature::works_like`] does for a feature.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub works_like: String,
+}
+
+impl Spell {
+    /// The spells other features name: Eldritch Blast's invocations.
+    pub const LIKE: &[&str] = &["Eldritch Blast"];
+
+    /// Whether this is that spell, or works like it.
+    pub fn is_like(&self, name: &str) -> bool {
+        self.works_like.eq_ignore_ascii_case(name) || self.id == name.to_lowercase().replace(' ', "_")
+    }
+
+    /// Healing written as damage of the type "healing" is healing.
+    pub fn tidy(&mut self) {
+        if self.damage_type.eq_ignore_ascii_case("healing") {
+            let was = std::mem::take(&mut self.damage);
+            self.damage_type.clear();
+            if self.heal.trim().is_empty() {
+                self.heal = was;
+            }
+        }
+    }
 }
 
 // ------------------------------------------------------------------ creatures
+
+/// A 3D model (see [`crate::stl`]) and how it is set up.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct Model3d {
+    pub file: String,
+    /// Quarter turns that stand it up, for a file made lying down.
+    #[serde(default, skip_serializing_if = "no_turns")]
+    pub tip: u8,
+    /// Quarter turns that bring its front to the front.
+    #[serde(default, skip_serializing_if = "no_turns")]
+    pub turn: u8,
+}
+
+fn no_turns(n: &u8) -> bool {
+    *n == 0
+}
+
+impl Model3d {
+    pub fn is_none(&self) -> bool {
+        self.file.is_empty()
+    }
+}
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct Creature {
@@ -671,6 +1003,10 @@ pub struct Creature {
     pub damage_immunities: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub condition_immunities: Vec<String>,
+    /// Damage under this does nothing (a hit of at least this does it all).
+    /// Only for vehicles, buildings and siege weapons: see [`Creature::damage_threshold`].
+    #[serde(default, skip_serializing_if = "is_zero_u32", rename = "damage_threshold")]
+    pub threshold: u32,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub senses: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -690,6 +1026,9 @@ pub struct Creature {
     pub reactions: Vec<Feature>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub legendary_actions: Vec<Feature>,
+    /// What goes above the legendary actions: how many it can take, and when.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub legendary_text: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub spells: Vec<String>,
     #[serde(default)]
@@ -709,6 +1048,9 @@ pub struct Creature {
     /// More pictures of it (another form, a variant), beside its file.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub alt_pictures: Vec<String>,
+    /// A 3D model of it, an STL file beside its own file.
+    #[serde(default, skip_serializing_if = "Model3d::is_none")]
+    pub model: Model3d,
 }
 
 fn ten_i() -> i32 {
@@ -721,6 +1063,16 @@ fn walk30() -> BTreeMap<String, u32> {
 }
 
 impl Creature {
+    /// Kinds that can have a damage threshold.
+    pub const THRESHOLD_KINDS: [&str; 3] = ["vehicle", "building", "siege"];
+    /// Its damage threshold: 0 unless it is a vehicle, a building or a siege weapon.
+    pub fn damage_threshold(&self) -> u32 {
+        if Self::THRESHOLD_KINDS.iter().any(|k| self.kind.to_lowercase().split(|c: char| !c.is_alphabetic()).any(|w| w == *k)) {
+            self.threshold
+        } else {
+            0
+        }
+    }
     pub fn proficiency_bonus(&self) -> i32 {
         let cr = parse_cr(&self.cr);
         match cr {

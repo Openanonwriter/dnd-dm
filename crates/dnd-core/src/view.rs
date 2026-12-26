@@ -57,6 +57,11 @@ pub struct TokenView {
     /// else it is a portrait in a round frame.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub top_down: bool,
+    /// Its painted 3D model, as pictures facing every way, by key
+    /// (`paint::facings_key`): fetched from `/api/player/model/{key}`. Shown
+    /// in place of the picture. Empty: none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub model: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -66,6 +71,9 @@ pub struct MapView {
     pub width: u32,
     pub height: u32,
     pub feet_per_square: u32,
+    /// Draw the grid (see `MapState::grid`).
+    #[serde(default = "crate::view::yes")]
+    pub grid: bool,
     pub darkness: f32,
     /// Fog is in use (otherwise everything is in plain view).
     pub fog: bool,
@@ -93,6 +101,20 @@ pub struct MapView {
     /// players fetch it from the server.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub picture: String,
+    /// Spells that just went off where the viewer can see them. An app plays
+    /// each once (by its `seq`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub effects: Vec<crate::spellfx::SpellEffect>,
+    /// Spells that stay on the map, in the squares the viewer can see.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lasting: Vec<crate::spellfx::LastingView>,
+    /// The spell the viewer's own character concentrates on (empty: which one
+    /// isn't known).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub concentrating: Option<String>,
+    /// How diagonals count, to show who an area catches before it is cast.
+    #[serde(default)]
+    pub distance_rule: DistanceRule,
 }
 
 impl MapView {
@@ -208,6 +230,55 @@ impl World {
         changed
     }
 
+    /// A combatant this viewer can't see: unticked by the DM, invisible
+    /// (unless the DM turned that off), or hidden from their character.
+    /// The DM sees everyone; a player always sees their own character.
+    pub fn unseen_by(&self, c: &Combatant, viewer: &Viewer) -> bool {
+        if *viewer == Viewer::Dm {
+            return false;
+        }
+        if !c.visible {
+            return true;
+        }
+        if matches!((&c.kind, viewer), (CombatantKind::Pc { id }, Viewer::Character(v)) if id == v) {
+            return false;
+        }
+        let has = |k: &str| c.conditions.iter().any(|x| x == k);
+        if self.campaign.settings.hide_invisible && has("invisible") && !has("outlined") {
+            return true;
+        }
+        if c.hidden_from.is_empty() {
+            return false;
+        }
+        match viewer {
+            Viewer::Character(id) => self.pc_combatant(id).is_some_and(|me| c.hidden_from.contains(&me)),
+            // the whole party: hidden from every one of them
+            _ => {
+                let mut pcs = self.campaign.encounter.combatants.iter().filter(|o| matches!(o.kind, CombatantKind::Pc { .. })).peekable();
+                pcs.peek().is_some() && pcs.all(|o| c.hidden_from.contains(&o.id))
+            }
+        }
+    }
+
+    /// Whether `observer` sees `target` clearly: in its line of sight, lit
+    /// or within its darkvision, and not blinded. Without a map, yes.
+    pub(crate) fn sees_clearly(&self, observer: &str, target: &str) -> bool {
+        let e = &self.campaign.encounter;
+        let (Some(o), Some(t)) = (e.find(observer), e.find(target)) else { return true };
+        if o.conditions.iter().any(|x| x == "blinded") {
+            return false;
+        }
+        let rules = &self.library.rules;
+        let map = &self.campaign.map;
+        let (Some(at), Some(tp)) = (center(o, rules), t.pos) else { return true };
+        if map.width == 0 || map.cells.is_empty() {
+            return true;
+        }
+        let (segs, light) = self.lights_and_sight();
+        let seen = vision::visible_cells(map, &segs, &light, &[Eye { at, darkvision: o.darkvision }]);
+        crate::grid::footprint(tp, rules.size_squares(&t.size).max(1)).iter().any(|q| seen.get(q.x, q.y))
+    }
+
     pub fn map_view(&self, viewer: &Viewer) -> MapView {
         let map = &self.campaign.map;
         let enc = &self.campaign.encounter;
@@ -247,7 +318,7 @@ impl World {
                 w
             })
             .collect();
-        let tokens = enc
+        let tokens: Vec<TokenView> = enc
             .combatants
             .iter()
             .filter_map(|c| {
@@ -258,7 +329,7 @@ impl World {
                     _ => None,
                 };
                 let in_view = || crate::grid::footprint(p, size).iter().any(|q| seen.get(q.x, q.y) == 2);
-                if !dm && (!c.visible || (pc_id.is_none() && !in_view())) {
+                if !dm && (self.unseen_by(c, viewer) || (pc_id.is_none() && !in_view())) {
                     return None;
                 }
                 let mine = match (own_pc, pc_id) {
@@ -285,22 +356,30 @@ impl World {
                     size,
                     hp: if dm || pc_id.is_some() || show_hp { Some(if c.hp_max > 0 { (c.hp as f32 / c.hp_max as f32).clamp(0.0, 1.0) } else { 1.0 }) } else { None },
                     down: c.is_down(),
-                    conditions: c.conditions.clone(),
+                    conditions: if dm { c.conditions.clone() } else { self.player_conditions(&c.conditions) },
                     current: turn_id == Some(c.id.as_str()),
                     mine,
                     hidden: !c.visible,
                     light: c.light,
                     picture: tok.map(|t| t.id.clone()).unwrap_or_default(),
                     top_down: tok.is_some_and(|t| t.kind() == crate::tokens::TokenKind::TopDown),
+                    model: self.facings_of(c).and_then(|p| crate::paint::facings_key(&p)).unwrap_or_default(),
                 })
             })
             .collect();
+        let effects = self.effects_for(dm, |id| tokens.iter().any(|t| t.id == id), |p| seen.get(p.x, p.y) == 2);
+        let lasting = self.lasting_for(dm, own_pc.and_then(|id| self.pc_combatant(id)).as_deref(), |id| tokens.iter().any(|t| t.id == id), |p| seen.get(p.x, p.y) == 2);
         MapView {
+            effects,
+            lasting,
+            concentrating: own_pc.and_then(|id| self.pc_combatant(id)).and_then(|cid| self.concentrating().into_iter().find(|(c, ..)| *c == cid)).map(|(_, _, spell)| spell),
+            distance_rule: self.campaign.settings.distance_rule,
             id: map.id.clone(),
             name: map.name.clone(),
             width: map.width,
             height: map.height,
             feet_per_square: map.feet_per_square,
+            grid: map.grid,
             darkness: map.darkness,
             fog: map.fog != FogMode::Off,
             dm,
@@ -309,7 +388,7 @@ impl World {
             seen: rows(&seen, |v| (b'0' + v) as char),
             walls,
             lights: map.lights.iter().filter(|l| near_known(l.x, l.y)).cloned().collect(),
-            props: map.props.iter().filter(|p| dm || (!p.hidden && known(p.x.floor() as i32, p.y.floor() as i32))).cloned().collect(),
+            props: map.props.iter().filter(|p| dm || (!p.hidden && known(p.x.floor() as i32, p.y.floor() as i32))).map(|p| if dm { p.clone() } else { Prop { trap: String::new(), ..p.clone() } }).collect(),
             markers: map.markers.iter().filter(|m| dm || (!m.hidden && known(m.x, m.y))).cloned().collect(),
             tokens,
             start: if dm { map.start } else { None },
@@ -332,18 +411,44 @@ impl World {
             return Err("that is off the map".into());
         }
         let mut feet = 0;
+        let mut path = Vec::new();
         if walk {
             let from = c.pos.ok_or("the DM has not put you on the map yet")?;
             if self.campaign.encounter.combatants.iter().any(|o| o.id != id && o.pos == Some(to)) {
                 return Err("someone is standing there".into());
             }
-            let (_, cost) = vision::find_path(map, from, to, side, max_squares).ok_or("you cannot get there from here")?;
+            // frightened: not closer to what frightens them
+            self.fear_allows(id, from, to)?;
+            let (steps, cost) = vision::find_path(map, from, to, side, max_squares).ok_or("you cannot get there from here")?;
             feet = cost * map.feet_per_square;
+            path = std::iter::once(from).chain(steps).collect();
+        } else if let Some(from) = c.pos {
+            path = vec![from, to];
         }
+        let was = self.campaign.encounter.find(id).and_then(|c| c.pos);
         if let Some(c) = self.campaign.encounter.find_mut(id) {
             c.pos = Some(to);
         }
+        // whoever it holds in a grapple comes along
+        if let Some(was) = was {
+            let (dx, dy) = (to.x - was.x, to.y - was.y);
+            for h in self.holding(id) {
+                let at = self.campaign.encounter.find(&h).and_then(|c| c.pos);
+                if let Some(p) = at {
+                    let next = Pos::new(p.x + dx, p.y + dy);
+                    if self.campaign.map.in_bounds(next.x, next.y) {
+                        if let Some(c) = self.campaign.encounter.find_mut(&h) {
+                            c.pos = Some(next);
+                        }
+                    }
+                }
+            }
+        }
         self.update_explored();
+        // leaving an enemy's reach on its own turn: an opportunity attack
+        self.offer_opportunities(id, &path);
+        // walking into a spell area (Moonbeam, Spike Growth)
+        self.areas_on_move(id, &path);
         self.touch();
         Ok(feet)
     }
@@ -360,6 +465,10 @@ impl World {
         self.touch();
         Ok(open)
     }
+}
+
+fn yes() -> bool {
+    true
 }
 
 #[cfg(test)]
@@ -431,6 +540,22 @@ mod tests {
         assert!(!w.map_view(&ann).tokens.iter().find(|t| t.id == "ann").unwrap().mine);
         w.campaign.encounter.turn = 0;
         assert!(w.map_view(&ann).tokens.iter().find(|t| t.id == "ann").unwrap().mine);
+    }
+
+    #[test]
+    fn a_map_without_a_grid() {
+        let mut w = world();
+        assert!(w.map_view(&Viewer::Party).grid, "maps have a grid unless they say not");
+        assert!(!toml::to_string(&w.campaign.map).unwrap().contains("grid"), "and don't write it down");
+        // a town drawn to a scale bar: no grid for anyone, squares still measure
+        let text = "name = \"Market town\"\nwidth = 12\nheight = 9\nfeet_per_square = 40\ngrid = false\n";
+        let town: MapState = toml::from_str(text).unwrap();
+        assert!(!town.grid);
+        assert!(toml::to_string(&town).unwrap().contains("grid = false"), "kept when saved");
+        w.campaign.map = town;
+        for v in [w.map_view(&Viewer::Party), w.map_view(&Viewer::Dm)] {
+            assert!(!v.grid && v.feet_per_square == 40);
+        }
     }
 
     #[test]

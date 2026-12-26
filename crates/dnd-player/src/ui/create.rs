@@ -155,6 +155,25 @@ fn set_gear_weapons(draft: &mut Character, v: &[String]) {
     }
 }
 
+/// Note which skills are the second class's picks, for a draft filled in
+/// from a finished character: those the first class can't have given.
+pub fn note_second_class_skills(draft: &mut Character, lib: &Library) {
+    draft.custom.remove(SKILLS2_KEY);
+    let (Some(c1), true) = (draft.classes.first().and_then(|c| lib.classes.get(&c.class)), draft.classes.len() > 1) else { return };
+    let (mut room, from) = builder::class_skill_picks(c1, true, &lib.rules);
+    let mut second = Vec::new();
+    for s in &draft.skill_proficiencies {
+        if room > 0 && from.contains(s) {
+            room -= 1;
+        } else {
+            second.push(s.clone());
+        }
+    }
+    if !second.is_empty() {
+        draft.custom.insert(SKILLS2_KEY.into(), second.join(","));
+    }
+}
+
 /// Where the draft notes which of the player's characters it rebuilds: an
 /// upload then replaces that one instead of adding a new character.
 const REBUILDS_KEY: &str = "_rebuilds";
@@ -231,6 +250,10 @@ pub fn draft_state(app: &mut PlayerApp, lib: Option<&Library>) -> (String, egui:
     let given_by_dm = app.seat.as_ref().map(|s| s.character.is_some() && !s.made_character).unwrap_or(false);
     let text = if !app.online {
         "Ready: goes to its game's DM when you join it".to_string()
+    } else if app.fixing().is_some() {
+        "Unlocked by your DM: send the changes on the Finish tab".to_string()
+    } else if rebuilds(&app.draft).is_some_and(|id| app.build_locked(&id)) {
+        "Your DM has locked this character: these changes can't be sent".to_string()
     } else if app.game_live() {
         "Ready: kept until the game is over".to_string()
     } else if given_by_dm {
@@ -794,8 +817,66 @@ fn setting_tag(ui: &mut egui::Ui, setting: &str) {
     }
 }
 
+/// The box to type in, above a list, for a player who knows what they want.
+/// Returns what is typed, and whether Enter was pressed.
+fn find_box(ui: &mut egui::Ui, salt: &str, hint: &str) -> (String, bool) {
+    let id = egui::Id::new(("find", salt));
+    // DND_PLAYER_FIND=<text> has it typed already (screenshots)
+    let mut typed = ui.data(|d| d.get_temp::<String>(id)).or_else(|| std::env::var("DND_PLAYER_FIND").ok()).unwrap_or_default();
+    let r = ui.add(theme::line_edit(&mut typed).id_salt(id).hint_text(hint).desired_width(ui.available_width().min(420.0)));
+    if r.changed() {
+        ui.data_mut(|d| d.insert_temp(id, typed.clone()));
+    }
+    let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+    (typed.trim().to_string(), enter)
+}
+
+/// Picked: the box is empty again, and the whole list is back.
+fn found(ui: &egui::Ui, salt: &str) {
+    ui.data_mut(|d| d.remove::<String>(egui::Id::new(("find", salt))));
+}
+
+/// A [`find_box`] and, while something is typed, the options that fit as
+/// buttons under it; with nothing typed, `list` draws the list as usual.
+/// Returns true when the pick changed.
+fn find_pick(ui: &mut egui::Ui, salt: &str, hint: &str, current: &mut String, options: &[(String, String)], setting: &dyn Fn(&str) -> String, list: impl FnOnce(&mut egui::Ui, &mut String) -> bool) -> bool {
+    let (typed, enter) = find_box(ui, salt, hint);
+    if typed.is_empty() {
+        return list(ui, current);
+    }
+    let hits = dnd_core::find::matching(options.iter().filter(|(id, _)| !id.is_empty()).cloned(), &typed, |(_, n)| n.clone());
+    if hits.is_empty() {
+        ui.label(theme::muted(format!("Nothing here is called \"{typed}\".")));
+        return false;
+    }
+    let before = current.clone();
+    let mut tapped = None;
+    for (gi, (world, list)) in crate::ui::by_setting(hits.into_iter(), |(id, _)| setting(id)).into_iter().enumerate() {
+        if !world.is_empty() {
+            crate::ui::setting_heading(ui, &world, gi == 1);
+        }
+        if enter && tapped.is_none() {
+            // the first one on the screen
+            tapped = list.first().map(|(id, _)| id.clone());
+        }
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().button_padding = egui::vec2(12.0, 8.0);
+            for (id, name) in &list {
+                if theme::chip(ui, current == id, egui::RichText::new(name).size(16.0)).clicked() {
+                    tapped = Some(id.clone());
+                }
+            }
+        });
+    }
+    if let Some(id) = tapped {
+        *current = id;
+        found(ui, salt);
+    }
+    *current != before
+}
+
 /// A row of tappable choices; returns true when the selection changed.
-fn chips(ui: &mut egui::Ui, current: &mut String, options: &[(String, String)]) -> bool {
+pub(crate) fn chips(ui: &mut egui::Ui, current: &mut String, options: &[(String, String)]) -> bool {
     let mut changed = false;
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().button_padding = egui::vec2(12.0, 8.0);
@@ -817,7 +898,7 @@ const LONG_LIST: usize = 12;
 /// red). Returns the id tapped in the list, if any; `prompt` is shown while
 /// nothing is picked. `setting` gives an id's setting ("Spelljammer"; "" for
 /// general options): those come last, under a heading per setting.
-fn dropdown(ui: &mut egui::Ui, salt: impl std::hash::Hash, current: &str, prompt: &str, options: &[(String, String, Option<String>)], setting: &dyn Fn(&str) -> String) -> Option<String> {
+pub(crate) fn dropdown(ui: &mut egui::Ui, salt: impl std::hash::Hash, current: &str, prompt: &str, options: &[(String, String, Option<String>)], setting: &dyn Fn(&str) -> String) -> Option<String> {
     dropdown_locked(ui, salt, current, prompt, options, setting, &[])
 }
 
@@ -918,12 +999,19 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
     // ------------------------------------------------------------ level (Class tab)
     let ui = sect(page, &mut hidden, tab == CreateTab::Class);
     theme::section(ui, "Level");
-    let mut level = level;
-    egui::ComboBox::from_id_salt("draft_level").selected_text(format!("Level {level}")).width(120.0).height(400.0).show_ui(ui, |ui| {
-        for l in 1..=20u32 {
-            ui.selectable_value(&mut level, l, format!("Level {l}"));
-        }
+    // correcting a build the DM unlocked: the level is the DM's to give
+    let fixed = app.fixing().map(|c| c.total_level());
+    let mut level = fixed.unwrap_or(level);
+    ui.add_enabled_ui(fixed.is_none(), |ui| {
+        egui::ComboBox::from_id_salt("draft_level").selected_text(format!("Level {level}")).width(120.0).height(400.0).show_ui(ui, |ui| {
+            for l in 1..=20u32 {
+                ui.selectable_value(&mut level, l, format!("Level {l}"));
+            }
+        });
     });
+    if fixed.is_some() {
+        ui.label(theme::muted("Your DM gives the next level.").small());
+    }
     if app.draft.classes.len() > 1 {
         if level < 2 {
             // one level can't be shared: back to a single class
@@ -949,14 +1037,15 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
     // what this character qualifies for; the DM may allow more
     let renv = dnd_core::requirements::env(&app.draft, &sheet);
     let free = app.seat.as_ref().map(|s| s.allow_rule_breaks).unwrap_or(false);
-    let rolled: Vec<i32> = app.seat.as_ref().map(|s| s.rolled.clone()).unwrap_or_default();
-    let replacing = app.seat.as_ref().filter(|s| s.made_character).map(|s| s.character_name.clone());
+    let rolled = app.rolled_scores();
+    let replacing = app.fixing().map(|c| c.name.clone()).or_else(|| app.seat.as_ref().filter(|s| s.made_character).map(|s| s.character_name.clone()));
 
     // ------------------------------------------------------------ species (Race tab)
     let ui = sect(page, &mut hidden, tab == CreateTab::Race);
     theme::section(ui, "Race");
     let list: Vec<(String, String)> = opts.species.iter().map(|s| (s.id.clone(), s.name.clone())).collect();
-    dropdown_pick(ui, "race_pick", &mut app.draft.species, "Choose a race…", &list, &|id| opts.setting(dnd_core::Kind::Species, id).to_string());
+    let world = |id: &str| opts.setting(dnd_core::Kind::Species, id).to_string();
+    find_pick(ui, "race", "Type to find a race", &mut app.draft.species, &list, &world, |ui, cur| dropdown_pick(ui, "race_pick", cur, "Choose a race…", &list, &world));
     setting_tag(ui, opts.setting(dnd_core::Kind::Species, &app.draft.species));
     if let Some(s) = opts.species.iter().find(|s| s.id == app.draft.species) {
         theme::card().show(ui, |ui| {
@@ -997,7 +1086,8 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
     theme::section(ui, "Class");
     let list: Vec<(String, String)> = opts.classes.iter().map(|c| (c.id.clone(), c.name.clone())).collect();
     let mut class_id = app.draft.classes.first().map(|c| c.class.clone()).unwrap_or_default();
-    if chips_by_setting(ui, &mut class_id, &list, &|id| opts.setting(dnd_core::Kind::Class, id).to_string()) {
+    let world = |id: &str| opts.setting(dnd_core::Kind::Class, id).to_string();
+    if find_pick(ui, "class", "Type to find a class", &mut class_id, &list, &world, |ui, cur| chips_by_setting(ui, cur, &list, &world)) {
         // a new first class: its own levels, subclass, improvements and gear start over
         let lvl = app.draft.classes.first().map(|c| c.level).filter(|l| *l > 0).unwrap_or(level);
         if app.draft.classes.is_empty() {
@@ -1115,18 +1205,24 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
             let mut id2 = app.draft.classes[1].class.clone();
             let note_id = egui::Id::new("multiclass_note");
             ui.label(theme::muted(format!("Your second class. {} needs {}.", c1.name, if c1.multiclass_prerequisite.is_empty() { "nothing" } else { &c1.multiclass_prerequisite })).small());
+            let (typed, enter) = find_box(ui, "class2", "Type to find a class");
+            let others = dnd_core::find::matching(opts.classes.iter().filter(|c| c.id != c1.id), &typed, |c| c.name.clone());
+            if others.is_empty() {
+                ui.label(theme::muted(format!("Nothing here is called \"{typed}\".")));
+            }
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().button_padding = egui::vec2(12.0, 8.0);
-                for c in opts.classes.iter().filter(|c| c.id != c1.id) {
+                for (i, c) in others.into_iter().enumerate() {
                     let why = builder::multiclass_failure(c, &sheet.abilities).or_else(|| builder::multiclass_failure(c1, &sheet.abilities));
                     let on = id2 == c.id;
                     let r = theme::chip(ui, on, egui::RichText::new(&c.name).size(16.0));
                     if why.is_some() {
                         theme::red_outline(ui, r.rect);
                     }
-                    if r.clicked() && !on {
+                    if (r.clicked() || (enter && i == 0 && !typed.is_empty())) && !on {
                         if why.is_none() || free {
                             id2 = c.id.clone();
+                            found(ui, "class2");
                             ui.ctx().data_mut(|d| d.remove::<String>(note_id));
                         } else if let Some(w) = &why {
                             // can't: say why instead of picking it
@@ -1236,7 +1332,8 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
     if !app.draft.background.is_empty() && !opts.backgrounds.iter().any(|b| b.id == app.draft.background) {
         app.draft.background.clear();
     }
-    if dropdown_pick(ui, "background_pick", &mut app.draft.background, "None", &list, &|id| opts.setting(dnd_core::Kind::Background, id).to_string()) {
+    let world = |id: &str| opts.setting(dnd_core::Kind::Background, id).to_string();
+    if find_pick(ui, "background", "Type to find a background", &mut app.draft.background, &list, &world, |ui, cur| dropdown_pick(ui, "background_pick", cur, "None", &list, &world)) {
         set_gear_choices(&mut app.draft, &[]);
     }
     setting_tag(ui, opts.setting(dnd_core::Kind::Background, &app.draft.background));
@@ -1782,11 +1879,14 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
     // ------------------------------------------------------------ gear (Gear tab)
     let ui = sect(page, &mut hidden, tab == CreateTab::Gear);
     let mut weapons_open = 0usize;
-    if class.is_none() {
+    if fixed.is_some() {
+        ui.add_space(8.0);
+        ui.label(theme::muted("Your items and coins stay as they are on your sheet."));
+    } else if class.is_none() {
         ui.add_space(8.0);
         ui.label(theme::muted("Pick a class first: your starting gear comes from your class and background."));
     }
-    if let Some(c) = class {
+    if let Some(c) = class.filter(|_| fixed.is_none()) {
         let lines = builder::gear_lines(c, background);
         if !lines.is_empty() {
             theme::section(ui, "Starting gear");
@@ -1882,6 +1982,54 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
             if picks != gear_weapons(&app.draft) {
                 set_gear_weapons(&mut app.draft, &picks);
             }
+        }
+    }
+    // starting above 1st level: the gold the DM's app rolls, and magic items to pick
+    let level = app.draft.total_level().max(1);
+    if let Some(row) = opts.start_treasure.iter().find(|r| (r.levels.0..=r.levels.1).contains(&level)).filter(|_| fixed.is_none()) {
+        use dnd_core::higher_start;
+        theme::section(ui, &format!("Starting at level {level}"));
+        ui.label(theme::muted(format!("Besides your starting gear: {}. Your DM's app rolls the gold when you send your character.", row.text())).small());
+        let mut picks = higher_start::picks(&app.draft);
+        // a pick that no longer fits (another level) goes
+        picks.retain(|id| lib.items.get(id).is_some_and(|i| row.items.get(&i.rarity.to_lowercase()).is_some_and(|n| *n > 0)));
+        let before = picks.clone();
+        for (rarity, n) in row.items.iter().filter(|(_, n)| **n > 0) {
+            let mut options: Vec<&dnd_core::Item> = lib.items.values().filter(|i| !i.hidden && i.rarity.eq_ignore_ascii_case(rarity)).collect();
+            options.sort_by(|a, b| a.name.cmp(&b.name));
+            let mine: Vec<String> = picks.iter().filter(|id| lib.items.get(id.as_str()).is_some_and(|i| i.rarity.eq_ignore_ascii_case(rarity))).cloned().collect();
+            theme::card().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                for k in 0..*n as usize {
+                    let cur = mine.get(k).cloned().unwrap_or_default();
+                    let shown = lib.items.get(&cur).map(|i| i.name.clone()).unwrap_or_else(|| format!("Choose a {rarity} magic item…"));
+                    ui.horizontal(|ui| {
+                        egui::ComboBox::from_id_salt(("start_magic", rarity.as_str(), k)).selected_text(shown).width(ui.available_width().min(260.0)).height(420.0).show_ui(ui, |ui| {
+                            if ui.selectable_label(cur.is_empty(), "— none yet —").clicked() {
+                                picks.retain(|p| *p != cur);
+                            }
+                            for o in &options {
+                                if ui.selectable_label(cur == o.id, &o.name).clicked() {
+                                    match picks.iter().position(|p| *p == cur && !cur.is_empty()) {
+                                        Some(at) => picks[at] = o.id.clone(),
+                                        None => picks.push(o.id.clone()),
+                                    }
+                                }
+                            }
+                        });
+                        if !cur.is_empty() {
+                            dnd_mapview::help::entry(ui, lib, dnd_core::Kind::Item, &cur);
+                        }
+                    });
+                }
+            });
+        }
+        let open: u32 = row.open(&lib.items, &picks).values().sum();
+        if open > 0 {
+            ui.label(theme::muted(format!("{open} magic item(s) still to choose (you may leave them).")).small());
+        }
+        if picks != before || picks != higher_start::picks(&app.draft) {
+            higher_start::set_picks(&mut app.draft, &picks);
         }
     }
     st.open[ix(CreateTab::Gear)] += weapons_open;
@@ -2158,7 +2306,9 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
         ui.label(theme::muted("It goes to the DM of its game once everything above is chosen."));
     } else if !app.online {
         ui.label(theme::muted("Finished. Not connected: it is saved on this device and goes to the DM of its game when you join it, before the game starts."));
-    } else if app.game_live() {
+    } else if fixed.is_some() && !with_dm && app.draft_sending.is_none() && !refused {
+        ui.label(theme::muted("Your DM unlocked this character: send the changes when you are done."));
+    } else if app.game_live() && fixed.is_none() {
         ui.label(theme::muted("The game has started, so the DM hands out characters now. Your draft is kept for next time."));
     } else if given_by_dm {
         ui.label(theme::muted("The DM gave you the character you have. Ask the DM if you would rather play this one."));
@@ -2175,11 +2325,15 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
         ui.label(theme::muted("Finished: it goes to the DM in a moment."));
     }
     // rebuilding a character made earlier resets it, so that stays a choice
-    let replacing = replacing.filter(|_| !by_itself && app.can_create() && problems.is_empty() && !refused);
+    let replacing = replacing.filter(|_| !by_itself && (app.can_create() || fixed.is_some()) && problems.is_empty() && !refused);
     // a player who doesn't want to pick everything can still send it now
     let send_as_is = by_itself && problems.is_empty() && !complete && !with_dm && !refused;
     if let Some(old) = &replacing {
-        ui.label(theme::muted(format!("This replaces {old}, the character you made before: it starts fresh with its starting gear and full health.")));
+        ui.label(theme::muted(if fixed.is_some() {
+            format!("This changes {old}'s build. Items, coins, hit points lost and spell slots used stay as they are.")
+        } else {
+            format!("This replaces {old}, the character you made before: it starts fresh with its starting gear and full health.")
+        }));
     }
     ui.add_space(4.0);
     // Save and exit: keeps the character on this device (with its sheet once
@@ -2201,7 +2355,7 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
     }
     let mut start_over = false;
     ui.horizontal(|ui| {
-        if replacing.is_some() && ui.add_enabled(!app.busy && app.draft_sending.is_none(), theme::primary("⬆  Replace my character")).clicked() {
+        if replacing.is_some() && ui.add_enabled(!app.busy && app.draft_sending.is_none(), theme::primary(if fixed.is_some() { "⬆  Send the changes" } else { "⬆  Replace my character" })).clicked() {
             app.upload_draft();
         }
         if send_as_is && ui.add_enabled(!app.busy && app.draft_sending.is_none(), egui::Button::new("Send it as it is")).clicked() {
@@ -2333,5 +2487,37 @@ mod suggestion_tests {
         draw(&ctx, &mut old, &t, vec![]);
         assert_eq!(old.backstory, "Born in a storm");
         assert_eq!(old.background_picks.get("Origin").map(|s| s.as_str()), Some("Trapper"));
+    }
+}
+
+#[cfg(test)]
+mod find_tests {
+    use super::*;
+
+    #[test]
+    fn typing_finds_a_race() {
+        let ctx = egui::Context::default();
+        let options: Vec<(String, String)> = [("", "None"), ("elf", "Elf"), ("half_elf", "Half-Elf"), ("nomad", "Nomad")].iter().map(|(i, n)| (i.to_string(), n.to_string())).collect();
+        let mut current = String::from("elf");
+        // (changed, the usual list was drawn)
+        let mut frame = |current: &mut String, events: Vec<egui::Event>| {
+            let mut out = (false, false);
+            let _ = ctx.run(egui::RawInput { events, ..Default::default() }, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    out.0 = find_pick(ui, "race", "Type", current, &options, &|_| String::new(), |_, _| {
+                        out.1 = true;
+                        false
+                    });
+                });
+            });
+            out
+        };
+        assert_eq!(frame(&mut current, vec![]), (false, true));
+        let key = |key| egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+        frame(&mut current, vec![key(egui::Key::Tab)]);
+        assert_eq!(frame(&mut current, vec![egui::Event::Text("half e".into())]), (false, false));
+        assert_eq!(frame(&mut current, vec![key(egui::Key::Enter)]), (true, false));
+        assert_eq!(current, "half_elf");
+        assert_eq!(frame(&mut current, vec![]), (false, true), "the box is empty again");
     }
 }

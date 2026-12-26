@@ -19,7 +19,33 @@ from = ["acrobatics", "animal_handling", "athletics", "history", "insight", "int
 [[features]]
 name = "Fighting Style"
 level = 1
-description = "Adopt a particular style of fighting as your specialty. Pick one; you can't take the same style twice even if you get to choose again."
+description = '''
+You adopt a particular style of fighting as your specialty. Choose one of the following options. You can't take a Fighting Style option more than once, even if you later get to choose again.
+
+Archery
+
+You gain a +2 bonus to attack rolls you make with ranged weapons.
+
+Defense
+
+While you are wearing armor, you gain a +1 bonus to AC.
+
+Dueling
+
+When you are wielding a melee weapon in one hand and no other weapons, you gain a +2 bonus to damage rolls with that weapon.
+
+Great Weapon Fighting
+
+When you roll a 1 or 2 on a damage die for an attack you make with a melee weapon that you are wielding with two hands, you can reroll the die and must use the new roll, even if the new roll is a 1 or a 2. The weapon must have the two-handed or versatile property for you to gain this benefit.
+
+Protection
+
+When a creature you can see attacks a target other than you that is within 5 feet of you, you can use your reaction to impose disadvantage on the attack roll. You must be wielding a shield.
+
+Two-Weapon Fighting
+
+When you engage in two-weapon fighting, you can add your ability modifier to the damage of the second attack.'''
+summary = "Adopt a particular style of fighting as your specialty. Pick one; you can't take the same style twice even if you get to choose again."
 options = "fighting_style"
 choose = "1"
 
@@ -27,7 +53,8 @@ choose = "1"
 name = "Second Wind"
 action = "bonus_action"
 level = 1
-description = "Bonus action: regain hit points equal to 1d10 + your fighter level."
+description = "You have a limited well of stamina that you can draw on to protect yourself from harm. On your turn, you can use a bonus action to regain hit points equal to 1d10 + your fighter level. Once you use this feature, you must finish a short or long rest before you can use it again."
+summary = "Bonus action: regain hit points equal to 1d10 + your fighter level."
 uses = "1"
 recharge = "short_rest"
 
@@ -35,7 +62,11 @@ recharge = "short_rest"
 name = "Action Surge"
 action = "free"
 level = 2
-description = "On your turn, take one additional action. Twice before a rest from 17th level, but only once on the same turn."
+description = '''
+Starting at 2nd level, you can push yourself beyond your normal limits for a moment. On your turn, you can take one additional action on top of your regular action and a possible bonus action.
+
+Once you use this feature, you must finish a short or long rest before you can use it again. Starting at 17th level, you can use it twice before a rest, but only once on the same turn.'''
+summary = "On your turn, take one additional action. Twice before a rest from 17th level, but only once on the same turn."
 uses = "if(class.fighter.level >= 17, 2, 1)"
 recharge = "short_rest"
 
@@ -43,13 +74,22 @@ recharge = "short_rest"
 name = "Extra Attack"
 action = "free"
 level = 5
-description = "You can attack twice, instead of once, whenever you take the Attack action on your turn. Three times from 11th level, four times from 20th."
+description = '''
+Beginning at 5th level, you can attack twice, instead of once, whenever you take the Attack action on your turn.
+
+The number of attacks increases to three when you reach 11th level in this class and to four when you reach 20th level in this class.'''
+summary = "You can attack twice, instead of once, whenever you take the Attack action on your turn. Three times from 11th level, four times from 20th."
+modifiers = [{ target = "attack.count", op = "max", value = "if(class.fighter.level >= 20, 4, if(class.fighter.level >= 11, 3, 2))" }]
 
 [[features]]
 name = "Indomitable"
 action = "free"
 level = 9
-description = "Reroll a saving throw that you fail; you must use the new roll. Twice between long rests from 13th level, three times from 17th."
+description = '''
+Beginning at 9th level, you can reroll a saving throw that you fail. If you do so, you must use the new roll, and you can't use this feature again until you finish a long rest.
+
+You can use this feature twice between long rests starting at 13th level and three times between long rests starting at 17th level.'''
+summary = "Reroll a saving throw that you fail; you must use the new roll. Twice between long rests from 13th level, three times from 17th."
 uses = "if(class.fighter.level >= 17, 3, if(class.fighter.level >= 13, 2, 1))"
 recharge = "long_rest"
 

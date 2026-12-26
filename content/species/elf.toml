@@ -5,7 +5,8 @@ speed = 30
 darkvision = 60
 languages = ["Common", "Elvish"]
 language_choices = 1
-description = "Graceful and long-lived. High elves have a keen mind, master at least the basics of magic, and learn one extra language."
+description = "As a high elf, you have a keen mind and a mastery of at least the basics of magic. In many fantasy gaming worlds, there are two kinds of high elves. One type is haughty and reclusive, believing themselves to be superior to non-elves and even other elves. The other type is more common and more friendly, and often encountered among humans and other races."
+summary = "Graceful and long-lived. High elves have a keen mind, master at least the basics of magic, and learn one extra language."
 
 [[modifiers]]
 target = "ability.dex"
@@ -27,11 +28,15 @@ modifiers = [{ target = "save.all", op = "advantage", note = "vs. being charmed"
 
 [[traits]]
 name = "Trance"
-description = "You don't need to sleep. You meditate deeply for 4 hours a day and gain the benefit of a long rest."
+description = '''
+Elves don't need to sleep. Instead, they meditate deeply, remaining semiconscious, for 4 hours a day. (The Common word for such meditation is "trance.") While meditating, you can dream after a fashion; such dreams are actually mental exercises that have become reflexive through years of practice.
+After resting in this way, you gain the same benefit that a human does from 8 hours of sleep.'''
+summary = "You don't need to sleep. You meditate deeply for 4 hours a day and gain the benefit of a long rest."
 
 [[traits]]
 name = "Elf Weapon Training"
-description = "Proficiency with the longsword, shortsword, shortbow and longbow."
+description = "You have proficiency with the longsword, shortsword, shortbow, and longbow."
+summary = "Proficiency with the longsword, shortsword, shortbow and longbow."
 modifiers = [
   { target = "proficiency.weapon.longsword", op = "grant" },
   { target = "proficiency.weapon.shortsword", op = "grant" },
@@ -47,4 +52,5 @@ spell_choice = { count = 1, list = "wizard", level = 0 }
 
 [[traits]]
 name = "Extra Language"
-description = "You can speak, read and write one extra language of your choice."
+description = "You can speak, read, and write one extra language of your choice."
+summary = "You can speak, read and write one extra language of your choice."

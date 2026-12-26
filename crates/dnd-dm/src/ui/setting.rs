@@ -9,8 +9,11 @@
 use crate::app::DmApp;
 use crate::ui::{heading, theme};
 use dnd_core::save;
+use dnd_core::sessions::{session_name, CampaignRecord, SessionRecord};
 use dnd_core::setting::{Calendar, Entity, EntityLink, Era, GameDate, Month, Setting, TimelineEvent, Visibility};
-use dnd_core::wikilinks::{Piece, Source, Target};
+use dnd_core::wikilinks::{Piece, Source};
+pub use dnd_mapview::links::{date_edit, link_edit, linked_text, type_label, Complete, LinkClick, FILE_TYPES};
+use dnd_mapview::web::Graph;
 use eframe::egui;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
@@ -49,6 +52,8 @@ pub struct SettingUi {
     files_new_type: String,
     files_new_name: String,
     files_confirm_delete: bool,
+    /// A campaign's box on the open entry, asked whether to remove it.
+    files_box: Option<String>,
     /// A connection being made from the open entry: to which entry, and what it is.
     link_to: String,
     link_label: String,
@@ -75,10 +80,59 @@ pub struct SettingUi {
     complete: Option<Complete>,
     /// The Timeline tab scrolls to this date when it next opens.
     pub timeline_scroll_to: Option<GameDate>,
+    /// Or to the event (or session) open in it.
+    timeline_to_selected: bool,
+    /// Whose events are shown: empty = every campaign's and the world's own,
+    /// `WORLD` = the world's own, else a campaign's key.
+    timeline_campaign: String,
+    /// The timeline is drawn as a line, and where the DM moved it to.
+    pub timeline_drawn: bool,
+    timeline_line: Option<dnd_mapview::timeline::View>,
+    /// The world's revision when the campaign last carried over to the setting.
+    carried: Option<u64>,
     /// Entries' pictures, loaded for drawing.
     pictures: crate::ui::tarot::Textures,
     /// The Maps tab.
     pub maps: crate::ui::setting_maps::MapsTab,
+}
+
+/// [`SettingUi::timeline_campaign`] for what no campaign did.
+const WORLD: &str = "-";
+
+impl SettingUi {
+    /// Have the Files tab open an entry, to read.
+    pub fn open_entry(&mut self, id: String) {
+        self.files_selected = Some(id);
+        self.files_editing = false;
+        self.files_confirm_delete = false;
+        self.complete = None;
+        self.tab = Tab::Files;
+    }
+    /// Have the timeline open an event (or a session's notes).
+    pub fn open_event(&mut self, id: String) {
+        self.timeline_to_selected = true;
+        self.timeline_selected = Some(id);
+        self.timeline_confirm_delete = false;
+        self.timeline_drawn = false;
+        self.timeline_kind.clear();
+        self.timeline_search.clear();
+        self.timeline_campaign.clear();
+    }
+}
+
+/// What [`SettingUi::timeline_selected`] holds for a session's notes.
+fn session_key(campaign: &str, number: u32) -> String {
+    format!("session:{campaign}:{number}")
+}
+
+/// A colour for each campaign's part of the timeline; the world's own is orange.
+fn campaign_color(s: &Setting, id: &str) -> egui::Color32 {
+    const COLORS: [egui::Color32; 6] = [theme::PC_BLUE, theme::CONDITION, egui::Color32::from_rgb(255, 214, 10), egui::Color32::from_rgb(255, 105, 180), egui::Color32::from_rgb(48, 209, 160), egui::Color32::from_rgb(172, 142, 104)];
+    if id.is_empty() {
+        return theme::ORANGE;
+    }
+    let n = s.campaigns.iter().position(|c| c.id == id).unwrap_or(s.campaigns.len());
+    COLORS[n % COLORS.len()]
 }
 
 /// The Settings screen's tabs.
@@ -121,6 +175,7 @@ fn create(app: &mut DmApp, name: &str, about: &str, play_here: bool) -> bool {
         return false;
     }
     if play_here {
+        leave(app);
         // save the old setting's changes before letting go of it
         if let Err(e) = save_if_changed(app) {
             app.set_status(format!("Couldn't save the setting: {e:#}"), true);
@@ -225,7 +280,7 @@ pub fn page(app: &mut DmApp, ui: &mut egui::Ui) {
                 editor(app, ui, Tab::Calendar);
             }
             Tab::Files => files_tab(app, ui),
-            Tab::Timeline => timeline_tab(app, ui),
+            Tab::Timeline => timeline_tab(app, ui, false),
             Tab::Graph => graph_tab(app, ui),
             Tab::Maps => crate::ui::setting_maps::maps_tab(app, ui),
             Tab::Content => content_tab(app, ui),
@@ -233,23 +288,13 @@ pub fn page(app: &mut DmApp, ui: &mut egui::Ui) {
     });
 }
 
-/// The types the Files tab offers; an entry may have any other type typed in.
-const FILE_TYPES: [(&str, &str); 7] = [("npc", "NPC"), ("item", "Item"), ("location", "Location"), ("faction", "Faction"), ("organization", "Organization"), ("note", "Note"), ("handout", "Handout")];
-
-/// How a type is shown: "npc" is "NPC", a type of the DM's own as typed.
-fn type_label(t: &str) -> String {
-    FILE_TYPES.iter().find(|(id, _)| *id == t).map(|(_, l)| l.to_string()).unwrap_or_else(|| {
-        let mut c = t.chars();
-        c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
-    })
-}
 
 /// The DM's entries about the world (the setting's `entities.toml`): NPCs,
 /// items, places, factions and notes. A list with a type filter and a search
 /// on the left, the open entry on the right. Saved with the setting, so
 /// every campaign in it shares them.
 fn files_tab(app: &mut DmApp, ui: &mut egui::Ui) {
-    let (rows, types) = {
+    let (rows, types, by_alias) = {
         let w = app.world.read().unwrap();
         let Some(s) = w.setting.as_ref() else { return };
         let mut types: Vec<String> = FILE_TYPES.iter().map(|(id, _)| id.to_string()).collect();
@@ -258,8 +303,11 @@ fn files_tab(app: &mut DmApp, ui: &mut egui::Ui) {
                 types.push(e.kind.clone());
             }
         }
+        // an entry is found by its aliases too
+        let q = app.campaign.setting.files_search.to_lowercase();
+        let by_alias: Vec<String> = s.entities.iter().filter(|e| e.aliases.iter().any(|a| a.name.to_lowercase().contains(&q))).map(|e| e.id.clone()).collect();
         let rows: Vec<(String, String, String, Visibility)> = s.entities.iter().map(|e| (e.id.clone(), e.name.clone(), e.kind.clone(), e.visibility)).collect();
-        (rows, types)
+        (rows, types, by_alias)
     };
     let (setting_dir, showing) = {
         let w = app.world.read().unwrap();
@@ -272,37 +320,13 @@ fn files_tab(app: &mut DmApp, ui: &mut egui::Ui) {
     }
     let mut create = false;
     let mut pick: Option<String> = None;
+    // the campaign's file on the open entry, to open once the page is drawn
+    let mut to_campaign: Option<String> = None;
+    let playing = !app.no_campaign;
 
-    ui.columns(2, |cols| {
+    theme::list_and_entry(ui, 250.0, |cols| {
         // ---------------- the list
         let ui = &mut cols[0];
-        ui.horizontal_wrapped(|ui| {
-            ui.label("Show");
-            let shown = if form.files_type.is_empty() { "Every type".to_string() } else { type_label(&form.files_type) };
-            egui::ComboBox::from_id_salt("files_type").selected_text(shown).show_ui(ui, |ui| {
-                ui.selectable_value(&mut form.files_type, String::new(), "Every type");
-                for t in &types {
-                    let n = rows.iter().filter(|r| r.2 == *t).count();
-                    ui.selectable_value(&mut form.files_type, t.clone(), format!("{} ({n})", type_label(t)));
-                }
-            });
-            ui.add(theme::line_edit(&mut form.files_search).hint_text("search").desired_width(160.0));
-        });
-        let q = form.files_search.to_lowercase();
-        let mut shown: Vec<&(String, String, String, Visibility)> = rows.iter().filter(|r| (form.files_type.is_empty() || r.2 == form.files_type) && (q.is_empty() || r.1.to_lowercase().contains(&q))).collect();
-        shown.sort_by_key(|r| (types.iter().position(|t| *t == r.2), r.1.to_lowercase()));
-        ui.add_space(4.0);
-        if shown.is_empty() {
-            ui.label(theme::muted(if rows.is_empty() { "No entries yet. Make one below." } else { "Nothing matches." }));
-        }
-        for (id, name, kind, vis) in shown {
-            let secret = if *vis == Visibility::Dm { "  🔒" } else { "" };
-            let text = format!("{name}{secret}\n{}", type_label(kind));
-            if theme::chip(ui, form.files_selected.as_deref() == Some(id.as_str()), text).clicked() {
-                pick = Some(id.clone());
-            }
-        }
-        ui.add_space(8.0);
         ui.label(egui::RichText::new("New entry").strong());
         ui.horizontal_wrapped(|ui| {
             egui::ComboBox::from_id_salt("files_new_type").selected_text(type_label(&form.files_new_type)).show_ui(ui, |ui| {
@@ -316,6 +340,33 @@ fn files_tab(app: &mut DmApp, ui: &mut egui::Ui) {
             create = ready && (clicked || typed.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
         });
         ui.label(theme::muted("For another kind of entry, pick a type and rename it on the entry."));
+        ui.add_space(8.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Show");
+            let shown = if form.files_type.is_empty() { "Every type".to_string() } else { type_label(&form.files_type) };
+            egui::ComboBox::from_id_salt("files_type").selected_text(shown).show_ui(ui, |ui| {
+                ui.selectable_value(&mut form.files_type, String::new(), "Every type");
+                for t in &types {
+                    let n = rows.iter().filter(|r| r.2 == *t).count();
+                    ui.selectable_value(&mut form.files_type, t.clone(), format!("{} ({n})", type_label(t)));
+                }
+            });
+            ui.add(theme::line_edit(&mut form.files_search).hint_text("search").desired_width(160.0));
+        });
+        let q = form.files_search.to_lowercase();
+        let mut shown: Vec<&(String, String, String, Visibility)> = rows.iter().filter(|r| (form.files_type.is_empty() || r.2 == form.files_type) && (q.is_empty() || r.1.to_lowercase().contains(&q) || by_alias.contains(&r.0))).collect();
+        shown.sort_by_key(|r| (types.iter().position(|t| *t == r.2), r.1.to_lowercase()));
+        ui.add_space(4.0);
+        if shown.is_empty() {
+            ui.label(theme::muted(if rows.is_empty() { "No entries yet. Make one above." } else { "Nothing matches." }));
+        }
+        for (id, name, kind, vis) in shown {
+            let secret = if *vis == Visibility::Dm { "  🔒" } else { "" };
+            let text = format!("{name}{secret}\n{}", type_label(kind));
+            if theme::chip(ui, form.files_selected.as_deref() == Some(id.as_str()), text).clicked() {
+                pick = Some(id.clone());
+            }
+        }
 
         // ---------------- the open entry
         let ui = &mut cols[1];
@@ -326,6 +377,19 @@ fn files_tab(app: &mut DmApp, ui: &mut egui::Ui) {
         let mut w = app.world.write().unwrap();
         let creatures = w.library.list(dnd_core::Kind::Creature);
         let today = w.campaign.date.clone();
+        let file_here = w.campaign.file_on(&sel).map(|f| f.id.clone());
+        // picture-taking: DND_DM_LOYALTY=1 turns loyalty on and the open NPC joins (shots never save)
+        if std::env::var("DND_DM_SHOT").is_ok() && std::env::var("DND_DM_LOYALTY").is_ok() && !w.campaign.loyalty.contains_key(&sel) {
+            w.campaign.settings.loyalty = true;
+            let name = w.setting.as_ref().and_then(|s| s.entity(&sel)).map(|e| e.name.clone()).unwrap_or_default();
+            if w.join_party(&sel, &name) {
+                w.loyalty_change(&sel, &name, "well", &mut dnd_core::Rng::seeded(5));
+            }
+        }
+        // loyalty, kept with this campaign: the rule, the score, the highest, what changed it
+        type LoyaltyView = (dnd_core::loyalty::LoyaltyRules, Option<(i32, i32, Option<dnd_core::loyalty::Band>)>, Option<i32>, Vec<String>);
+        let loyalty_view: Option<LoyaltyView> = w.loyalty_rules().cloned().filter(|_| w.campaign.settings.loyalty).map(|r| (r, w.loyalty_of(&sel).map(|(s, m, b)| (s, m, b.cloned())), w.loyalty_max(), w.campaign.loyalty.get(&sel).map(|l| l.history.clone()).unwrap_or_default()));
+        let mut loyalty_act: Option<(String, String)> = None;
         let Some(s) = w.setting.as_mut() else { return };
         let Some(i) = s.entities.iter().position(|e| e.id == sel) else {
             form.files_selected = None;
@@ -338,13 +402,16 @@ fn files_tab(app: &mut DmApp, ui: &mut egui::Ui) {
         let incoming: Vec<(String, String, String)> = s.entities.iter().filter(|o| o.id != sel).flat_map(|o| o.links.iter().filter(|l| l.to == sel).map(move |l| (o.id.clone(), o.name.clone(), l.label.clone()))).collect();
         let events: Vec<(String, String, String)> = s.events_of(&sel).iter().map(|ev| (ev.id.clone(), cal.format(&ev.date), ev.title.clone())).collect();
         // what its text links to, what links to it, and the dates it mentions
-        let names: Vec<(String, String)> = s.entities.iter().map(|o| (o.id.clone(), o.name.clone())).collect();
+        let names: Vec<(String, String)> = s.link_names();
+        // what campaigns sent: whose, their colour, the text
+        let boxes: Vec<(String, String, egui::Color32, Vec<Piece>)> = s.entities[i].campaign_notes.iter().map(|n| (n.campaign.clone(), s.campaign_name(&n.campaign), campaign_color(s, &n.campaign), s.pieces(&n.text))).collect();
         let desc_pieces = s.pieces(&s.entities[i].description);
         let notes_pieces = s.pieces(&s.entities[i].dm_notes);
         let text_links: Vec<String> = s.text_links(&sel).into_iter().filter(|to| !s.entities[i].links.iter().any(|l| l.to == *to)).collect();
         let source_name = |s: &Setting, from: &Source| match from {
             Source::Entity(id) => s.entity(id).map(|e| e.name.clone()).unwrap_or_default(),
             Source::Event(id) => s.timeline.iter().find(|ev| ev.id == *id).map(|ev| format!("📅 {}", ev.title)).unwrap_or_default(),
+            Source::Session(c, n) => format!("📝 {}, {}", s.campaign_name(c), session_name(&s.terms.session, *n, "")),
         };
         let backlinks: Vec<(Source, String, String)> = s.backlinks(&sel).into_iter().map(|m| (m.from.clone(), source_name(s, &m.from), m.snippet)).collect();
         let unlinked: Vec<(Source, String, String)> = s.unlinked_mentions(&sel).into_iter().map(|m| (m.from.clone(), source_name(s, &m.from), m.snippet)).collect();
@@ -419,6 +486,13 @@ fn files_tab(app: &mut DmApp, ui: &mut egui::Ui) {
                 }
             }
             ui.end_row();
+            ui.label("Alias").on_hover_text("Another name for the same entry. [[That name]] links here too, and each campaign keeps track of which name its players know");
+            ui.vertical(|ui| {
+                if let Some(r) = crate::ui::campaign_files::alias_rows(ui, &sel, &mut e.aliases, &mut form.rename_from) {
+                    rename = Some(r);
+                }
+            });
+            ui.end_row();
             ui.label("Type");
             ui.horizontal(|ui| {
                 egui::ComboBox::from_id_salt("files_entry_type").selected_text(type_label(&e.kind)).show_ui(ui, |ui| {
@@ -446,6 +520,54 @@ fn files_tab(app: &mut DmApp, ui: &mut egui::Ui) {
                 })
                 .response
                 .on_hover_text("A creature from your content, so this NPC can join a fight");
+                ui.end_row();
+            }
+            if let (true, Some((rules, now, max, history))) = (e.kind == "npc", &loyalty_view) {
+                ui.label("Loyalty").on_hover_text("Only you see it, kept with this campaign");
+                ui.vertical(|ui| match now {
+                    None => {
+                        if max.is_some() {
+                            if ui.button("🤝 Travels with the party (this campaign)").on_hover_text("Their loyalty starts from the party's best score").clicked() {
+                                loyalty_act = Some(("join".into(), e.name.clone()));
+                            }
+                        } else {
+                            ui.label(theme::muted("The campaign needs characters first."));
+                        }
+                    }
+                    Some((score, max, band)) => {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(egui::RichText::new(format!("{score} / {max}")).strong().size(16.0));
+                            if let Some(b) = band {
+                                let text = egui::RichText::new(&b.name).strong();
+                                if b.warn {
+                                    ui.colored_label(theme::ORANGE, text);
+                                } else {
+                                    ui.label(text);
+                                }
+                            }
+                            ui.label(theme::muted("🔒 only you see this").small());
+                        });
+                        if let Some(b) = band.as_ref().filter(|b| !b.summary.is_empty()) {
+                            ui.label(theme::muted(&b.summary).small());
+                        }
+                        ui.horizontal_wrapped(|ui| {
+                            for c in &rules.changes {
+                                if ui.small_button(format!("{} {}", c.name, c.dice)).clicked() {
+                                    loyalty_act = Some((c.id.clone(), e.name.clone()));
+                                }
+                            }
+                            if ui.small_button("Leaves the party").clicked() {
+                                loyalty_act = Some(("leave".into(), e.name.clone()));
+                            }
+                        });
+                        for h in history.iter().rev().take(3) {
+                            ui.label(theme::muted(h).small());
+                        }
+                        if !rules.page.is_empty() {
+                            ui.label(theme::muted(&rules.page).small());
+                        }
+                    }
+                });
                 ui.end_row();
             }
             ui.label("Picture");
@@ -509,6 +631,39 @@ fn files_tab(app: &mut DmApp, ui: &mut egui::Ui) {
             clicked = read(ui, &desc_pieces, "Nothing written yet. Edit to write it.");
             ui.label(egui::RichText::new("DM notes").strong());
             clicked = clicked.or(read(ui, &notes_pieces, "No notes."));
+        }
+
+        // ---- what campaigns found out about it, each in its own box
+        for (campaign, name, color, pieces) in &boxes {
+            ui.add_space(6.0);
+            theme::card().stroke(egui::Stroke::new(1.0_f32, *color)).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(egui::RichText::new(format!("From {name}")).color(*color).strong()).on_hover_text("Sent from that campaign's Files, and changed there");
+                    let mark = format!("box:{sel}:{campaign}");
+                    if form.files_box.as_ref() == Some(&mark) {
+                        if ui.button("Remove for good").clicked() {
+                            e.campaign_notes.retain(|n| n.campaign != *campaign);
+                            form.files_box = None;
+                        }
+                        if ui.button("Cancel").clicked() {
+                            form.files_box = None;
+                        }
+                    } else if ui.small_button("✖").on_hover_text("Take this box off the entry. The campaign keeps its findings").clicked() {
+                        form.files_box = Some(mark);
+                    }
+                });
+                clicked = clicked.take().or(linked_text(ui, pieces, &cal, &names));
+            });
+        }
+        if playing {
+            ui.add_space(6.0);
+            let there = file_here.is_some();
+            ui.horizontal(|ui| {
+                if ui.button(if there { "📁 Open in the campaign's Files" } else { "📁 Add to the campaign's Files" }).on_hover_text("What this campaign found out about it, and what its players know. This entry stays as it is").clicked() {
+                    to_campaign = Some(sel.clone());
+                }
+            });
         }
 
         // ---- connections to other entries (the Web Graph draws them)
@@ -593,6 +748,7 @@ fn files_tab(app: &mut DmApp, ui: &mut egui::Ui) {
         match go {
             Some(Source::Entity(id)) => open_entry = Some(id),
             Some(Source::Event(id)) => open_event = Some(id),
+            Some(Source::Session(c, n)) => open_event = Some(session_key(&c, n)),
             None => {}
         }
 
@@ -639,6 +795,7 @@ fn files_tab(app: &mut DmApp, ui: &mut egui::Ui) {
         });
         if let Some((old, new)) = rename {
             s.rename_links(&old, &new);
+            w.campaign.rename_links(&old, &new);
             w.touch();
             return;
         }
@@ -650,7 +807,7 @@ fn files_tab(app: &mut DmApp, ui: &mut egui::Ui) {
         }
         if let Some((date, snip)) = event_from_date {
             let title: String = if snip.chars().count() > 60 { format!("{}…", snip.chars().take(60).collect::<String>().trim_end()) } else { snip.clone() };
-            let id = unique_event_id(s, &title);
+            let id = unique_event_id(&s.timeline, &title);
             s.timeline.push(TimelineEvent { audio: Vec::new(), id: id.clone(), title, date, kind: "history".into(), visibility: before.visibility, campaign: String::new(), session: None, entities: vec![sel.clone()], description: snip });
             w.touch();
             form.timeline_selected = Some(id);
@@ -672,12 +829,13 @@ fn files_tab(app: &mut DmApp, ui: &mut egui::Ui) {
                 return;
             }
             Some(LinkClick::Audio(name)) => app.audio.pending = Some(name),
-            None => {}
+            // the setting's own texts don't link to a campaign's files
+            Some(LinkClick::File(_)) | None => {}
         }
         if add_event {
             let date = form.event_date.take().unwrap_or_else(|| cal.first_day(1));
             let title = std::mem::take(&mut form.event_title).trim().to_string();
-            let id = unique_event_id(s, &title);
+            let id = unique_event_id(&s.timeline, &title);
             s.timeline.push(TimelineEvent { audio: Vec::new(), id, title, date, kind: "history".into(), visibility: before.visibility, campaign: String::new(), session: None, entities: vec![sel.clone()], description: std::mem::take(&mut form.event_desc).trim().to_string() });
             w.touch();
         } else if delete {
@@ -688,6 +846,19 @@ fn files_tab(app: &mut DmApp, ui: &mut egui::Ui) {
         } else if s.entities.get(i) != Some(&before) {
             w.touch();
         }
+        if let Some((act, name)) = loyalty_act {
+            match act.as_str() {
+                "join" => {
+                    w.join_party(&sel, &name);
+                }
+                "leave" => w.leave_party(&sel, &name),
+                change => {
+                    if let Some(line) = w.loyalty_change(&sel, &name, change, &mut dnd_core::Rng::from_time()) {
+                        w.campaign.log(line);
+                    }
+                }
+            }
+        }
         if let Some(id) = open_entry {
             form.files_selected = Some(id);
             form.files_editing = false;
@@ -695,11 +866,28 @@ fn files_tab(app: &mut DmApp, ui: &mut egui::Ui) {
             form.files_confirm_delete = false;
         }
         if let Some(id) = open_event {
-            form.timeline_selected = Some(id);
+            form.open_event(id);
             form.tab = Tab::Timeline;
         }
     });
 
+    if let Some(id) = to_campaign {
+        let file = {
+            let mut guard = app.world.write().unwrap();
+            let w = &mut *guard;
+            let entry = w.setting.as_ref().and_then(|s| s.entity(&id)).cloned();
+            let new = w.campaign.file_on(&id).is_none();
+            let file = entry.map(|e| (w.campaign.add_entry(&e), new));
+            if new {
+                w.touch();
+            }
+            file
+        };
+        if let Some((file, new)) = file {
+            crate::ui::campaign_files::open(app, file, new);
+            return;
+        }
+    }
     if let Some(req) = show_req {
         app.world.write().unwrap().show_picture(req);
     }
@@ -728,155 +916,6 @@ fn files_tab(app: &mut DmApp, ui: &mut egui::Ui) {
     }
 }
 
-/// A `[[link]]` being typed in one text box: the bytes after `[[` up to the cursor.
-pub struct Complete {
-    field: String,
-    start: usize,
-    end: usize,
-}
-
-/// A text box for text with `[[links]]`. Typing `[[` offers the entries
-/// whose names match what follows; picking one finishes the link. True when
-/// the text changed.
-pub fn link_edit(ui: &mut egui::Ui, text: &mut String, names: &[(String, String)], complete: &mut Option<Complete>, salt: &str, hint: &str, rows: usize) -> bool {
-    let id = ui.make_persistent_id(("link_edit", salt));
-    let out = egui::TextEdit::multiline(text).id(id).hint_text(hint).desired_rows(rows).desired_width(f32::INFINITY).show(ui);
-    let mut changed = out.response.changed();
-    let focused = out.response.has_focus();
-    if focused {
-        // an open [[ before the cursor, on its line
-        let open = out.cursor_range.and_then(|cr| {
-            let b = text.char_indices().nth(cr.primary.ccursor.index).map(|(i, _)| i).unwrap_or(text.len());
-            let a = text[..b].rfind("[[")?;
-            let typed = &text[a + 2..b];
-            (!typed.contains("]]") && !typed.contains('\n') && !typed.contains('|') && !typed.contains('#')).then(|| Complete { field: salt.to_string(), start: a + 2, end: b })
-        });
-        if open.is_some() || complete.as_ref().is_some_and(|c| c.field == salt) {
-            *complete = open;
-        }
-    }
-    let mine = complete.as_ref().filter(|c| c.field == salt && c.end <= text.len() && text.is_char_boundary(c.start) && text.is_char_boundary(c.end) && c.start <= c.end).map(|c| (c.start, c.end));
-    if let Some((start, end)) = mine {
-        let typed = text[start..end].trim().to_lowercase();
-        let mut found: Vec<&(String, String)> = names.iter().filter(|(_, n)| n.to_lowercase().contains(&typed)).collect();
-        found.sort_by_key(|(_, n)| (!n.to_lowercase().starts_with(&typed), n.to_lowercase()));
-        let mut pick: Option<String> = None;
-        theme::card().show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(theme::muted("Link to"));
-                for (_, n) in found.iter().take(8) {
-                    if ui.button(n).clicked() {
-                        pick = Some(n.clone());
-                    }
-                }
-                if found.is_empty() {
-                    ui.label(theme::muted(if typed.is_empty() { "no entries yet" } else { "no entry by that name: close it with ]] to link it anyway, or write a date" }));
-                }
-            });
-        });
-        if let Some(n) = pick {
-            let closed = text[end..].starts_with("]]");
-            text.replace_range(start..end, &if closed { n.clone() } else { format!("{n}]]") });
-            let cursor = text[..start + n.len() + 2].chars().count();
-            if let Some(mut st) = egui::text_edit::TextEditState::load(ui.ctx(), id) {
-                st.cursor.set_char_range(Some(egui::text::CCursorRange::one(egui::text::CCursor::new(cursor))));
-                st.store(ui.ctx(), id);
-            }
-            ui.memory_mut(|m| m.request_focus(id));
-            *complete = None;
-            changed = true;
-        } else if !focused && !ui.input(|i| i.pointer.any_down()) {
-            // left the box (a click on a name lands when the button is let go)
-            *complete = None;
-        }
-    }
-    changed
-}
-
-/// What a click on a link in read text asks for.
-pub enum LinkClick {
-    Entry(String),
-    Date(GameDate),
-    /// No entry has that name: make one.
-    Make(String),
-    /// A sound track to play or stop, by name.
-    Audio(String),
-}
-
-/// Text drawn with its `[[links]]` as links: entries to open, dates to find
-/// on the timeline, and names of entries not made yet.
-pub fn linked_text(ui: &mut egui::Ui, pieces: &[Piece], cal: &Calendar, names: &[(String, String)]) -> Option<LinkClick> {
-    enum Bit<'a> {
-        Words(&'a str),
-        Link(&'a Piece),
-    }
-    let mut paragraphs: Vec<Vec<Bit>> = vec![Vec::new()];
-    for p in pieces {
-        match p {
-            Piece::Text(t) => {
-                for (n, line) in t.split('\n').enumerate() {
-                    if n > 0 {
-                        paragraphs.push(Vec::new());
-                    }
-                    if !line.is_empty() {
-                        paragraphs.last_mut().unwrap().push(Bit::Words(line));
-                    }
-                }
-            }
-            link => paragraphs.last_mut().unwrap().push(Bit::Link(link)),
-        }
-    }
-    let mut clicked = None;
-    for para in paragraphs {
-        if para.is_empty() {
-            ui.label("");
-            continue;
-        }
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 0.0;
-            for bit in para {
-                match bit {
-                    Bit::Words(t) => {
-                        for w in t.split_inclusive(' ') {
-                            ui.label(w);
-                        }
-                    }
-                    Bit::Link(Piece::Link { shown, target, raw }) => match target {
-                        Target::Entity(id) => {
-                            let name = names.iter().find(|(e, _)| e == id).map(|(_, n)| n.as_str()).unwrap_or(id);
-                            let r = ui.add(egui::Label::new(egui::RichText::new(shown).color(theme::PC_BLUE).underline()).sense(egui::Sense::click())).on_hover_cursor(egui::CursorIcon::PointingHand);
-                            if r.on_hover_text(format!("Open {name}")).clicked() {
-                                clicked = Some(LinkClick::Entry(id.clone()));
-                            }
-                        }
-                        Target::Date(d) => {
-                            let r = ui.add(egui::Label::new(egui::RichText::new(shown).color(theme::ORANGE).underline()).sense(egui::Sense::click())).on_hover_cursor(egui::CursorIcon::PointingHand);
-                            if r.on_hover_text(format!("{}: find it on the Timeline", cal.format(d))).clicked() {
-                                clicked = Some(LinkClick::Date(d.clone()));
-                            }
-                        }
-                        Target::Audio(name) => {
-                            let r = ui.add(egui::Button::new(egui::RichText::new(format!("▶ {name}")).color(theme::ORANGE)).small()).on_hover_text("Play or stop this sound (a track of the campaign, its map or the setting)");
-                            if r.clicked() {
-                                clicked = Some(LinkClick::Audio(name.clone()));
-                            }
-                        }
-                        Target::Missing => {
-                            let name = dnd_core::wikilinks::wikilinks(raw).first().map(|l| l.target.clone()).unwrap_or_else(|| shown.clone());
-                            let r = ui.add(egui::Label::new(egui::RichText::new(shown).color(theme::MUTED).italics().underline()).sense(egui::Sense::click())).on_hover_cursor(egui::CursorIcon::PointingHand);
-                            if r.on_hover_text(format!("No entry named \"{name}\" yet. Click to make one.")).clicked() {
-                                clicked = Some(LinkClick::Make(name));
-                            }
-                        }
-                    },
-                    Bit::Link(Piece::Text(_)) => {}
-                }
-            }
-        });
-    }
-    clicked
-}
-
 /// Make an entry of a type and name, with an id no other entry has.
 pub fn new_entity(s: &mut Setting, kind: &str, name: &str) -> String {
     let base = dnd_core::Character::slug(&format!("{kind} {name}"));
@@ -890,37 +929,13 @@ pub fn new_entity(s: &mut Setting, kind: &str, name: &str) -> String {
     id
 }
 
-/// Year, month and day of the setting's calendar. True when changed.
-fn date_edit(ui: &mut egui::Ui, cal: &Calendar, d: &mut GameDate, salt: &str) -> bool {
-    let before = d.clone();
-    ui.horizontal_wrapped(|ui| {
-        ui.label("Year");
-        ui.add(egui::DragValue::new(&mut d.year).speed(0.2));
-        let (era, shown) = cal.era_year(d.year);
-        if let Some(e) = era {
-            ui.label(theme::muted(format!("= {shown} {}", if e.abbr.is_empty() { &e.name } else { &e.abbr })));
-        }
-        ui.label("Month");
-        let month_name = cal.month(&d.month).map(|m| m.name.clone()).unwrap_or_default();
-        egui::ComboBox::from_id_salt((salt, "month")).selected_text(month_name).show_ui(ui, |ui| {
-            for m in &cal.months {
-                ui.selectable_value(&mut d.month, m.id.clone(), &m.name);
-            }
-        });
-        let days = cal.month(&d.month).map(|m| m.days.max(1)).unwrap_or(1);
-        ui.label("Day");
-        ui.add(egui::DragValue::new(&mut d.day).range(1..=days));
-    });
-    *d = cal.normalize(d);
-    *d != before
-}
 
 /// An id for a new event that no other event has.
-fn unique_event_id(s: &Setting, title: &str) -> String {
+pub fn unique_event_id(timeline: &[TimelineEvent], title: &str) -> String {
     let base = dnd_core::Character::slug(&format!("evt {title}"));
     let mut id = base.clone();
     let mut n = 2;
-    while s.timeline.iter().any(|e| e.id == id) {
+    while timeline.iter().any(|e| e.id == id) {
         id = format!("{base}_{n}");
         n += 1;
     }
@@ -930,17 +945,43 @@ fn unique_event_id(s: &Setting, title: &str) -> String {
 /// The kinds of event offered; an event may have any other kind typed in.
 const EVENT_KINDS: [(&str, &str); 4] = [("history", "History"), ("planned", "Planned"), ("session", "Session"), ("secret", "Secret")];
 
+/// A line of the timeline: an index into its events, dates or sessions.
+enum Row {
+    Event(usize),
+    /// A date written in an entry.
+    Mention(usize),
+    /// A session's notes; one without a date comes last.
+    Session(usize),
+}
+
 /// The world's events in date order, today marked among them: a filter by
 /// kind and a search, a form to add one, and the open event to edit
-/// (when, what, who knows, the entries it involves).
-fn timeline_tab(app: &mut DmApp, ui: &mut egui::Ui) {
+/// (when, what, who knows, the entries it involves). Campaigns' sessions
+/// are among them, to read. On the Campaign screen (`own`) it is only what
+/// this campaign did, and works without a setting too.
+pub fn timeline_tab(app: &mut DmApp, ui: &mut egui::Ui, own: bool) {
     let setting_dir = app.paths.settings_dir.join(&app.world.read().unwrap().campaign.setting);
-    let mut w = app.world.write().unwrap();
-    let today = w.campaign.date.clone();
-    let Some(s) = w.setting.as_mut() else { return };
+    let mut guard = app.world.write().unwrap();
+    let w = &mut *guard;
+    let key = w.campaign.key.clone();
+    let current_session = w.campaign.current_session();
+    let has_setting = w.setting.is_some();
+    let mut plain = Setting::default();
+    let s = match w.setting.as_mut() {
+        Some(s) => s,
+        None if own => {
+            // a campaign without a setting keeps its own events, in a plain calendar
+            plain.timeline = w.campaign.events.clone();
+            plain.campaigns = vec![CampaignRecord { id: key.clone(), name: w.campaign.name.clone(), sessions: w.campaign.session_records() }];
+            &mut plain
+        }
+        None => return,
+    };
     let before = s.timeline.clone();
     let cal = s.calendar.clone();
-    let today = today.map(|d| cal.normalize(&d)).unwrap_or_else(|| cal.first_day(1));
+    // without a setting there is no today: a new event starts at the last one's date
+    let today = if has_setting { w.campaign.date.as_ref().map(|d| cal.normalize(d)) } else { s.timeline.iter().map(|e| e.date.clone()).max_by_key(|d| cal.ordinal(d)) };
+    let today = today.unwrap_or_else(|| cal.first_day(1));
     let form = &mut app.campaign.setting;
     let entries: Vec<(String, String)> = s.entities.iter().map(|e| (e.id.clone(), e.name.clone())).collect();
     let name_of = |id: &str| entries.iter().find(|(e, _)| e == id).map(|(_, n)| n.clone()).unwrap_or_else(|| id.to_string());
@@ -955,32 +996,63 @@ fn timeline_tab(app: &mut DmApp, ui: &mut egui::Ui) {
         form.event_kind = "history".into();
     }
 
-    // ---- add an event
-    heading(ui, "Add an event");
-    let d = form.event_date.get_or_insert_with(|| today.clone());
-    date_edit(ui, &cal, d, "timeline_new_date");
-    ui.horizontal_wrapped(|ui| {
-        egui::ComboBox::from_id_salt("timeline_new_kind").selected_text(kind_label(&form.event_kind)).show_ui(ui, |ui| {
-            for k in &kinds {
-                ui.selectable_value(&mut form.event_kind, k.clone(), kind_label(k));
+    // ---- add an event (the line needs the room)
+    let mut added = false;
+    if !form.timeline_drawn {
+        heading(ui, "Add an event");
+        let d = form.event_date.get_or_insert_with(|| today.clone());
+        date_edit(ui, &cal, d, "timeline_new_date");
+        ui.horizontal_wrapped(|ui| {
+            egui::ComboBox::from_id_salt("timeline_new_kind").selected_text(kind_label(&form.event_kind)).show_ui(ui, |ui| {
+                for k in &kinds {
+                    ui.selectable_value(&mut form.event_kind, k.clone(), kind_label(k));
+                }
+            });
+            ui.add(theme::line_edit(&mut form.event_title).hint_text("what happened").desired_width(320.0));
+            if ui.add_enabled(!form.event_title.trim().is_empty(), theme::primary("➕ Add event")).clicked() {
+                let title = std::mem::take(&mut form.event_title).trim().to_string();
+                let id = unique_event_id(&s.timeline, &title);
+                let date = form.event_date.take().unwrap_or_else(|| today.clone());
+                // whose it is: this campaign's, the one shown, or the world's
+                let campaign = if own { key.clone() } else if form.timeline_campaign == WORLD { String::new() } else { form.timeline_campaign.clone() };
+                let secret = own || !campaign.is_empty() || form.event_kind == "secret" || form.event_kind == "planned";
+                let visibility = if secret { Visibility::Dm } else { Visibility::Lore };
+                added = true;
+                s.timeline.push(TimelineEvent { audio: Vec::new(), id: id.clone(), title, date, kind: form.event_kind.clone(), visibility, campaign, session: current_session.filter(|_| own), entities: Vec::new(), description: String::new() });
+                form.timeline_selected = Some(id);
             }
         });
-        ui.add(theme::line_edit(&mut form.event_title).hint_text("what happened").desired_width(320.0));
-        if ui.add_enabled(!form.event_title.trim().is_empty(), theme::primary("➕ Add event")).clicked() {
-            let title = std::mem::take(&mut form.event_title).trim().to_string();
-            let id = unique_event_id(s, &title);
-            let date = form.event_date.take().unwrap_or_else(|| today.clone());
-            let visibility = if form.event_kind == "secret" || form.event_kind == "planned" { Visibility::Dm } else { Visibility::Lore };
-            s.timeline.push(TimelineEvent { audio: Vec::new(), id: id.clone(), title, date, kind: form.event_kind.clone(), visibility, campaign: String::new(), session: None, entities: Vec::new(), description: String::new() });
-            form.timeline_selected = Some(id);
-        }
-    });
-    ui.label(theme::muted("Events can also be added from an entry on the Files tab, already linked to it."));
+        ui.label(theme::muted(match (own, has_setting) {
+            (true, true) => format!("What happened in this campaign. It is on the timeline of {} too, under the campaign's name.", s.name),
+            (true, false) => "What happened in this campaign. Play it in a setting later, and these go on the setting's timeline.".to_string(),
+            _ => "Events can also be added from an entry on the Files tab, already linked to it, and on the Campaign screen, under the campaign's name.".to_string(),
+        }));
+    }
 
     // ---- the list
     heading(ui, "Timeline");
+    if form.timeline_campaign != WORLD && !s.campaigns.iter().any(|c| c.id == form.timeline_campaign) {
+        form.timeline_campaign.clear();
+    }
     ui.horizontal_wrapped(|ui| {
+        theme::choice(ui, &mut form.timeline_drawn, false, "List");
+        theme::choice(ui, &mut form.timeline_drawn, true, "Line").on_hover_text("The timeline drawn out, to zoom and move along");
+        ui.separator();
         ui.label("Show");
+        if !own && !s.campaigns.is_empty() {
+            let shown = match form.timeline_campaign.as_str() {
+                "" => "Everything".to_string(),
+                WORLD => "The world's own".to_string(),
+                id => s.campaign_name(id),
+            };
+            theme::short_combo(ui, "timeline_campaign", shown, 170.0, |ui| {
+                ui.selectable_value(&mut form.timeline_campaign, String::new(), "Everything");
+                ui.selectable_value(&mut form.timeline_campaign, WORLD.to_string(), "The world's own");
+                for c in &s.campaigns {
+                    ui.selectable_value(&mut form.timeline_campaign, c.id.clone(), s.campaign_name(&c.id));
+                }
+            });
+        }
         let shown = if form.timeline_kind.is_empty() { "Every kind".to_string() } else { kind_label(&form.timeline_kind) };
         egui::ComboBox::from_id_salt("timeline_kind").selected_text(shown).show_ui(ui, |ui| {
             ui.selectable_value(&mut form.timeline_kind, String::new(), "Every kind");
@@ -991,27 +1063,32 @@ fn timeline_tab(app: &mut DmApp, ui: &mut egui::Ui) {
         });
         ui.add(theme::line_edit(&mut form.timeline_search).hint_text("search").desired_width(180.0));
         let mut show = !form.timeline_hide_mentions;
-        if ui.checkbox(&mut show, "Dates written in entries").on_hover_text("[[30 Deepdark 1038]] in an entry's text shows here at its date").changed() {
+        if !own && ui.checkbox(&mut show, "Dates written in entries").on_hover_text("[[30 Deepdark 1038]] in an entry's text shows here at its date").changed() {
             form.timeline_hide_mentions = !show;
         }
     });
     let q = form.timeline_search.to_lowercase();
+    let whose = if own { key.clone() } else { form.timeline_campaign.clone() };
+    let theirs = |campaign: &str| match own {
+        true => !has_setting || campaign == whose,
+        false => whose.is_empty() || campaign == whose || (whose == WORLD && campaign.is_empty()),
+    };
     let mut order: Vec<usize> = (0..s.timeline.len())
         .filter(|&i| {
             let ev = &s.timeline[i];
-            (form.timeline_kind.is_empty() || ev.kind == form.timeline_kind) && (q.is_empty() || ev.title.to_lowercase().contains(&q) || ev.description.to_lowercase().contains(&q) || ev.entities.iter().any(|x| name_of(x).to_lowercase().contains(&q)))
+            theirs(&ev.campaign) && (form.timeline_kind.is_empty() || ev.kind == form.timeline_kind) && (q.is_empty() || ev.title.to_lowercase().contains(&q) || ev.description.to_lowercase().contains(&q) || ev.entities.iter().any(|x| name_of(x).to_lowercase().contains(&q)))
         })
         .collect();
     order.sort_by_key(|&i| cal.ordinal(&s.timeline[i].date));
     // dates written in entries, unless an event of that day already involves the entry
-    let mentions: Vec<(GameDate, String, String)> = if form.timeline_hide_mentions || !form.timeline_kind.is_empty() {
+    let mentions: Vec<(GameDate, String, String)> = if own || form.timeline_hide_mentions || !form.timeline_kind.is_empty() || !theirs("") {
         Vec::new()
     } else {
         s.date_mentions()
             .into_iter()
             .filter_map(|m| match m.from {
                 Source::Entity(id) => Some((m.date, id, m.snippet)),
-                Source::Event(_) => None,
+                Source::Event(_) | Source::Session(..) => None,
             })
             .filter(|(d, id, _)| !s.timeline.iter().any(|ev| cal.ordinal(&ev.date) == cal.ordinal(d) && ev.entities.contains(id)))
             .filter(|(_, id, snip)| q.is_empty() || snip.to_lowercase().contains(&q) || name_of(id).to_lowercase().contains(&q))
@@ -1019,14 +1096,95 @@ fn timeline_tab(app: &mut DmApp, ui: &mut egui::Ui) {
     };
     let ev_pieces: Vec<Vec<Piece>> = s.timeline.iter().map(|ev| s.pieces(&ev.description)).collect();
     // events and dates together, by date
-    let mut rows: Vec<(i64, Result<usize, usize>)> = order.iter().map(|&i| (cal.ordinal(&s.timeline[i].date), Ok(i))).chain(mentions.iter().enumerate().map(|(k, m)| (cal.ordinal(&m.0), Err(k)))).collect();
+    let sessions: Vec<(String, SessionRecord)> = s
+        .campaigns
+        .iter()
+        .filter(|c| theirs(&c.id) && (form.timeline_kind.is_empty() || form.timeline_kind == "session"))
+        .flat_map(|c| c.sessions.iter().map(|n| (c.id.clone(), n.clone())))
+        .filter(|(_, n)| q.is_empty() || n.title.to_lowercase().contains(&q) || n.notes.to_lowercase().contains(&q))
+        .collect();
+    let mut rows: Vec<(i64, Row)> = order.iter().map(|&i| (cal.ordinal(&s.timeline[i].date), Row::Event(i))).collect();
+    rows.extend(mentions.iter().enumerate().map(|(k, m)| (cal.ordinal(&m.0), Row::Mention(k))));
+    rows.extend(sessions.iter().enumerate().map(|(k, (_, n))| (n.date.as_ref().map_or(i64::MAX, |d| cal.ordinal(d)), Row::Session(k))));
     rows.sort_by_key(|r| r.0);
+    let session_word = s.terms.session.clone();
+    if added {
+        // a new one opens in the list, to be written
+        form.timeline_drawn = false;
+        form.timeline_to_selected = true;
+    }
+    if form.timeline_drawn {
+        // ---- drawn as a line
+        if !own {
+            ui.horizontal_wrapped(|ui| {
+                let mut key = |color, name: String| {
+                    ui.label(egui::RichText::new("●").color(color));
+                    ui.label(theme::muted(name));
+                };
+                key(theme::ORANGE, "The world's own".into());
+                for c in &s.campaigns {
+                    key(campaign_color(s, &c.id), s.campaign_name(&c.id));
+                }
+                key(theme::MUTED, "Dates written in entries".into());
+            });
+        }
+        let undated = rows.iter().filter(|r| r.0 == i64::MAX).count();
+        rows.retain(|r| r.0 != i64::MAX);
+        let cut = |t: &str| {
+            let t = dnd_core::wikilinks::plain(t);
+            if t.chars().count() > 220 { format!("{}…", t.chars().take(220).collect::<String>().trim_end()) } else { t }
+        };
+        let about = |lines: [String; 3]| lines.into_iter().filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n");
+        let by = |id: &str| if id.is_empty() || own { String::new() } else { format!(" · {}", s.campaign_name(id)) };
+        let items: Vec<dnd_mapview::timeline::Item> = rows
+            .iter()
+            .map(|(day, row)| {
+                let (title, about, color, ring) = match row {
+                    Row::Event(i) => {
+                        let ev = &s.timeline[*i];
+                        (ev.title.clone(), about([ev.title.clone(), format!("{} · {}{}", cal.format(&ev.date), kind_label(&ev.kind), by(&ev.campaign)), cut(&ev.description)]), campaign_color(s, &ev.campaign), false)
+                    }
+                    Row::Mention(k) => {
+                        let (d, id, snip) = &mentions[*k];
+                        (name_of(id), about([cal.format(d), format!("Written in {}", name_of(id)), cut(snip)]), theme::MUTED, true)
+                    }
+                    Row::Session(k) => {
+                        let (c, n) = &sessions[*k];
+                        let name = session_name(&session_word, n.number, &n.title);
+                        (name.clone(), about([name, format!("{}{}", n.date.as_ref().map(|d| cal.format(d)).unwrap_or_default(), by(c)), cut(&n.notes)]), campaign_color(s, c), true)
+                    }
+                };
+                dnd_mapview::timeline::Item { day: *day, title, about, color, ring }
+            })
+            .collect();
+        let mark = (has_setting && !app.no_campaign).then(|| cal.ordinal(&today));
+        let clicked = dnd_mapview::timeline::show(ui, &mut form.timeline_line, &items, &cal, mark);
+        if undated > 0 {
+            ui.label(theme::muted(format!("{undated} without a date: see the list.")).small());
+        }
+        if let Some(n) = clicked {
+            form.timeline_drawn = false;
+            form.timeline_confirm_delete = false;
+            form.timeline_selected = match &rows[n].1 {
+                Row::Event(i) => Some(s.timeline[*i].id.clone()),
+                Row::Session(k) => Some(session_key(&sessions[*k].0, sessions[*k].1.number)),
+                Row::Mention(k) => {
+                    form.timeline_scroll_to = Some(mentions[*k].0.clone());
+                    None
+                }
+            };
+            form.timeline_to_selected = form.timeline_selected.is_some();
+        }
+        return;
+    }
     if rows.is_empty() {
-        ui.label(theme::muted(if s.timeline.is_empty() { "No events yet." } else { "Nothing matches." }));
+        ui.label(theme::muted(if s.timeline.iter().any(|e| theirs(&e.campaign)) { "Nothing matches." } else { "No events yet." }));
     }
     let today_n = cal.ordinal(&today);
     // with no campaign running there is no today to mark
-    let mut today_shown = app.no_campaign;
+    let mut today_shown = app.no_campaign || !has_setting;
+    let mut open_session: Option<u32> = None;
+    let mut open_file: Option<String> = None;
     let mut remove: Option<usize> = None;
     let mut open_entry: Option<String> = None;
     let mut make_entry: Option<String> = None;
@@ -1038,8 +1196,57 @@ fn timeline_tab(app: &mut DmApp, ui: &mut egui::Ui) {
             scroll_to = None;
         }
         let i = match row {
-            Ok(i) => i,
-            Err(k) => {
+            Row::Event(i) => i,
+            Row::Session(k) => {
+                if !today_shown && n > today_n {
+                    today_shown = true;
+                    ui.label(egui::RichText::new(format!("▶ Today: {}", cal.format(&today))).color(theme::GOOD).strong());
+                }
+                let (campaign, rec) = &sessions[k];
+                let id = session_key(campaign, rec.number);
+                let open = form.timeline_selected.as_deref() == Some(id.as_str());
+                if open && std::mem::take(&mut form.timeline_to_selected) {
+                    ui.scroll_to_cursor(Some(egui::Align::Center));
+                }
+                theme::card().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(egui::RichText::new(rec.date.as_ref().map(|d| cal.format(d)).unwrap_or_else(|| "No date".into())).color(theme::ORANGE));
+                        ui.label(egui::RichText::new(session_name(&session_word, rec.number, &rec.title)).strong());
+                        ui.label(theme::muted("Notes"));
+                        if !own {
+                            ui.label(egui::RichText::new(s.campaign_name(campaign)).color(campaign_color(s, campaign)));
+                        }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.button(if open { "Close" } else { "Read" }).clicked() {
+                                form.timeline_selected = if open { None } else { Some(id.clone()) };
+                            }
+                            if *campaign == key && !app.no_campaign && ui.button("Go to notes").on_hover_text("On the Campaign screen, to change them").clicked() {
+                                open_session = Some(rec.number);
+                            }
+                        });
+                    });
+                    if open {
+                        // this campaign's own notes link its own files too
+                        let files: &[_] = if *campaign == key { &w.campaign.files } else { &[] };
+                        let setting = has_setting.then_some(&*s);
+                        match linked_text(ui, &dnd_core::campaign_files::pieces(setting, files, &rec.notes), &cal, &entries) {
+                            Some(LinkClick::File(id)) => open_file = Some(id),
+                            Some(LinkClick::Entry(id)) if own => open_file = w.campaign.file_on(&id).map(|f| f.id.clone()).or_else(|| {
+                                open_entry = Some(id);
+                                None
+                            }),
+                            Some(LinkClick::Entry(id)) => open_entry = Some(id),
+                            Some(LinkClick::Date(d)) => form.timeline_scroll_to = Some(d),
+                            Some(LinkClick::Make(name)) => make_entry = Some(name),
+                            Some(LinkClick::Audio(name)) => app.audio.pending = Some(name),
+                            None => {}
+                        }
+                    }
+                });
+                continue;
+            }
+            Row::Mention(k) => {
                 if !today_shown && n > today_n {
                     today_shown = true;
                     ui.label(egui::RichText::new(format!("▶ Today: {}", cal.format(&today))).color(theme::GOOD).strong());
@@ -1068,6 +1275,13 @@ fn timeline_tab(app: &mut DmApp, ui: &mut egui::Ui) {
             });
         }
         let open = form.timeline_selected.as_deref() == Some(s.timeline[i].id.as_str());
+        if open && std::mem::take(&mut form.timeline_to_selected) {
+            ui.scroll_to_cursor(Some(egui::Align::Center));
+        }
+        // looked up before the event is borrowed to edit
+        let by = s.timeline[i].campaign.clone();
+        let (by_name, by_color) = (s.campaign_name(&by), campaign_color(s, &by));
+        let campaigns: Vec<(String, String)> = if open && has_setting { s.campaigns.iter().map(|c| (c.id.clone(), s.campaign_name(&c.id))).collect() } else { Vec::new() };
         let frame = if open { theme::card_hi() } else { theme::card() };
         frame.show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -1079,8 +1293,11 @@ fn timeline_tab(app: &mut DmApp, ui: &mut egui::Ui) {
                 if ev.visibility == Visibility::Dm {
                     ui.label("🔒");
                 }
-                if !ev.campaign.is_empty() {
-                    ui.label(theme::muted(format!("({})", ev.campaign)));
+                if !by.is_empty() && !own {
+                    ui.label(egui::RichText::new(&by_name).color(by_color));
+                }
+                if let Some(n) = ev.session {
+                    ui.label(theme::muted(session_name(&session_word, n, "")));
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.button(if open { "Close" } else { "Edit" }).clicked() {
@@ -1105,7 +1322,7 @@ fn timeline_tab(app: &mut DmApp, ui: &mut egui::Ui) {
                         Some(LinkClick::Date(d)) => form.timeline_scroll_to = Some(d),
                         Some(LinkClick::Make(name)) => make_entry = Some(name),
                         Some(LinkClick::Audio(name)) => app.audio.pending = Some(name),
-                        None => {}
+                        Some(LinkClick::File(_)) | None => {}
                     }
                 }
                 return;
@@ -1123,23 +1340,43 @@ fn timeline_tab(app: &mut DmApp, ui: &mut egui::Ui) {
                 theme::choice(ui, &mut ev.visibility, Visibility::Dm, "🔒 Only the DM");
                 theme::choice(ui, &mut ev.visibility, Visibility::Lore, "Common knowledge");
             });
+            if !campaigns.is_empty() {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Happened in");
+                    theme::short_combo(ui, ("timeline_whose", &ev.id), if by.is_empty() { "The world's own history" } else { by_name.as_str() }, 220.0, |ui| {
+                        ui.selectable_value(&mut ev.campaign, String::new(), "The world's own history");
+                        for (id, n) in &campaigns {
+                            ui.selectable_value(&mut ev.campaign, id.clone(), n);
+                        }
+                    });
+                    if ev.campaign != by {
+                        // the number was one of the other campaign's sessions
+                        ev.session = None;
+                    }
+                });
+            }
             link_edit(ui, &mut ev.description, &entries, &mut form.complete, &format!("timeline_desc_{}", ev.id), "What happened: [[a name]] links an entry", 3);
             // sound for the event: dropped files go in the setting's audio folder
-            let sounds = crate::ui::sounds::dropped(ui.ctx());
-            if !sounds.is_empty() {
-                match crate::ui::sounds::add_dropped(&sounds, &setting_dir, dnd_core::audio::AUDIO_FOLDER, &mut ev.audio) {
-                    Ok(()) => form.files_note.clear(),
-                    Err(err) => form.files_note = err,
+            if has_setting {
+                let sounds = crate::ui::sounds::dropped(ui.ctx());
+                if !sounds.is_empty() {
+                    match crate::ui::sounds::add_dropped(&sounds, &setting_dir, dnd_core::audio::AUDIO_FOLDER, &mut ev.audio) {
+                        Ok(()) => form.files_note.clear(),
+                        Err(err) => form.files_note = err,
+                    }
+                }
+                if !ev.audio.is_empty() {
+                    ui.label(theme::accent("♫ Sound"));
+                }
+                crate::ui::sounds::track_list(ui, &format!("event_audio_{}", ev.id), &mut ev.audio, Some(&setting_dir), &mut app.audio, " to this event");
+                if !form.files_note.is_empty() {
+                    ui.colored_label(theme::BAD, &form.files_note);
                 }
             }
-            if !ev.audio.is_empty() {
-                ui.label(theme::accent("♫ Sound"));
-            }
-            crate::ui::sounds::track_list(ui, &format!("event_audio_{}", ev.id), &mut ev.audio, Some(&setting_dir), &mut app.audio, " to this event");
-            if !form.files_note.is_empty() {
-                ui.colored_label(theme::BAD, &form.files_note);
-            }
             ui.horizontal_wrapped(|ui| {
+                if !has_setting {
+                    return;
+                }
                 ui.label("Involves");
                 let mut drop_entity = None;
                 for (n, x) in ev.entities.iter().enumerate() {
@@ -1189,13 +1426,31 @@ fn timeline_tab(app: &mut DmApp, ui: &mut egui::Ui) {
         let (date, id, snip) = mentions[k].clone();
         let title: String = if snip.chars().count() > 60 { format!("{}…", snip.chars().take(60).collect::<String>().trim_end()) } else { snip.clone() };
         let visibility = s.entity(&id).map(|e| e.visibility).unwrap_or(Visibility::Dm);
-        let ev_id = unique_event_id(s, &title);
+        let ev_id = unique_event_id(&s.timeline, &title);
         s.timeline.push(TimelineEvent { audio: Vec::new(), id: ev_id.clone(), title, date, kind: "history".into(), visibility, campaign: String::new(), session: None, entities: vec![id], description: snip });
         form.timeline_selected = Some(ev_id);
     }
-    let made = make_entry.map(|name| new_entity(s, "note", &name));
-    if s.timeline != before || made.is_some() {
+    // an event that is filtered out can't be scrolled to
+    form.timeline_to_selected = false;
+    let made = make_entry.filter(|_| has_setting).map(|name| new_entity(s, "note", &name));
+    let changed = s.timeline != before;
+    if changed && !has_setting {
+        w.campaign.events = std::mem::take(&mut plain.timeline);
+    }
+    if changed || made.is_some() {
         w.touch();
+    }
+    if let Some(id) = open_file {
+        app.campaign.files.open(id, false);
+        app.campaign.tab = crate::ui::campaign::Tab::Files;
+        app.view = crate::app::View::Campaign;
+        return;
+    }
+    if let Some(n) = open_session {
+        app.campaign.sessions.open(Some(n));
+        app.campaign.tab = crate::ui::campaign::Tab::Notes;
+        app.view = crate::app::View::Campaign;
+        return;
     }
     if let Some(id) = made.clone().or(open_entry) {
         // a new entry opens to be written
@@ -1203,233 +1458,14 @@ fn timeline_tab(app: &mut DmApp, ui: &mut egui::Ui) {
         form.files_selected = Some(id);
         form.complete = None;
         form.tab = Tab::Files;
+        app.view = crate::app::View::Setting;
     }
 }
-
-/// The Web Graph's layout: where each entry sits (in graph units, around
-/// 0,0), how much it may still move, the entry being dragged, and filters.
-#[derive(Default)]
-pub struct Graph {
-    pos: std::collections::HashMap<String, egui::Vec2>,
-    /// The layout settles as this cools; a change heats it up again.
-    heat: f32,
-    dragging: Option<String>,
-    /// The entries last laid out, to notice new or removed ones.
-    laid_out: Vec<String>,
-    /// The type shown (empty = every type).
-    kind: String,
-    /// Entries in the same timeline event are drawn as connected too.
-    with_events: bool,
-}
-
-/// A colour for each type of entry.
-fn type_color(t: &str) -> egui::Color32 {
-    match t {
-        "npc" => theme::ORANGE,
-        "location" => theme::GOOD,
-        "faction" => theme::PC_BLUE,
-        "organization" => theme::CONDITION,
-        "item" => egui::Color32::from_rgb(255, 214, 10),
-        "note" => theme::MUTED,
-        other => {
-            const MORE: [egui::Color32; 4] = [egui::Color32::from_rgb(255, 105, 180), egui::Color32::from_rgb(100, 210, 255), egui::Color32::from_rgb(172, 142, 104), egui::Color32::from_rgb(48, 209, 160)];
-            MORE[other.bytes().map(usize::from).sum::<usize>() % MORE.len()]
-        }
-    }
-}
-
-/// How entries connect: a dot for each entry, a line for each connection
-/// (and, if asked, for entries in the same event). The layout settles by
-/// itself; drag a dot to move it, click one to open it on the Files tab.
+/// How the setting's entries connect; clicking one opens it on the Files tab.
 fn graph_tab(app: &mut DmApp, ui: &mut egui::Ui) {
-    let (nodes, links, event_links) = {
-        let w = app.world.read().unwrap();
-        let Some(s) = w.setting.as_ref() else { return };
-        let nodes: Vec<(String, String, String, Visibility, String)> = s.entities.iter().map(|e| (e.id.clone(), e.name.clone(), e.kind.clone(), e.visibility, e.description.clone())).collect();
-        let mut event_links: Vec<(String, String, String)> = Vec::new();
-        for ev in &s.timeline {
-            for (a, x) in ev.entities.iter().enumerate() {
-                for y in &ev.entities[a + 1..] {
-                    if x != y && s.entity(x).is_some() && s.entity(y).is_some() {
-                        event_links.push((x.clone(), y.clone(), ev.title.clone()));
-                    }
-                }
-            }
-        }
-        let mut links = s.connections();
-        links.extend(s.text_connections().into_iter().map(|(a, b)| (a, b, String::new())));
-        (nodes, links, event_links)
-    };
-    let g = &mut app.campaign.setting.graph;
-    let mut types: Vec<String> = FILE_TYPES.iter().map(|(t, _)| t.to_string()).filter(|t| nodes.iter().any(|n| n.2 == *t)).collect();
-    for n in &nodes {
-        if !n.2.is_empty() && !types.contains(&n.2) {
-            types.push(n.2.clone());
-        }
-    }
-    let mut reshuffle = false;
-    ui.horizontal_wrapped(|ui| {
-        ui.label("Show");
-        let shown = if g.kind.is_empty() { "Every type".to_string() } else { type_label(&g.kind) };
-        egui::ComboBox::from_id_salt("graph_kind").selected_text(shown).show_ui(ui, |ui| {
-            ui.selectable_value(&mut g.kind, String::new(), "Every type");
-            for t in &types {
-                ui.selectable_value(&mut g.kind, t.clone(), type_label(t));
-            }
-        });
-        if ui.checkbox(&mut g.with_events, "Entries in the same event are connected").changed() {
-            g.heat = g.heat.max(20.0);
-        }
-        reshuffle = ui.button("⟳ Lay out again").clicked();
-        // the legend
-        for t in &types {
-            ui.label(egui::RichText::new("●").color(type_color(t)));
-            ui.label(theme::muted(type_label(t)));
-        }
-    });
-    let shown: Vec<&(String, String, String, Visibility, String)> = nodes.iter().filter(|n| g.kind.is_empty() || n.2 == g.kind).collect();
-    if shown.is_empty() {
-        ui.add_space(8.0);
-        ui.label(theme::muted(if nodes.is_empty() { "No entries yet. Make some on the Files tab, then connect them there." } else { "No entries of that type." }));
-        return;
-    }
-    let visible = |id: &str| shown.iter().any(|n| n.0 == id);
-    let mut edges: Vec<(String, String, String, bool)> = links.into_iter().filter(|(a, b, _)| visible(a) && visible(b)).map(|(a, b, l)| (a, b, l, false)).collect();
-    if g.with_events {
-        edges.extend(event_links.into_iter().filter(|(a, b, _)| visible(a) && visible(b)).map(|(a, b, l)| (a, b, l, true)));
-    }
-
-    // new or removed entries: place the new ones on a ring and settle again
-    let ids: Vec<String> = shown.iter().map(|n| n.0.clone()).collect();
-    if ids != g.laid_out || reshuffle {
-        if reshuffle {
-            g.pos.clear();
-        }
-        let count = ids.len().max(1) as f32;
-        for (k, id) in ids.iter().enumerate() {
-            g.pos.entry(id.clone()).or_insert_with(|| {
-                let a = k as f32 / count * std::f32::consts::TAU;
-                egui::vec2(a.cos(), a.sin()) * (60.0 + 18.0 * count)
-            });
-        }
-        g.pos.retain(|id, _| ids.contains(id));
-        g.laid_out = ids.clone();
-        g.heat = 40.0;
-    }
-
-    // settle: entries push each other apart, connections pull together
-    if g.heat > 0.3 {
-        for _ in 0..4 {
-            let k = 120.0_f32;
-            let mut push: std::collections::HashMap<&str, egui::Vec2> = ids.iter().map(|id| (id.as_str(), egui::Vec2::ZERO)).collect();
-            for (a, ia) in ids.iter().enumerate() {
-                for ib in &ids[a + 1..] {
-                    let d = g.pos[ia] - g.pos[ib];
-                    let len = d.length().max(1.0);
-                    let f = d / len * (k * k / len);
-                    *push.get_mut(ia.as_str()).unwrap() += f;
-                    *push.get_mut(ib.as_str()).unwrap() -= f;
-                }
-            }
-            for (a, b, _, from_event) in &edges {
-                let d = g.pos[a] - g.pos[b];
-                let len = d.length().max(1.0);
-                let f = d / len * (len * len / k) * if *from_event { 0.5 } else { 1.0 };
-                *push.get_mut(a.as_str()).unwrap() -= f;
-                *push.get_mut(b.as_str()).unwrap() += f;
-            }
-            for id in &ids {
-                if g.dragging.as_deref() == Some(id.as_str()) {
-                    continue;
-                }
-                let p = g.pos[id];
-                let f = push[id.as_str()] - p * 0.05;
-                let step = f.length().min(g.heat);
-                if step > 0.0 {
-                    *g.pos.get_mut(id).unwrap() += f.normalized() * step;
-                }
-            }
-            g.heat *= 0.96;
-        }
-        ui.ctx().request_repaint();
-    }
-
-    // fit the graph to the canvas
-    let height = (ui.available_height() - 8.0).max(420.0);
-    let (resp, painter) = ui.allocate_painter(egui::vec2(ui.available_width(), height), egui::Sense::click_and_drag());
-    let rect = resp.rect;
-    painter.rect_filled(rect, theme::R_CARD, theme::CARD);
-    let (mut lo, mut hi) = (egui::vec2(f32::MAX, f32::MAX), egui::vec2(f32::MIN, f32::MIN));
-    for id in &ids {
-        lo = lo.min(g.pos[id]);
-        hi = hi.max(g.pos[id]);
-    }
-    let span = (hi - lo).max(egui::vec2(1.0, 1.0));
-    let room = rect.size() - egui::vec2(160.0, 90.0);
-    let scale = (room.x / span.x).min(room.y / span.y).clamp(0.2, 1.6);
-    let mid = (lo + hi) / 2.0;
-    let to_screen = |p: egui::Vec2| rect.center() + (p - mid) * scale;
-    let to_graph = |p: egui::Pos2| (p - rect.center()) / scale + mid;
-    const R: f32 = 13.0;
-
-    // the entry under the pointer
-    let pointer = resp.hover_pos();
-    let hovered: Option<String> = pointer.and_then(|p| ids.iter().find(|id| to_screen(g.pos[*id]).distance(p) <= R + 4.0).cloned());
-    if resp.drag_started() {
-        g.dragging = hovered.clone();
-    }
-    if let (Some(id), Some(p)) = (g.dragging.clone(), resp.interact_pointer_pos()) {
-        if resp.dragged() {
-            g.pos.insert(id, to_graph(p));
-            g.heat = g.heat.max(6.0);
-        }
-    }
-    if resp.drag_stopped() {
-        g.dragging = None;
-    }
-    let focus = g.dragging.clone().or(hovered.clone());
-
-    // the connections, then the entries over them
-    let font = egui::FontId::proportional(12.0);
-    for (a, b, label, from_event) in &edges {
-        let (pa, pb) = (to_screen(g.pos[a]), to_screen(g.pos[b]));
-        let lit = focus.as_deref().map(|f| f == a || f == b).unwrap_or(false);
-        let color = if lit { theme::TEXT } else if *from_event { theme::LINE } else { theme::EDGE };
-        if *from_event {
-            painter.extend(egui::Shape::dashed_line(&[pa, pb], egui::Stroke::new(1.0_f32, color), 6.0, 4.0));
-        } else {
-            painter.line_segment([pa, pb], egui::Stroke::new(if lit { 2.0_f32 } else { 1.5 }, color));
-            // an arrowhead where it arrives
-            let dir = (pb - pa).normalized();
-            let tip = pb - dir * (R + 2.0);
-            let side = egui::vec2(-dir.y, dir.x) * 4.5;
-            painter.add(egui::Shape::convex_polygon(vec![tip, tip - dir * 9.0 + side, tip - dir * 9.0 - side], color, egui::Stroke::NONE));
-        }
-        if !label.is_empty() && (lit || !*from_event) {
-            painter.text(pa + (pb - pa) / 2.0, egui::Align2::CENTER_CENTER, label, font.clone(), if lit { theme::TEXT } else { theme::MUTED });
-        }
-    }
-    for n in &shown {
-        let p = to_screen(g.pos[&n.0]);
-        let lit = focus.as_deref() == Some(n.0.as_str());
-        painter.circle(p, if lit { R + 3.0 } else { R }, type_color(&n.2), egui::Stroke::new(if lit { 2.5_f32 } else { 1.0 }, theme::BG));
-        let name = if n.3 == Visibility::Dm { format!("{} 🔒", n.1) } else { n.1.clone() };
-        painter.text(p + egui::vec2(0.0, R + 4.0), egui::Align2::CENTER_TOP, name, egui::FontId::proportional(13.0), theme::TEXT);
-    }
-    if let Some(id) = &hovered {
-        if g.dragging.is_none() {
-            if let Some(n) = shown.iter().find(|n| n.0 == *id) {
-                let about: String = n.4.chars().take(160).collect();
-                let text = if about.is_empty() { format!("{} · {}\nClick to open", n.1, type_label(&n.2)) } else { format!("{} · {}\n{about}\nClick to open", n.1, type_label(&n.2)) };
-                resp.clone().on_hover_text(text);
-            }
-        }
-    }
-    if resp.clicked() {
-        if let Some(id) = hovered {
-            app.campaign.setting.files_selected = Some(id);
-            app.campaign.setting.tab = Tab::Files;
-        }
+    let Some(web) = app.world.read().unwrap().setting.as_ref().map(dnd_mapview::web::Web::of) else { return };
+    if let Some(id) = dnd_mapview::web::show(ui, &mut app.campaign.setting.graph, &web, false) {
+        app.campaign.setting.open_entry(id);
     }
 }
 
@@ -1545,7 +1581,7 @@ fn dir_of(app: &DmApp, id: &str) -> PathBuf {
 
 /// The newest change time among a setting's files.
 fn disk_stamp(dir: &Path) -> Option<SystemTime> {
-    let mut files: Vec<PathBuf> = ["setting.toml", "entities.toml", "timeline.toml"].iter().map(|f| dir.join(f)).collect();
+    let mut files: Vec<PathBuf> = ["setting.toml", "entities.toml", "timeline.toml", "campaigns.toml"].iter().map(|f| dir.join(f)).collect();
     if let Ok(rd) = std::fs::read_dir(dir.join("maps")) {
         files.extend(rd.flatten().map(|e| e.path()).filter(|p| p.extension().map(|x| x == "toml").unwrap_or(false)));
     }
@@ -1557,6 +1593,9 @@ fn load(app: &mut DmApp, id: &str) {
     match save::load_setting(&dir) {
         Ok(s) => {
             let mut w = app.world.write().unwrap();
+            // dates from another setting (or none) move to this one's calendar
+            let from = w.setting.take().map(|old| old.calendar).unwrap_or_default();
+            w.campaign.adopt_calendar(&from, &s.calendar);
             if w.campaign.date.is_none() {
                 w.campaign.date = Some(s.calendar.first_day(1));
                 w.touch();
@@ -1565,6 +1604,7 @@ fn load(app: &mut DmApp, id: &str) {
             drop(w);
             app.campaign.setting.saved = Some(s);
             app.campaign.setting.stamp = disk_stamp(&dir);
+            app.campaign.setting.carried = None;
             app.campaign.setting.failed.clear();
         }
         Err(e) => {
@@ -1574,6 +1614,29 @@ fn load(app: &mut DmApp, id: &str) {
             app.set_status(format!("Couldn't load setting '{id}': {e:#}"), true);
         }
     }
+}
+
+/// Take the campaign's notes out of the setting it is about to leave.
+fn leave(app: &mut DmApp) {
+    if !app.no_campaign {
+        app.world.write().unwrap().leave_setting();
+        app.campaign.setting.carried = None;
+    }
+}
+
+/// Keep the setting's copy of the campaign's notes up to date, and its
+/// events on the timeline.
+fn carry(app: &mut DmApp) {
+    let revision = app.world.read().unwrap().revision;
+    if app.no_campaign || app.campaign.setting.carried == Some(revision) {
+        return;
+    }
+    let folder = crate::ui::campaign::campaign_dir(app).and_then(|d| d.file_name().map(|n| n.to_string_lossy().to_string())).unwrap_or_default();
+    let mut w = app.world.write().unwrap();
+    if w.carry_to_setting(&folder) {
+        w.touch();
+    }
+    app.campaign.setting.carried = Some(w.revision);
 }
 
 /// Keep the loaded setting in step with the campaign (called every frame):
@@ -1587,25 +1650,33 @@ pub fn sync(app: &mut DmApp) {
     };
     if want != have {
         if want.is_empty() {
-            app.world.write().unwrap().setting = None;
+            let mut w = app.world.write().unwrap();
+            if let Some(old) = w.setting.take() {
+                w.campaign.adopt_calendar(&old.calendar, &Calendar::default());
+            }
+            drop(w);
             app.campaign.setting.saved = None;
         } else if want != app.campaign.setting.failed {
             load(app, &want);
         }
         return;
     }
-    if want.is_empty() || dirty {
+    if want.is_empty() {
         return;
+    }
+    if dirty {
+        return carry(app);
     }
     let ui = &mut app.campaign.setting;
     if ui.last_check.map(|t| t.elapsed() < Duration::from_secs(2)).unwrap_or(false) {
-        return;
+        return carry(app);
     }
     ui.last_check = Some(Instant::now());
     if disk_stamp(&dir_of(app, &want)) != app.campaign.setting.stamp {
         load(app, &want);
         app.set_status("Setting files changed on disk: read them again", false);
     }
+    carry(app);
 }
 
 /// Save the setting if it was changed in the app. Part of saving the campaign.
@@ -1673,6 +1744,7 @@ fn picker(app: &mut DmApp, ui: &mut egui::Ui) {
 /// Play the campaign in another setting (or, with no campaign running, just
 /// open it to work on), saving the old one's changes first.
 pub fn switch_to(app: &mut DmApp, id: &str) {
+    leave(app);
     if let Err(e) = save_if_changed(app) {
         app.set_status(format!("Couldn't save the setting: {e:#}"), true);
     }
@@ -1888,10 +1960,11 @@ fn editor(app: &mut DmApp, ui: &mut egui::Ui, part: Tab) {
         let used: Vec<String> = s.timeline.iter().map(|e| e.date.month.clone()).collect();
         ui.label("Months");
         let mut action: Option<(usize, i32)> = None; // (index, -1 up / 1 down / 0 remove)
-        egui::Grid::new("setting_months").striped(true).num_columns(5).spacing([8.0, 2.0]).show(ui, |ui| {
+        egui::Grid::new("setting_months").striped(true).num_columns(6).spacing([8.0, 2.0]).show(ui, |ui| {
             ui.label(theme::muted("Name"));
             ui.label(theme::muted("Days"));
             ui.label(theme::muted("Festival"));
+            ui.label(theme::muted("Normal °F")).on_hover_text("Normal for the season, in degrees Fahrenheit: the day's weather is rolled from it (DM Tools, Weather). Leave it empty to set it there.");
             ui.label("");
             ui.label("");
             ui.end_row();
@@ -1900,6 +1973,15 @@ fn editor(app: &mut DmApp, ui: &mut egui::Ui, part: Tab) {
                 ui.add_sized([180.0, 22.0], theme::line_edit(&mut m.name)).on_hover_text(format!("Dates refer to it as '{}'", m.id));
                 ui.add(egui::DragValue::new(&mut m.days).range(1..=400));
                 ui.checkbox(&mut m.festival, "").on_hover_text("A festival day or days, usually outside the week");
+                let mut has = m.normal_temperature.is_some();
+                ui.horizontal(|ui| {
+                    if ui.checkbox(&mut has, "").changed() {
+                        m.normal_temperature = has.then_some(60);
+                    }
+                    if let Some(t) = m.normal_temperature.as_mut() {
+                        ui.add(egui::DragValue::new(t).range(-80..=140));
+                    }
+                });
                 ui.horizontal(|ui| {
                     if ui.add_enabled(i > 0, egui::Button::new("⬆").small()).clicked() {
                         action = Some((i, -1));
@@ -1931,7 +2013,7 @@ fn editor(app: &mut DmApp, ui: &mut egui::Ui, part: Tab) {
             if ui.button("Add month").clicked() && !form.new_month.trim().is_empty() {
                 let name = form.new_month.trim().to_string();
                 let id = month_id(cal, &name);
-                cal.months.push(Month { id, name, days: 30, festival: false });
+                cal.months.push(Month { id, name, days: 30, festival: false, normal_temperature: None });
                 form.new_month.clear();
             }
         });
@@ -2010,4 +2092,3 @@ fn optional_year(ui: &mut egui::Ui, year: &mut Option<i64>) {
         }
     });
 }
-

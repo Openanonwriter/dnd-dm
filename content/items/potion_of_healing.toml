@@ -1,4 +1,5 @@
 id = "potion_of_healing"
+on_use = { heal = "2d4 + 2" }
 name = "Potion of Healing"
 kind = "consumable"
 cost = "50 gp"

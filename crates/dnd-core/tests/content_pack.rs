@@ -1291,10 +1291,10 @@ fn hold_person_holds_bless_blesses_and_spells_end_on_time() {
         ch.hp.current = 40;
         ch
     };
-    w.campaign.characters = vec![pc("ash", "cleric", 5, "mace"), pc("bo", "fighter", 5, "longsword"), pc("rin", "ranger", 2, "longsword")];
+    w.campaign.characters = vec![pc("ash", "cleric", 5, "mace"), pc("bo", "fighter", 5, "longsword"), pc("wren", "ranger", 2, "longsword")];
     w.campaign.character_mut("ash").unwrap().spells.prepared = vec!["hold_person".into(), "bless".into(), "shield_of_faith".into()];
-    w.campaign.character_mut("rin").unwrap().spells.known = vec!["hunters_mark".into()];
-    for id in ["ash", "bo", "rin"] {
+    w.campaign.character_mut("wren").unwrap().spells.known = vec!["hunters_mark".into()];
+    for id in ["ash", "bo", "wren"] {
         let mut c = w.combatant_from_character(id).unwrap();
         c.visible = true;
         w.campaign.encounter.combatants.push(c);
@@ -1346,9 +1346,9 @@ fn hold_person_holds_bless_blesses_and_spells_end_on_time() {
     assert_eq!(w.sheet("bo").unwrap().ac, ac, "an hour went by");
 
     // Hunter's Mark: 1d6 more on the ranger's hits on its target only
-    w.with_dice(&[], |w| w.pc_cast("rin", "hunters_mark", 1, std::slice::from_ref(&gob), RollMode::Normal)).unwrap().unwrap();
-    let i = w.sheet("rin").unwrap().attacks.iter().position(|a| a.name == "Longsword").unwrap();
-    let r = w.with_dice(&[15, 5, 4], |w| w.pc_attack("rin", i, &gob, RollMode::Normal)).unwrap().unwrap();
+    w.with_dice(&[], |w| w.pc_cast("wren", "hunters_mark", 1, std::slice::from_ref(&gob), RollMode::Normal)).unwrap().unwrap();
+    let i = w.sheet("wren").unwrap().attacks.iter().position(|a| a.name == "Longsword").unwrap();
+    let r = w.with_dice(&[15, 5, 4], |w| w.pc_attack("wren", i, &gob, RollMode::Normal)).unwrap().unwrap();
     assert!(r.text.contains("4 slashing (Hunter's Mark)"), "{}", r.text);
     let i = w.sheet("bo").unwrap().attacks.iter().position(|a| a.name == "Longsword").unwrap();
     let r = w.with_dice(&[15, 5], |w| w.pc_attack("bo", i, &gob, RollMode::Normal)).unwrap().unwrap();

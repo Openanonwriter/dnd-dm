@@ -81,7 +81,7 @@ pub struct Trap {
     /// it, or someone beside it, makes a DC 15 Strength check."
     #[serde(skip_serializing_if = "String::is_empty")]
     pub after: String,
-    /// A complex trap's initiative counts: [20], [10] or [20, 10]. It acts
+    /// A complex trap's initiative counts: 20, 10, or both. It acts
     /// after the creatures on the same count. Empty for a simple trap.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub initiative: Vec<i32>,

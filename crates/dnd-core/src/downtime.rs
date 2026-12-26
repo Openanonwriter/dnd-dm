@@ -1477,7 +1477,7 @@ cost = 9
     }
 
     #[test]
-    fn a_helper_works_on_anothers_project_and_pays_their_own_share() {
+    fn a_helper_works_on_someone_elses_project_and_pays_their_own_share() {
         let mut w = world();
         let mut al = Character::new("al", "Al");
         al.currency.gp = 20;

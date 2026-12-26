@@ -27,7 +27,7 @@ tables or an entry without a usable description fails `cargo test`.
 | job | what it runs | locally |
 |-----|--------------|---------|
 | Linux, Linux ARM64, Windows, macOS | build everything (apps, server, examples, tests), then every test | `cargo build --locked --workspace --all-targets && cargo test --locked --workspace` |
-| Minimum Rust | `cargo check` with the `rust-version` in `Cargo.toml` (1.88) | `cargo +1.88 check --locked --workspace --all-targets` |
+| Minimum Rust | `cargo check` with the `rust-version` in `Cargo.toml` (1.94) | `cargo +1.94 check --locked --workspace --all-targets` |
 | Lints | clippy, failing on its error-level lints and on `future_incompatible` (code a future Rust will refuse); rustdoc with warnings as errors | `cargo clippy --workspace --all-targets -- -D future_incompatible` and `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps` |
 | Android APK | `./build-android.sh --release` (NDK and platform versions read from `build.gradle.kts`) | the same |
 | Android Gradle | cargo-ndk + Gradle 8.7, the way `build-android.ps1` builds on Windows | `.\build-android.ps1` |

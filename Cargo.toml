@@ -6,7 +6,7 @@ members = ["crates/dnd-core", "crates/dnd-mapview", "crates/dnd-server", "crates
 version = "0.1.0"
 edition = "2021"
 # the oldest Rust that builds everything (checked by the PR checks)
-rust-version = "1.88"
+rust-version = "1.94"
 license = "MIT"
 repository = "https://github.com/your-name/dnd-dm"
 
@@ -36,4 +36,7 @@ opt-level = 3
 [profile.dev.package.gemm-common]
 opt-level = 3
 [profile.dev.package.gemm-f32]
+opt-level = 3
+# Built unoptimized, its half-precision code doesn't compile on ARM.
+[profile.dev.package.gemm-f16]
 opt-level = 3

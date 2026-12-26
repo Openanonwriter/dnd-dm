@@ -185,7 +185,7 @@ fn save_dcs(text: &str) -> impl Iterator<Item = i32> + '_ {
     })
 }
 
-/// A creature's numbers as [`TABLE`] counts them.
+/// A creature's numbers as the table counts them.
 pub fn measure(c: &Creature, lib: &Library) -> Numbers {
     measure_with(c, lib, &|_| 1.0)
 }

@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Rust-1.88%2B-orange" alt="Rust 1.88+">
+  <img src="https://img.shields.io/badge/Rust-1.94%2B-orange" alt="Rust 1.94+">
   <img src="https://img.shields.io/badge/DM%20app-Windows%20%7C%20Linux-blue" alt="DM app: Windows and Linux">
   <img src="https://img.shields.io/badge/player%20app-Android%20%7C%20desktop-brightgreen" alt="Player app: Android and desktop">
   <img src="https://img.shields.io/badge/license-MIT-lightgrey" alt="MIT license">
@@ -252,7 +252,7 @@ screenshot switches (see [docs/DEVELOPING.md](docs/DEVELOPING.md)).
 
 ## Get started
 
-You need [Rust](https://rustup.rs) 1.88 or newer for both apps.
+You need [Rust](https://rustup.rs) 1.94 or newer for both apps.
 
 ### Linux
 

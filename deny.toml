@@ -18,6 +18,18 @@ ignore = [
     # chrono is unmaintained (no vulnerability); dnd-core uses it for save
     # timestamps. Moving to jiff or time is its own change.
     { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained; replacing it is a separate change" },
+    # Accepted on 2027-01-01. zbus 4 and zvariant 4, pulled in by egui 0.31's
+    # Linux accessibility code (accesskit_unix -> atspi): another program on
+    # the same computer's D-Bus could cut the app off from it, freeze that
+    # connection or use up memory. Linux builds only; Windows and Android
+    # don't have them. The fixes (zbus 5) need a newer egui/eframe.
+    { id = "RUSTSEC-2026-0724", reason = "zbus 4 via eframe 0.31, Linux only; fixed by upgrading egui" },
+    { id = "RUSTSEC-2026-0740", reason = "zbus 4 via eframe 0.31, Linux only; fixed by upgrading egui" },
+    { id = "RUSTSEC-2026-0741", reason = "zvariant 4 via eframe 0.31, Linux only; fixed by upgrading egui" },
+    { id = "RUSTSEC-2026-0752", reason = "zbus 4 via eframe 0.31, Linux only; fixed by upgrading egui" },
+    # ttf-parser is unmaintained (no vulnerability); egui reads fonts with it,
+    # and dnd-dm does for the guide's PDF.
+    { id = "RUSTSEC-2026-0192", reason = "ttf-parser unmaintained; comes with egui 0.31" },
 ]
 
 [licenses]

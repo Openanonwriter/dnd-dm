@@ -8,8 +8,8 @@ weapon_proficiencies = ["simple", "martial"]
 subclass_level = 3
 subclass_label = "Ranger Archetype"
 multiclass_prerequisite = "Dexterity 13 and Wisdom 13"
-starting_equipment = ["scale_mail or leather_armor", "two shortswords or two simple melee weapons", "dungeoneer's pack or explorer's pack", "longbow + 20 arrows"]
-description = "A warrior who uses martial prowess and nature magic to combat threats on the edges of civilization."
+starting_equipment = ["scale_mail or leather_armor", "two shortswords or two simple melee weapons", "dungeoneer's pack or explorer's pack", "longbow + arrows_20"]
+description = "A hunter and tracker of the wilds, good with bow or blades, with some nature magic."
 
 [skill_choices]
 count = 3
@@ -23,6 +23,8 @@ spells_known = [0, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11]
 [[features]]
 name = "Favored Enemy"
 level = 1
+options = "favored_enemy"
+choose = "if(class.ranger.level >= 14, 3, if(class.ranger.level >= 6, 2, 1))"
 description = '''
 Beginning at 1st level, you have significant experience studying, tracking, hunting, and even talking to a certain type of enemy.
 
@@ -36,8 +38,17 @@ You choose one additional favored enemy, as well as an associated language, at 6
 summary = "Choose a type of favored enemy: aberrations, beasts, celestials, constructs, dragons, elementals, fey, fiends, giants, monstrosities, oozes, plants or undead — or two races of humanoid. You have advantage on Survival checks to track them and on Intelligence checks to recall information about them, and you learn one language they speak. Choose another at 6th and 14th level."
 
 [[features]]
+name = "Favored Enemy Language"
+level = 1
+options = "language_choice"
+choose = "if(class.ranger.level >= 14, 3, if(class.ranger.level >= 6, 2, 1))"
+description = "When you gain Favored Enemy, you also learn one language of your choice that is spoken by your favored enemies, if they speak one at all. You choose an associated language again at 6th and 14th level."
+
+[[features]]
 name = "Natural Explorer"
 level = 1
+options = "favored_terrain"
+choose = "if(class.ranger.level >= 10, 3, if(class.ranger.level >= 6, 2, 1))"
 description = '''
 You are particularly familiar with one type of natural environment and are adept at traveling and surviving in such regions. Choose one type of favored terrain: arctic, coast, desert, forest, grassland, mountain, or swamp. When you make an Intelligence or Wisdom check related to your favored terrain, your proficiency bonus is doubled if you are using a skill that you're proficient in.
 
@@ -50,7 +61,7 @@ While traveling for an hour or more in your favored terrain, you gain the follow
 * While tracking other creatures, you also learn their exact number, their sizes, and how long ago they passed through the area.
 
 You choose additional favored terrain types at 6th and 10th level.'''
-summary = "Choose a favored terrain: arctic, coast, desert, forest, grassland, mountain, swamp or the Underdark. Your proficiency bonus is doubled on Intelligence and Wisdom checks about it that use a skill you're proficient in, and while travelling there for an hour or more: difficult terrain doesn't slow your group, your group can't become lost except by magic, you stay alert while doing other things, you can move stealthily at a normal pace when alone, you find twice as much food when foraging, and you learn exact numbers, sizes and timing of creatures you track. Choose another terrain at 6th and 10th level."
+summary = "Choose a favored terrain: arctic, coast, desert, forest, grassland, mountain or swamp. Your proficiency bonus is doubled on Intelligence and Wisdom checks about it that use a skill you're proficient in, and while travelling there for an hour or more: difficult terrain doesn't slow your group, your group can't become lost except by magic, you stay alert while doing other things, you can move stealthily at a normal pace when alone, you find twice as much food when foraging, and you learn exact numbers, sizes and timing of creatures you track. Choose another terrain at 6th and 10th level."
 
 [[features]]
 name = "Fighting Style"
@@ -81,7 +92,7 @@ choose = "1"
 name = "Spellcasting"
 level = 2
 description = '''
-By the time you reach 2nd level, you have learned to use the magical essence of nature to cast spells, much as a druid does. See chapter 10 for the general rules of spellcasting and chapter 11 for the ranger spell list.
+By the time you reach 2nd level, you have learned to use the magical essence of nature to cast spells, much as a druid does.
 
 Spell Slots
 
@@ -133,6 +144,7 @@ summary = "Moving through nonmagical difficult terrain costs no extra movement, 
 [[features]]
 name = "Hide in Plain Sight"
 level = 10
+action = "free"
 description = '''
 Starting at 10th level, you can spend 1 minute creating camouflage for yourself. You must have access to fresh mud, dirt, plants, soot, and other naturally occurring materials with which to create your camouflage.
 

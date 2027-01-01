@@ -26,8 +26,13 @@
 //! her: Uncanny Dodge is offered.
 //! `DND_PLAYER_DEMO_ITEMS=1` fills her pack: potions, a healer's kit, a wand
 //! with charges spent and owed at dawn, a longbow and arrows.
-//! `DND_PLAYER_DEMO_METAMAGIC=1` gives her sorcerer levels with Careful, Heightened
+//! `DND_PLAYER_DEMO_MAGIC=1` gives her magic items with powers and flames;
+//! `DND_PLAYER_DEMO_CALLED=1` gives her Conjure Animals and Polymorph, and two dire
+//! wolves of hers, one with its turn (`DND_PLAYER_CALL=conjure_animals:3` opens the
+//! pick of what comes); `DND_PLAYER_DEMO_METAMAGIC=1` gives her sorcerer levels with Careful, Heightened
 //! and Twinned Spell (aim a spell with `DND_PLAYER_AIM` to see them).
+//! `DND_PLAYER_DEMO_SIDEKICK=1` has a sidekick of a made-up class along, on its
+//! turn (`=down`: at 0 hit points).
 //! `DND_PLAYER_DEMO_WILDSHAPE=1` makes her a 4th-level druid in the shape of a wolf.
 //! `DND_PLAYER_DEMO_GRAPPLE=1` puts her prone, grappled by goblin 1 beside her
 //! (pick it with `DND_PLAYER_TARGET=goblin_1` to see Grapple and Shove).
@@ -35,6 +40,8 @@
 //! goblin 2 invisible (gone from her map and list).
 //! `DND_PLAYER_DEMO_COMPONENTS=1` gives her only Identify and Chromatic Orb, and a
 //! pearl worth 100 gp (no diamond).
+//! `DND_PLAYER_DEMO_LEGACY=fighter` makes her a tiefling fighter whose traits cast
+//! spells with no slot (any other value: still a wizard).
 //! `DND_PLAYER_DEMO_LIKE=1` gives her a made-up feat whose Iron Breath works
 //! like Second Wind (a d6 plus her wizard level), with its own Use button.
 //! `DND_PLAYER_DEMO_EFFECT=1` gives her a made-up feature that acts like a
@@ -96,13 +103,56 @@ fn main() -> eframe::Result {
             image::RgbaImage::from_raw(img.size[0] as u32, img.size[1] as u32, bytes).unwrap().save(dnd_core::paint::facings_for(&stl)).unwrap();
         }
     }
+    // `DND_PLAYER_DEMO_SIDEKICK=1`: a commoner who came along
+    if let Ok(what) = std::env::var("DND_PLAYER_DEMO_SIDEKICK") {
+        let class = r#"
+            max_cr = "1/2"
+            [[classes]]
+            id = "torchbearer"
+            name = "Torchbearer"
+            proficiency = [2, 2, 2, 2, 3, 3, 3, 3]
+            features = [
+                { level = 1, name = "Quick Hands", text = "Help as a bonus action.", does = "quick_help" },
+                { level = 1, name = "Rally", text = "A made-up second breath.", does = "second_wind", dice = "1d6", uses = 1 },
+            ]
+            casting = { cantrips = [2, 2, 2, 2, 2, 2, 2, 2], spells = [2, 2, 2, 2, 2, 2, 2, 2], slots = ["2", "2", "2", "3", "3/1", "3/1", "3/1", "3/1"], roles = [{ id = "hedge", name = "Hedge mage", lists = ["wizard"], ability = "int" }] }
+        "#;
+        w.library.sidekicks = dnd_core::sidekicks::SidekickRules::parse(class).unwrap();
+        let id = w.new_sidekick("commoner", "Wren", "torchbearer", "thia", true).unwrap();
+        for (key, picks) in [("role", vec!["hedge"]), ("cantrips", vec!["fire_bolt", "light"]), ("spells", vec!["burning_hands", "magic_missile"])] {
+            w.pick_sidekick(id, key, picks.into_iter().map(String::from).collect()).unwrap();
+        }
+        let _ = w.roll_sidekick_hp(id);
+        w.hand_sidekick(id, "thia", false).unwrap();
+        let cid = w.sidekick_there(id).unwrap();
+        w.deal_damage(&cid, if what == "down" { 99 } else { 3 }, "cold");
+        w.touch();
+        for _ in 0..12 {
+            if w.campaign.encounter.current().is_some_and(|c| c.id == cid) {
+                break;
+            }
+            w.next_turn();
+        }
+    }
     // `DND_PLAYER_DEMO_COMPONENTS=1`: costly components on her spell cards
     if std::env::var_os("DND_PLAYER_DEMO_COMPONENTS").is_some() {
         let t = w.campaign.character_mut("thia").unwrap();
         // only these two, so their cards are in the picture
-        t.spells.known = vec!["identify".into(), "chromatic_orb".into()];
+        t.spells.known = vec!["identify".into(), "arcane_lock".into()];
         t.spells.prepared = t.spells.known.clone();
         t.inventory.push(dnd_core::model::InventoryItem { item: "Pearl (100 gp)".into(), name: "Pearl (100 gp)".into(), qty: 1, custom: true, ..Default::default() });
+    }
+    // `DND_PLAYER_DEMO_LEGACY`: a trait's spell, with its No slot button
+    if let Ok(what) = std::env::var("DND_PLAYER_DEMO_LEGACY") {
+        let t = w.campaign.character_mut("thia").unwrap();
+        t.species = "tiefling".into();
+        if what == "fighter" {
+            t.classes[0].class = "fighter".into();
+            t.classes[0].subclass = Default::default();
+            t.spells = Default::default();
+        } else {
+            t.spells.known = vec!["shield".into()];
+        }
     }
     // `DND_PLAYER_DEMO_LIKE=1`: a homebrew feature that works like a built-in one
     if std::env::var_os("DND_PLAYER_DEMO_LIKE").is_some() {
@@ -256,6 +306,41 @@ fn main() -> eframe::Result {
             c.ammo_spent.insert("arrows_20".into(), 7);
         }
     }
+    // `DND_PLAYER_DEMO_MAGIC=1`: magic items with powers, charges and flames
+    if std::env::var_os("DND_PLAYER_DEMO_MAGIC").is_some() {
+        if let Some(c) = w.campaign.character_mut("thia") {
+            let it = |id: &str| dnd_core::model::InventoryItem { item: id.into(), qty: 1, equipped: true, attuned: true, ..Default::default() };
+            c.inventory.insert(0, it("horn_of_blasting"));
+            c.inventory.insert(1, it("circlet_of_blasting"));
+            c.inventory.insert(2, dnd_core::model::InventoryItem { base: "longsword".into(), lit: true, ..it("flame_tongue") });
+            c.inventory.insert(3, it("staff_of_striking"));
+        }
+    }
+    // `DND_PLAYER_DEMO_CALLED=1`: two dire wolves she called
+    if std::env::var_os("DND_PLAYER_DEMO_CALLED").is_some() {
+        for id in ["conjure_animals", "polymorph"] {
+            if let Some(s) = w.library.spells.get_mut(id) {
+                s.classes = vec!["wizard".into()];
+            }
+        }
+        if let Some(c) = w.campaign.character_mut("thia") {
+            c.classes[0].level = 9;
+            c.spells.known.extend(["conjure_animals".to_string(), "polymorph".into()]);
+            c.spells.prepared.extend(["conjure_animals".to_string(), "polymorph".into()]);
+        }
+        w.touch();
+        let view = w.call_view("thia", "conjure_animals", 3);
+        let offer = view.and_then(|v| v.offers.iter().position(|o| o.count == "2")).unwrap_or(0);
+        let call = dnd_core::calling::CallPick { offer, creatures: vec!["dire_wolf".into()], at: None };
+        let r = w.pc_cast_with("thia", "conjure_animals", 3, &[], None, dnd_core::play::RollMode::Normal, &dnd_core::class_options::CastOpts { call: Some(call), ..Default::default() });
+        if let Err(e) = r {
+            eprintln!("{e}");
+        }
+        w.campaign.asks.clear();
+        if let Some(i) = w.campaign.encounter.combatants.iter().position(|c| c.summoned.is_some()) {
+            w.campaign.encounter.turn = i;
+        }
+    }
     // `DND_PLAYER_DEMO_METAMAGIC=1`: three sorcerer levels and their Metamagic
     if std::env::var_os("DND_PLAYER_DEMO_METAMAGIC").is_some() {
         if let Some(c) = w.campaign.character_mut("thia") {
@@ -357,7 +442,7 @@ fn main() -> eframe::Result {
             std::thread::sleep(std::time::Duration::from_secs(wait));
             wait = 3;
             let mut w = world.write().unwrap();
-            let aim = w.campaign.encounter.find("goblin_1").and_then(|c| c.pos).map(|p| dnd_core::spellfx::Aim { x: p.x, y: p.y, angle: 0.0 });
+            let aim = w.campaign.encounter.find("goblin_1").and_then(|c| c.pos).map(|p| dnd_core::spellfx::Aim { x: p.x, y: p.y, angle: 0.0, way: 0 });
             let area = w.library.spells.get(&spell).is_some_and(|s| dnd_core::spellfx::area_of(s).is_some());
             if !w.campaign.map.lasting.is_empty() || !w.concentrating().is_empty() {
                 continue; // it stays: once is enough

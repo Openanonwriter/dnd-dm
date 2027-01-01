@@ -51,6 +51,31 @@ list those options after the general ones, under a "Setting-specific" heading
 and grouped by setting, so they don't crowd the everyday choices. Leave it
 out for content that fits any game.
 
+A book can add tools to the rules' list, so its backgrounds and classes can
+offer them (the base pack has only the SRD's):
+
+```toml
+[[tools]]
+name = "Chess set"
+group = "gaming"         # artisan, gaming, instrument or other
+```
+
+The base pack has no standard array and no point-buy table (the SRD 5.1 has
+neither): the builders then offer *Set scores* and *Rolled*. A book adds them
+the same way:
+
+```toml
+standard_array = [16, 14, 12, 12, 10, 8]
+
+[point_buy]
+budget = 30
+min = 8
+max = 16
+[point_buy.costs]
+8 = 0
+9 = 1
+```
+
 ```toml
 name = "Kickstarter Book"
 optional = true          # off on the phone until the player turns it on
@@ -72,6 +97,11 @@ campaign until the DM ticks it in that campaign's content packs (Campaign
 screen). Until then the DM app counts it as left out, and players don't
 see its entries at all: not in the builder, not in Browse, not from a copy
 of the book in the phone's own homebrew.
+
+`private = true` marks your own copy of something that must not be passed on,
+such as a book you own typed in word for word. The apps use it like any other
+pack, but `build-linux.sh` and the `build-homebrew` scripts leave its whole
+folder out of what they make.
 
 ```toml
 name = "Strange Gadgets"
@@ -95,8 +125,10 @@ sheet, so the player can still read it.
 A book's DM tables are files with fixed names, read wherever they sit:
 `treasure.toml`, `weather.toml`, `traps.toml`, `hazards.toml`,
 `downtime.toml`, `item_power.toml`, `higher_level_start.toml`,
-`loyalty.toml`, `creature_numbers.toml`, `tool_uses.toml` and
-`optional_rules.toml` (the list is
+`loyalty.toml`, `creature_numbers.toml`, `creature_lore.toml`,
+`creature_templates.toml`, `works_with.toml`, `tool_uses.toml`,
+`optional_rules.toml`, `sidekicks.toml` and `encounter_difficulty.toml`
+(the list is
 `DM_FILES` in `crates/dnd-core/src/library.rs`). `conditions.toml` is not
 one of them: players get it. `build-homebrew.ps1` and
 `build-homebrew.sh` leave them out of `dist/homebrew.zip`, along with `dm/`
@@ -258,7 +290,7 @@ summary = "…"                   # optional: a shorter version for printouts (t
 uses = "1"                      # formula, optional
 recharge = "short_rest"         # free text
 modifiers = [ { target = "ac", op = "add", value = "1", condition = "armored" } ]
-attack = { to_hit = 4, reach = "reach 5 ft.", damage = "1d6 + 2", damage_type = "slashing" }  # creatures
+attack = { to_hit = 4, reach = "reach 5 ft.", damage = "1d6 + 2", damage_type = "slashing", extra = "plus 2d6 fire" }  # creatures
 options = "fighting_style"      # a choice: pick from the feats tagged with this word
 choose = "1"                    # how many picks (formula), e.g. "if(class.warlock.level >= 5, 3, 2)"
 spells = ["bless", "cure_wounds"]   # granted spells: always prepared, never counted
@@ -375,6 +407,14 @@ left out keeps the built-in's own. The features it can name are
 `BUILT_INS` in `crates/dnd-core/src/passives.rs`: the Use buttons, the
 features that work on their own, Metamagic and the invocations that change a
 spell. The DM picks it in the Content editor ("Works like").
+
+**A spell so many times a day.** A feature with `uses` that grants up to three
+`spells` casts them with its uses, no slot spent: the Spells page shows a "No
+slot" button with the uses left (slots stay in the ⬆ menu). It is cast at the level
+the description gives it ("cast the hellish rebuke spell as a 2nd-level
+spell"), else its own, with the feature's `spellcasting_ability`. A costly
+component is asked for, unless the description says it needs no material
+components.
 
 **What it does.** A feature (or creature trait) with an `effect` acts like a
 spell when used: its Use button casts it, costing no slot, through the same
@@ -559,6 +599,9 @@ names a class no pack has shows up as a content warning.
 
 ## Subclasses
 
+The Content screen lists a subclass under its `class`, and makes one from the
+Classes tab's "New" box. One whose class isn't loaded has a row of its own.
+
 ```toml
 id = "champion"
 name = "Champion"
@@ -612,6 +655,7 @@ cost = "15 gp"
 weight = 3.0
 rarity = "common"
 requires_attunement = false
+calls = ["goat"]           # creatures it becomes or calls (ids; left out, read from the description)
 attunement_by = "a dwarf"  # who may attune (optional; read from "(requires attunement by …)" in the description)
 cursed = false             # attuning curses you (optional; a "Curse." paragraph in the description does the same)
 description = "…"
@@ -659,7 +703,10 @@ max = 7                    # 0: none, whatever the description says
 regain = "1d6 + 1"         # each dawn (a long rest), rolled by the player; "all"
 destroy = true             # the last charge spent: a d20, on a 1 it is gone
 dc = 15                    # spells cast from it (0: the wielder's DC)
+attack = 7                 # and ability_mod: theirs too, with a dc (left out: the dc less 8, and the wielder's)
+vanish = true              # the last charge spent: it is gone
 spells = [{ spell = "fireball", cost = 1, upcast = true }]   # also per_level, max_level, level, at_will
+# what else an item does is read from its description: see "Powers in the words" below
 [armor]
 base_ac = 16
 category = "heavy"         # light | medium | heavy | shield
@@ -669,6 +716,38 @@ stealth_disadvantage = true
 bonus = 0
 [[modifiers]] …            # apply while equipped (and attuned if required)
 ```
+
+**Powers in the words.** What an item does with an action, and what a magic
+weapon adds to a hit, are read from the description, worded the SRD's way:
+
+| Words | What the app does |
+| --- | --- |
+| "you can use an action to…", then "Each creature in a 30-foot cone must make a DC 15 Constitution saving throw. On a failed save, a creature takes 5d6 thunder damage and is deafened for 1 minute." | a button, aimed on the map |
+| "…makes its attack roll with a +7 bonus. On a hit, for each charge you spend, the target takes 2d10 force damage" | a button with an attack roll |
+| "you can use an action to cast the web spell (save DC 13)", "at will" | a *Cast* button |
+| "cast one of the following spells from it (save DC 15): fear, slow, or web", "once a spell has been cast, that spell can't be cast again until the next dawn" | a *Cast* button for each, each once a day |
+| "you can use it to cast certain spells", "it can't be used to cast that spell again until the next dawn", then a line of its own with their names: "Bless, magic missile." | the same |
+| "make a DC 15 saving throw, the type of which is specified in the table", then rows like "- Acid: 5 ft. wide, 30 ft. long line, Dexterity" | a button for each row |
+| "you can use your reaction to expend 1 charge to force the creature to make a DC 13 Dexterity saving throw" | a button that takes the reaction |
+| "become an Ember Form for 1 minute", then "Once you use the belt's Ember Form property, that property can't be used again until the next dawn" | a button once a day; what the form lets you do has its own |
+| "As an action, you can invoke the rune to cast the bless spell", "can't be invoked again until the next dawn" | a *Cast* button, once a day |
+| "the spell has a duration of 1 minute and doesn't require concentration" | the spell is cast that way |
+| "takes 4d6 acid, cold, or fire damage (your choice)" | the dice, with no type: resistance is left to the DM |
+| "it produces its own", "requires no ammunition" | no arrows to count |
+| "can't be used again until the next dawn", "until 7 days have passed" | when it comes back |
+| "expend 1 charge", "expend 1 to 3 of its charges" | what it costs |
+| "use an action to turn invisible", "a flying speed of 60 feet" | the same on whoever uses it |
+| "When you hit a dragon with this weapon, the dragon takes an extra 3d6 damage of the weapon's type" | extra dice against that kind of creature (also "a giant hit by the weapon takes an extra 1d8", and "to creatures that aren't oozes" for all but that kind) |
+| "When you roll a 20 on an attack roll… takes an extra 4d6 slashing damage" | extra dice on a 20 |
+| "When you hit… you can expend up to 3 of its charges. For each charge you expend, the target takes an extra 1d6 force damage." | a choice on the attack's card |
+| "on a hit, the whip deals an extra 1d6 fire damage", "a creature hit by this weapon takes an extra 1d6 fire damage" | extra dice on every hit |
+| "The first time you hit any creature… on your turn, the creature must succeed on a DC 12 Strength saving throw" | a choice on the attack's card |
+| "While the sword is ablaze, it deals an extra 2d6 fire damage" | extra dice while switched on |
+| "shed bright light in a 40-foot radius and dim light for an additional 40 feet" | *Switch on*, and its light on the map |
+
+The item form in the DM app lists what it understood under *In play*, so a
+new item can be checked before it is handed out. An `on_use` or `explosive`
+replaces the powers read from the text.
 
 **Attunement and curses.** A character is attuned to at most three items:
 the player app won't attune a fourth, and the server holds a player's
@@ -827,7 +906,37 @@ speed, saves and attacks change. Casting it again on the same target
 replaces it. It ends, with its conditions and numbers, when `duration` runs
 out (counted at its caster's turns, and an hour or eight for a rest), when a
 concentration spell's caster stops concentrating or casts another, when a
-`repeat_save` succeeds, or when the DM ends it in the tracker.
+`repeat_save` succeeds, or when the DM ends it in the tracker. An
+"Instantaneous" spell's condition or numbers end when its text says: "until
+the start of your next turn", or "for 1 minute".
+
+### Spells and items that call creatures
+
+Read from the description, worded the SRD's way:
+
+| Words | What the app does |
+| --- | --- |
+| "One beast of challenge rating 2 or lower", "Two beasts of challenge rating 1 or lower" | the player picks one of the offers, then the creatures |
+| "When you cast this spell using certain higher-level spell slots… twice as many with a 5th-level slot" | the numbers follow the slot |
+| "in one of the following forms you choose: bat, cat…" | those creatures |
+| "uses the statistics for a riding horse", or a stat block in the text ("uses the Glass Hound stat block") | that creature, or one made from the block |
+| "1d4 + 1 black bears appear within 60 feet" | how many, rolled by the player, and how near |
+| "a creature you determine by rolling a d8 and consulting the table", with rows such as "1-4: Wolf" | the player's roll picks |
+| "disappears when it drops to 0 hit points or when the spell ends", "for 1 hour", "at the next dawn" | when they leave |
+| "can't attack", "use a bonus action to… command" | what they can do |
+| "your concentration is broken… the elemental doesn't disappear" | it breaks free |
+| "The spell ends if the pony takes any damage" | it does |
+
+An item needs the words of a power too ("you can use an action to…", "can't
+be used again until 5 days have passed"). What can't be read, or is left to
+the DM ("the DM chooses"), waits for the DM.
+
+A spell that "transforms" its target, whose "game statistics are replaced by
+the statistics of the chosen beast", gives a shape: "whose challenge rating
+is equal to or less than the target's", "a challenge rating of 4 or lower"
+or "equal to your level or lower" says how strong, and "retains its alignment
+and Intelligence, Wisdom, and Charisma" what stays. One where the target
+keeps its own hit points is left to the DM.
 
 ## Pictures
 
@@ -854,11 +963,135 @@ picture = "crimson_abbot.png"
 alt_pictures = ["crimson_abbot_transformed.png"]
 ```
 
+**Lore.** The DM app shows a creature's lore on its own Lore tab (Creatures
+screen) and behind "Show lore" in a fight. It never goes to players. Write a
+creature's own history in the "Your lore" box there, or in its file:
+
+```toml
+lore = """
+Nobody in Hollowmere says its name after dark.
+**The First Winter.** It came down with the snow...
+"""
+```
+
+Lore that several creatures share, or that adds to a creature from another
+pack, goes in a `creature_lore.toml` in the pack:
+
+```toml
+[[lore]]
+title = "Mire Folk"
+creatures = ["mire_scout", "mire_queen"]   # creature ids; the lore shows on each
+page = 12                                  # optional
+text = """
+Plain paragraphs, one per line.
+**Bound to the Mire.** A paragraph with a name.
+## A Heading
+- A list line
+> A quote
+"""
+```
+
+Creatures named in lore become links on their own, in the plural too; the names
+need no marks. When two books have a creature of one name, lore leads to the one
+from its own book; "Newt (Mud)" is that book's "Newt" too. Names that are
+also everyday words (guard, scout) are links only in a list or after a number. The DM's notes work the same way, and there
+`[[Guard]]` links one anywhere, unless the setting or the campaign has an entry
+of that name. Typing `[[` there offers creatures as well as entries.
+
+A name written "Newt, Elder" or "Newt (Elder)" is a variant of the creature
+called "Newt": "elder newt" in a text links to it, and the two show under each
+other's *Variants*, with those made from them by a template.
+
+The *Works with* box over the lore has the creatures the lore names, and those
+whose own lore names this one. Under them is its *Family*: creatures with its
+name in theirs ("Newt King" and "Giant Newt" for a newt), or told of with it in
+one piece of a book's lore about no more than twelve. Those the DM adds or takes out there are kept in `works_with.toml` in the homebrew
+folder, by creature id:
+
+```toml
+pairs = [["mire_queen", "bog_wolf"]]   # each is in the other's box
+
+[removed]
+mire_queen = ["mire_scout"]            # named in its lore, but not shown
+```
+
+## Creature templates
+
+A template is a set of changes that makes one creature into another. They go
+in a `creature_templates.toml` in a pack (your homebrew folder is one). On a
+creature's page, *Apply a template* lists those that fit it, shows what would
+change, and keeps the result as a new creature; the first one stays as it is.
+
+```toml
+[[template]]
+id = "mirebound"
+name = "Mirebound"
+page = 12                          # optional, as are most of these
+text = "The mire keeps what it drowns."      # what it is, with lore's marks
+note = "Its lair actions are up to you."     # what the app can't settle
+called = "Mirebound {name}"        # the new name; or change a word of it:
+rename = ["Ogre", "Mire Ogre"]
+lore_of = "mire_queen"             # that creature's lore shows on the new one too
+# who it goes on: kinds, not_kinds, sizes, names, not_names, not_with (templates)
+fits = { kinds = ["beast", "giant"], sizes = ["Medium", "Large"], not_names = ["swarm of *"] }
+
+[[template.picks]]                 # something to pick; {depth} is then its word
+label = "Depth"
+options = [{ name = "Shallow", words = { depth = "cold" } }, { name = "Deep", words = { depth = "necrotic" } }]
+
+[template.change]
+kind = "undead"
+noun = "drowned one"               # what its text calls it from now on
+damage_resistances = ["{depth}"]   # also damage_immunities, damage_vulnerabilities, condition_immunities
+senses = ["darkvision 60 ft."]     # the longer range counts
+languages = ["Mirespeech"]
+expertise = ["stealth"]            # twice its proficiency bonus
+speed_less = 10                    # and speed_least = 5
+speeds = { fly = "40", swim = "walk" }  # gained: feet, or as fast as it walks; "0" takes one away
+abilities = { int = 4 }
+lose_traits = ["Keen *"]           # * stands for anything; ["*"] is all of them
+lose_actions = ["Hop"]             # actions, bonus actions and reactions it loses
+retype = [{ on = ["bite", "* breath"], from = ["fire"], to = "{depth}" }]
+borrow = [{ sizes = ["Large"], from = "mire_queen", action = "Mud Spit*", least_cr = "2" }]
+
+[[template.change.traits]]         # also actions, bonus_actions, reactions
+name = "Waterlogged"
+description = "The {noun} (save DC {dc_con}) can't be set on fire."
+```
+
+`change` also takes `alignment`, `ac` with `ac_note`, `senses_only`,
+`no_languages`, `no_saves`, `no_skills`, and `plain_attacks` (it keeps only
+Multiattack and melee attacks with ordinary weapon damage; one left with none
+gets an unarmed strike). A type given to a creature whose list leaves it open
+("cold (blue), fire (red)") takes that list's place. A `retype` with only `on`
+and `words` changes words anywhere on the creature. `retype` can `rename` the action, change `words` in
+its text and `add` to it. `spells = { ability = "cha", cr_per_level = 3 }` on
+the template has the DM pick spells: as many as the ability's modifier, up to
+a level of the challenge rating divided by that; `{spells}` lists them.
+`{name}`, `{noun}`, `{mod_str}`, `{dc_str}` and `{hit_str}` (any ability) work
+in every text.
+
+The same file can give creatures of another pack more to do, without a copy
+of them:
+
+```toml
+[[addition]]
+creatures = ["ogre"]
+[[addition.actions]]               # or traits
+name = "Call the Mire (1/Day)"
+description = "…"
+```
+
+or a lair: `[addition.lair]` and `[[addition.lair.actions]]`, written as in a
+creature's own file. A creature that has one keeps its own, unless the
+addition says `more = true` under `[addition.lair]`: then its actions join
+those the creature's lair has.
+
 ## 3D models (`model`)
 
 A creature can have a 3D model: an STL file (binary or text), the kind made
 for printing miniatures, beside its own file. Open the creature in the DM
-app and drop the STL on the window. It is copied there as it is, named after
+app and drop the STL on the window: it shows on the *Pictures & 3D* tab. It is copied there as it is, named after
 the creature, and never over another file; drag the model to turn it. *Tip
 over* stands up one made lying down, and *Turn the front* turns it a quarter.
 *Remove model* only clears the field.
@@ -921,6 +1154,9 @@ the All sounds list, right-click a pad to change it.
 ```toml
 master = 80                # how loud the whole board plays, percent (default 100)
 
+[instruments]              # how loud each instrument plays, where it was changed
+lute = 70
+
 [[section]]
 name = "Music"
 one_at_a_time = true       # a pad started here fades out the one playing here
@@ -942,6 +1178,38 @@ from = "setting:ashen-reach"   # a file in that setting's folder
 save folder, `path` when `file` is a full path (sound kept with a content
 entry). A pad whose file isn't there shows as missing. When a setting is
 open, its entries' and events' sounds also show on the board by themselves.
+
+Voices kept by name on the Voices tab are `[[voice]]` tables on the board. A
+setting's entry keeps its own in `voice`; what is left out is 0. `like` is
+`"male"` or `"female"`, and `lift` how many semitones that moves whoever
+records it (-12 to 12, measured by the app when it is left out):
+
+```toml
+[entities.voice]
+pitch = -6      # semitones, -12 to 12
+size = 42       # -60 (tiny) to 60 (huge)
+growl = 10      # these go from 0 to 100, as do whisper, tremble, flat, double, metal and echo
+```
+
+A line said there is a WAV file in `audio/` (the setting's folder, or the
+board's for one nobody says), with what was really said beside it in
+`audio/takes/` under the same name, to make the line again in another voice.
+
+A pad's file can also be a tune recorded on the Instruments tab, kept in
+`soundboard/audio/` as the notes that were played:
+
+```toml
+# The Mill Reel.tune
+instrument = "lute"        # bagpipes, drum, dulcimer, flute, horn, lute, lyre, pan_flute, shawm or viol
+# seconds from the start, seconds held, note
+notes = [
+    "0.000 0.450 G3",
+    "0.500 0.450 D4",
+]
+```
+
+The notes are named as on the instrument's buttons: `C#4`, the bagpipes' `Low G`
+and `Drones`, the drum's `Low`, `High`, `Rim` and `Roll`.
 
 ## Extras (`extras/`)
 
@@ -995,6 +1263,11 @@ land in the same chapters, beside them, marked with the book's folder name
 (" · XGE"). A book the campaign turns off takes its rules off the tab, and
 the player app shows them only once the player turns the book on. The
 example is made up.
+
+A rule also tagged `"dm_tools"` is a guide for the DM: it is read on **DM
+Tools, Guides** instead of the Rules tab, grouped by another tag of its:
+`npcs`, `places`, `puzzle` or `treasure` (with none, "More rules"). Give it
+`hidden = true` so players don't see it.
 
 ```toml
 id = "kite_flying"
@@ -1089,6 +1362,91 @@ actions: how many the creature takes, and when. An action whose
 to hit, …", as the SRD's do) shows that text alone; its `attack` numbers are
 still what the app rolls.
 
+**Actions besides attacks.** Any action, bonus action, reaction or legendary
+action whose text asks for a save becomes a button in play, resolved from its
+words. Nothing else has to be filled in. What the app looks for:
+
+| In the text | In play |
+|---|---|
+| `(Recharge 5-6)`, `(3/Day)`, `(Recharges after a Short or Long Rest)` in the name | its uses |
+| `(Costs 2 Actions)` in a legendary action's name | what it costs, of the number in "can take 3 legendary actions" (3 when not said) |
+| "DC 15 Dexterity saving throw" | the save |
+| "30-foot cone", "60-foot line that is 5 feet wide", "20-foot-radius sphere", "each creature within 10 feet of the …", "at a point within 60 feet" | the area, put on the map |
+| "one creature within 30 feet", "up to three creatures" | how many it is used on, and how far |
+| "21 (6d6) fire damage" (one kind or more), "half as much damage" | the damage |
+| a condition's name, "for 1 minute", "until the end of its next turn", "repeat the saving throw at the end of each of its turns" | the condition, how long, and the saves against it |
+| "must repeat the saving throw" and what "on a failure" then brings | the second save (restrained, then petrified) |
+| "pushed 10 feet", "knocked prone", "drops to 0 hit points", "speed is halved" | the same |
+| "is immune to" after a made save | that creature's action does nothing to it until a long rest |
+| "of the … choice" | other creatures start unticked |
+| "magic" or "magical" | Magic Resistance helps |
+
+An action with several choices (breath weapons, eye rays) puts each on a line
+of its own, its name first: `Ember Breath. The drake exhales …`, or
+`1. Ember Ray. …`; "at random" in the first line adds a button that rolls
+which. A legendary action that "makes a tail attack" or "uses its Stone Gaze"
+uses the action of that name.
+
+An action that summons is read too: "has a 40 percent chance of summoning 1d4
+mudlings, two ash wolves, or one caller" offers the three, by the names of
+creatures in the library (or "use the Ash Wolf stat block"). "Within 60 feet",
+"remains for 1 minute", "arrive in 1d4 rounds", "on the same initiative count"
+and "if the attempt fails, … takes 5 (1d10) psychic damage" are followed.
+
+**Lairs.** A creature with a lair can be fought in it: its lair takes a turn
+on initiative 20.
+
+```toml
+[lair]
+cr = "9"                 # its challenge rating there, if it is another
+repeat = "not_twice"     # any | not_twice (two rounds in a row) | all_first (not
+                         # until each was used) | rest (not until a rest)
+needs = 11               # it acts on this or more on a d20 (left out: always)
+
+[[lair.actions]]
+name = "Bees"
+description = "A cloud of bees fills a 20-foot-radius sphere centered on a point the wyrm chooses within 120 feet of it. The cloud remains until the wyrm uses this lair action again or dies. …"
+```
+
+Its effects are read like any other action. An area that lasts "until
+initiative count 20 on the next round", or "until the wyrm uses this lair
+action again", stays on the map until then; "as though it had cast the fog
+cloud spell" borrows that spell's area; "one random ember ray of the orb" fires one of its
+rays. `more_legendary = 0` under `[lair]` gives its creature a box for more
+legendary actions at home, starting at that number.
+
+These words are read too, in lairs and (the first five) in spells and other
+actions:
+
+| In the text | In play |
+|---|---|
+| "difficult terrain", "costs 2 feet of movement", "spend 4 feet of movement" | the area slows whoever walks there, but not its creature after "creatures other than the …" |
+| "can't regain hit points" | no healing while it lasts |
+| "an action to attempt a DC 15 Strength check", "Escaping requires a successful DC 15 Strength (Athletics) or Dexterity (Acrobatics) check", "check against your spell save DC" | **Break free**, with that check |
+| "a Charisma check contested by" | the same, against its creature's check |
+| "3rd level (3 slots)" under Spellcasting | its slots |
+| "On initiative count 20 on the next round, the mud hardens … increases to 20" | the DC to break free from then on |
+| "creatures in the water … have vulnerability to lightning damage" | only those on water squares (anyone, on a map without water) |
+| "walls within 60 feet … starts its turn within 10 feet of such a wall" | the open squares by the walls ask for the save |
+| "whenever the wyrm takes damage, the target must make … half the damage" | the damage is shared on a failed save |
+| "tries to cast a spell of 4th level or lower … 1d6 necrotic damage per level" | a save before the casting, or the spell is wasted |
+| "an antimagic field fills" its target's space | magic does nothing there |
+| "heavily obscured", "darkness spreads", "lightly obscured" | the area hides what is in it: thick fog, magical darkness, or a haze |
+| "When the puffer dies, it leaves behind smoke that fills a 5-foot-radius sphere … heavily obscured" | that cloud, where it fell |
+| "make either sparks or smoke", then a line "Smoke. … 20-foot radius …" for each | a choice while the spell is aimed |
+| "Round 5-10. …" at the start of a line | what the area does in those rounds only |
+| "the radius of the fog increases by 20 feet for each slot level above 1st" | a bigger area from a higher slot |
+| "A moderate wind … disperses the cloud after 4 rounds" | how long it lasts in the day's wind |
+| "disperses it", "disperses gas" | a cloud that wind clears, and a wind that clears clouds |
+| "moves 10 feet away from you at the start of each of your turns" | the cloud rolls on by itself |
+| "a 20-foot-radius cloud of ink extends all around" its creature | a cloud laid where it stands |
+| "heavily obscured to others", "has truesight … 120 feet" | on a creature: hard to see, or sees through magical darkness |
+| "casts mind mist on any number of creatures" | that spell on each, with its own save |
+| "rolls a d8 and regains a spell slot of" that level or lower | the highest one spent comes back |
+| "must reroll initiative", "years forward or backward", "shifts itself and up to seven" others | as it says |
+
+Anything else is counted and shown for the DM to play out.
+
 **Traits that act in a fight.** These traits are put into play by their
 name (or by `works_like` on a trait of another name), with the numbers
 taken from the trait's own text. The DM app rolls the creature's dice; a
@@ -1098,6 +1456,8 @@ character's save is still asked of their player.
 |---|---|
 | Pack Tactics | advantage on its attack when one of its allies that can act is within 5 feet of the target |
 | Sunlight Sensitivity | disadvantage on its attacks while the map is in daylight (darkness 0) |
+| Resistance in Dim Light | resistance while it stands in dim light or darkness on the map, except to the types its text names after "isn't" |
+| Invisibility | as a trait whose text says it "is invisible": it joins a fight invisible |
 | Magic Weapons | its weapon attacks count as magical against resistance to nonmagical attacks |
 | Charge, Pounce, Trampling Charge | after moving at least the feet its text gives this turn, a hit with the attack it names adds the extra damage and the save against prone (once a turn) |
 | Regeneration | the hit points its text gives back at the start of its turn, unless it took the damage types its text names since its last turn, or is at 0 |
@@ -1181,6 +1541,107 @@ name = "Wavering"
 summary = "…"
 warn = true                # shown as a warning
 ```
+
+### How hard a fight is (`encounter_difficulty.toml`)
+
+The SRD gives each monster's XP but no way to rate a fight, so the base pack
+has no such file and the DM app's box shows only the XP a fight is worth.
+With this file in a pack the box becomes *Difficulty*: the party's
+thresholds are added up and the monsters' XP, multiplied for how many there
+are, is compared with them. The last pack that has the file wins.
+
+```toml
+page = "82"
+# Easy, Medium, Hard and Deadly XP for one character: one row per level, level 1 first
+thresholds = [[10, 20, 30, 40], [20, 40, 60, 80]]
+# what the monsters' XP is multiplied by, lowest first
+multipliers = [0.5, 1.0, 1.5, 2.0]
+# the most monsters for each multiplier from the second on; more take the next
+upto = [1, 2]
+few = 3                    # a party of fewer goes one multiplier up (0: never)
+many = 6                   # a party of this many or more goes one down (0: never)
+# what each rating means: Trivial, Easy, Medium, Hard, Deadly
+meanings = ["…", "…", "…", "…", "…"]
+```
+
+### Sidekicks (`sidekicks.toml`)
+
+Classes for a sidekick: a weak creature that comes along with the party and
+gains levels with it. With the file, DM Tools > **Sidekicks** makes one from
+any creature of `max_cr` or lower. It starts at the party's average level;
+when the average goes up the page offers the next level. The DM runs it, or
+one player does on their phone. DM only. The class below is made up.
+
+```toml
+max_cr = "1/4"
+page = "Full text: A book, p. 1."
+
+[[classes]]
+id = "torchbearer"
+name = "Torchbearer"
+text = "…"
+speaks = true              # only for a creature that speaks a language
+proficiency = [2, 2, 3]    # the proficiency bonus at each level: here it has three
+increases = [2]            # levels at which its ability scores go up (2 points)
+
+[[classes.features]]
+level = 1
+name = "Handy"
+text = "…"
+saves = ["dex", "wis"]     # proficiency in one of these saving throws
+skills = 2                 # and in so many skills,
+skill_list = ["nature", "stealth", "survival"]  # of these (left out: any)
+
+[[classes.features]]
+level = 2
+name = "Rally"
+text = "…"
+does = "second_wind"       # what the app does with it, see below
+dice = "1d4"
+uses = 1                   # between rests; per = "day": between long rests
+
+[[classes.features]]
+level = 3
+name = "Way"               # one of these is picked
+options = [
+  { name = "Guard", does = "guard", range = 5, text = "…" },
+  { name = "Bold", does = "to_hit", amount = 1, text = "…" },
+]
+```
+
+`expertise = 1` doubles its proficiency bonus with that many of its skills.
+A later feature with the same `name` and `does` takes the earlier one's
+place. A class that casts has `casting`, with a number for every level:
+
+```toml
+[classes.casting]
+cantrips = [1, 1, 2]
+spells = [1, 2, 3]         # spells it knows
+slots = ["2", "3", "3/1"]  # by slot level, from 1st up
+roles = [{ id = "hedge", name = "Hedge mage", lists = ["druid"], ability = "wis" }]
+```
+
+What `does` can be:
+
+- `quick_help`: the Help action as a bonus action. `strike`: helping that way
+  reaches `range` feet, and its next hit on that target this turn deals
+  `dice` more. `inspire`: whoever it helps adds `dice` to the roll, or to the
+  damage.
+- `quick_moves`: Dash, Disengage or Hide as a bonus action.
+- `evasion`, `reliable`: as the class features Evasion and Reliable Talent.
+- `to_hit`: `amount` more on attack rolls. `armor`: `amount` more AC.
+  `critical`: a critical hit on `amount` or higher. `extra_attack`: `amount`
+  more attacks.
+- `guard`: its reaction gives disadvantage to an attack within `range` feet of
+  it on someone else.
+- `second_wind`: a bonus action for `dice` + its level hit points.
+- `ready`: advantage on initiative. `reroll_save`: a failed save rolled again.
+- `cantrip_damage`: its casting modifier on its cantrips' damage.
+  `school_damage`: the same on the damage or healing of spells of one school,
+  picked with it, that use a slot. `focus`: damage doesn't end its
+  concentration.
+
+A feature without `does` is words for whoever plays it.
 
 ### Optional rules the app applies (`optional_rules.toml`)
 
@@ -1410,7 +1871,7 @@ change = "+1d6x5"          # degrees Fahrenheit: dice, times a number
 
 [[wind]]
 roll = [1, 20]
-wind = "light"             # none | light | strong
+wind = "light"             # none | light | moderate | strong
 
 [[precipitation]]          # rain above 32 °F, snow at or below
 roll = [1, 20]
@@ -1941,6 +2402,38 @@ A pack's `maps/` folder holds battle maps ready to play: one map file per
 map (written like a campaign's maps) with its picture beside it. The Map
 tab's **From a book** list puts a copy on a campaign's shelf. See
 [MAPS.md](MAPS.md#maps-from-a-book).
+
+## Modules (`dm/modules/`)
+
+An adventure to run from **DM Tools > Modules** is a folder in a pack's
+`dm/modules/`, with a `guide.toml` and its pictures in `pictures/`. The
+folder's name is its id. It has to be in `dm/`, so players never get it.
+
+```toml
+title = "Trouble at the Mill"
+subtitle = "An adventure for levels 1 to 3"
+author = "Me"
+cover = "mill.png"
+
+[[pages]]
+id = "door"        # what places and notes are kept by: don't change it later
+title = "The Door"
+depth = 1          # 0 is a chapter, up to 3 for a page under a page
+text = """
+> Words to read aloud.
+
+{{fight:ogre x2, wolf|Ambush at the door}}
+{{treasure:2d6 gp, potion_of_healing|Under the floorboards}}
+{{xp:200|Talking the miller down}}
+{{book_map:My Book/mill_cellar}}
+{{picture:mill.png|The mill at dusk}}
+"""
+```
+
+A page's text is written as in the Campaign Guide, which saves the same file.
+`book_map` names a map in a pack's `maps/` by the pack's name and the map's
+id. A module named after a folder another book has too is left out, with a
+warning.
 
 ## rules.toml
 

@@ -24,6 +24,12 @@ pub const BUILT_INS: &[&str] = &[
     "Open Hand Technique", "Potent Cantrip", "Purity of Body", "Relentless Rage", "Reliable Talent", "Remarkable Athlete", "Second Wind", "Slow Fall", "Song of Rest",
     "Stunning Strike", "Supreme Healing", "Survivor", "Uncanny Dodge", "Wholeness of Body", "Wild Shape",
     "Agonizing Blast", "Eldritch Spear", "Repelling Blast",
+    // (see `class_features`)
+    "Stillness of Mind", "Divine Sense", "Eldritch Master", "Empty Body", "Dragon Wings", "Hide in Plain Sight", "One with Shadows", "Frenzy", "Holy Nimbus", "Countercharm", "Tranquility",
+    "Dark One's Own Luck", "Peerless Skill", "Quivering Palm", "Intimidating Presence", "Stand Against the Tide", "Draconic Presence", "Primeval Awareness", "Channel Divinity: Preserve Life",
+    "Retaliation", "Giant Killer", "Horde Breaker", "Volley", "Whirlwind Attack", "Escape the Horde", "Multiattack Defense", "Protection", "Purity of Spirit", "Feral Senses", "Foe Slayer", "Pact of the Blade", "Pact of the Chain", "Thirsting Blade", "Lifedrinker", "Gaze of Two Minds", "Voice of the Chain Master", "Witch Sight",
+    "Nature's Sanctuary", "Superior Inspiration", "Perfect Self", "Indomitable Might", "Vanish", "Land's Stride", "Fast Hands", "Use Magic Device", "Thief's Reflexes", "Overchannel",
+    "Hurl Through Hell", "Halfling Nimbleness", "Naturally Stealthy", "Blindsense", "Timeless Body", "Chains of Carceri", "Visions of Distant Realms",
     "Careful Spell", "Distant Spell", "Empowered Spell", "Extended Spell", "Heightened Spell", "Quickened Spell", "Subtle Spell", "Twinned Spell",
 ];
 
@@ -51,7 +57,11 @@ pub fn has(sheet: &Sheet, feature: &str) -> bool {
 pub fn like(sheet: &Sheet, name: &str) -> String {
     match sheet.features.iter().find(|f| f.name == name) {
         Some(f) if !f.works_like.is_empty() => f.works_like.clone(),
-        _ => name.to_string(),
+        // an option picked under its feature ("Pact Boon: Pact of the Blade") is the built-in it names
+        _ => match name.split_once(": ") {
+            Some((_, option)) if !BUILT_INS.contains(&name) && BUILT_INS.contains(&option) => option.to_string(),
+            _ => name.to_string(),
+        },
     }
 }
 
@@ -258,13 +268,18 @@ impl World {
                 ["radiant", "necrotic", "fire", "cold", "lightning", "thunder", "poison", "psychic", "force"].into_iter().find(|k| words.contains(k)).map(String::from).unwrap_or_else(|| weapon_type.to_string())
             };
             let dice = if !w.dice.is_empty() { w.dice.clone() } else if lvl >= 14 { "2d8".into() } else { "1d8".into() };
-            out.push(crate::sheet::ExtraDamage { dice, damage_type: kind, source: f.name.clone() });
+            out.push(crate::sheet::ExtraDamage { dice, damage_type: kind, source: f.name.clone(), on_20: false });
         }
         let hurt = self.campaign.encounter.find(target).is_some_and(|c| c.hp < c.hp_max);
         if let Some(f) = line(sheet, "Colossus Slayer").filter(|f| hurt && !used.contains(&f.name)) {
             let w = with(sheet, "Colossus Slayer");
             let dice = if w.dice.is_empty() { "1d8".to_string() } else { w.dice.clone() };
-            out.push(crate::sheet::ExtraDamage { dice, damage_type: w.damage_type.clone(), source: f.name.clone() });
+            out.push(crate::sheet::ExtraDamage { dice, damage_type: w.damage_type.clone(), source: f.name.clone(), on_20: false });
+        }
+        // Foe Slayer: their Wisdom modifier, once a turn, against a favored enemy
+        let wis = sheet.abilities.modifier("wis");
+        if let Some(f) = line(sheet, "Foe Slayer").filter(|f| wis > 0 && !used.contains(&f.name) && self.favored_enemy(sheet, target)) {
+            out.push(crate::sheet::ExtraDamage { dice: wis.to_string(), damage_type: String::new(), source: f.name.clone(), on_20: false });
         }
         out
     }
@@ -364,7 +379,7 @@ impl World {
             c.last_hit = Some(hit.clone());
         }
         // a creature's attack roll on someone: Cutting Words may answer it
-        let by_creature = attacker.and_then(|a| self.campaign.encounter.find(a)).is_some_and(|c| !matches!(c.kind, CombatantKind::Pc { .. }));
+        let by_creature = attacker.and_then(|a| self.campaign.encounter.find(a)).is_some_and(|c| !c.with_party());
         self.campaign.encounter.last_attack = if by_creature && hit.total > 0 { Some(hit) } else { None };
     }
 

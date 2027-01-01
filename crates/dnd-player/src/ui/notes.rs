@@ -138,7 +138,7 @@ fn follow(c: LinkClick) -> Option<Do> {
         LinkClick::Entry(id) | LinkClick::File(id) => Some(Do::Open(id)),
         LinkClick::Make(name) => Some(Do::Make("note".into(), name)),
         LinkClick::Date(d) => Some(Do::Find(d)),
-        LinkClick::Audio(_) => None,
+        LinkClick::Audio(_) | LinkClick::Creature(_) | LinkClick::Page(_) => None,
     }
 }
 
@@ -319,6 +319,7 @@ fn events(ui: &mut egui::Ui, st: &mut NotesUi, s: &Setting, info: &JournalInfo, 
     if let Some(d) = &today {
         ui.label(theme::accent(format!("Today: {}", cal.format(d))));
     }
+    let mut to_today = false;
     ui.horizontal(|ui| {
         if write && ui.add(theme::primary("➕ Event")).on_hover_text("Something that happened, on its day").clicked() {
             let last = s.timeline.iter().max_by_key(|e| cal.ordinal(&e.date)).map(|e| e.date.clone());
@@ -330,6 +331,8 @@ fn events(ui: &mut egui::Ui, st: &mut NotesUi, s: &Setting, info: &JournalInfo, 
         if theme::chip(ui, st.drawn, "Line").clicked() {
             st.drawn = true;
         }
+        // (the line has its own)
+        to_today = !st.drawn && today.is_some() && timeline::today_button(ui);
     });
     // (day, what opens, title, the words there, only a date in a text)
     let mut rows: Vec<(i64, String, String, String, bool)> = s.timeline.iter().map(|e| (cal.ordinal(&e.date), e.id.clone(), plain(&e.title), plain(&e.description), false)).collect();
@@ -366,10 +369,15 @@ fn events(ui: &mut egui::Ui, st: &mut NotesUi, s: &Setting, info: &JournalInfo, 
         ui.label(theme::muted(if q.is_empty() { "Nothing yet. Add an event, or write a date as [[3 March 12]] in an entry." } else { "Nothing matches." }));
     }
     let mut last = None;
+    // today, or what comes next after it; the last when nothing does
+    let now = today.as_ref().map(|d| cal.ordinal(d)).filter(|_| to_today).and_then(|t| rows.iter().map(|r| r.0).find(|d| *d >= t).or(rows.last().map(|r| r.0)));
     for (day, id, title, about, ring) in rows {
         if last != Some(day) {
             ui.add_space(6.0);
-            ui.label(theme::accent(dated(day)).strong());
+            let r = ui.label(theme::accent(dated(day)).strong());
+            if now == Some(day) {
+                r.scroll_to_me(Some(egui::Align::Center));
+            }
             last = Some(day);
         }
         let r = theme::card()

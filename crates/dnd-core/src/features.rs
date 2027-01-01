@@ -27,12 +27,47 @@ pub enum UseKind {
     Font,
     /// Wild Shape: which beast, or "revert" to change back.
     Shape,
+    /// One of a few named choices (see [`use_choices`]).
+    Choice,
+    /// Preserve Life: hit points shared among several, `id=points,id=points`.
+    Share,
+}
+
+/// The choices of a [`UseKind::Choice`] feature: what to send, and its label.
+pub fn use_choices(feature: &str) -> Vec<(String, String)> {
+    match feature {
+        "Draconic Presence" => vec![("awe".into(), "Awe (charmed)".into()), ("fear".into(), "Fear (frightened)".into())],
+        "Primeval Awareness" => (1..=5).map(|l| (l.to_string(), format!("Level {l} slot"))).collect(),
+        "Pact of the Blade" => crate::pacts::pact_choices(),
+        _ => Vec::new(),
+    }
+}
+
+/// What a feature's Use button draws on: the pool, how many it holds and
+/// what one use costs. A feature with nothing to run out costs 0. None
+/// when it has no Use button to show.
+pub fn use_pool(sheet: &Sheet, feature: &str) -> Option<(String, u32, u32)> {
+    if let Some((pool, max)) = pool_of(sheet, feature) {
+        return Some((pool, max, 1));
+    }
+    match crate::passives::like(sheet, feature).as_str() {
+        "Empty Body" => pool_of(sheet, "Ki").map(|(p, m)| (p, m, 4)),
+        "Peerless Skill" => pool_of(sheet, "Bardic Inspiration").map(|(p, m)| (p, m, 1)),
+        "Draconic Presence" => pool_of(sheet, "Font of Magic").map(|(p, m)| (p, m, 5)),
+        "Stillness of Mind" | "Dragon Wings" | "Hide in Plain Sight" | "One with Shadows" | "Frenzy" | "Countercharm" | "Tranquility" | "Quivering Palm" | "Intimidating Presence" | "Stand Against the Tide" | "Primeval Awareness" | "Pact of the Blade" | "Gaze of Two Minds" | "Voice of the Chain Master" => Some((String::new(), 0, 0)),
+        _ => None,
+    }
 }
 
 /// The features with a Use button, by name.
 pub fn use_kind(feature: &str) -> Option<UseKind> {
     Some(match feature {
         "Divine Intervention" | "Second Wind" | "Wholeness of Body" | "Action Surge" | "Channel Divinity: Turn Undead" | "Channel Divinity: Turn the Unholy" | "Channel Divinity: Sacred Weapon" => UseKind::Plain,
+        "Stillness of Mind" | "Divine Sense" | "Eldritch Master" | "Empty Body" | "Dragon Wings" | "Hide in Plain Sight" | "One with Shadows" | "Frenzy" | "Holy Nimbus" | "Countercharm" | "Tranquility" | "Dark One's Own Luck" | "Peerless Skill" => UseKind::Plain,
+        "Quivering Palm" | "Intimidating Presence" | "Stand Against the Tide" | "Gaze of Two Minds" => UseKind::Ally,
+        "Draconic Presence" | "Primeval Awareness" | "Pact of the Blade" => UseKind::Choice,
+        "Voice of the Chain Master" => UseKind::Plain,
+        "Channel Divinity: Preserve Life" => UseKind::Share,
         "Bardic Inspiration" => UseKind::Ally,
         "Lay on Hands" => UseKind::Pool,
         "Ki" => UseKind::Ki,
@@ -154,6 +189,9 @@ impl World {
             return self.heal(&cid, amount);
         }
         let Some(max) = self.sheet(character).map(|s| s.hp_max) else { return 0 };
+        if self.cant_heal(character, true).is_some() {
+            return 0;
+        }
         let Some(ch) = self.campaign.character_mut(character) else { return 0 };
         if ch.is_dead() {
             return 0;
@@ -184,7 +222,7 @@ impl World {
     }
 
     /// A creature's kind ("undead"), or "" for a character.
-    fn kind_of(&self, target: &str) -> String {
+    pub(crate) fn kind_of(&self, target: &str) -> String {
         match self.campaign.encounter.find(target).map(|c| &c.kind) {
             Some(CombatantKind::Creature { template }) => self.library.creatures.get(template).map(|c| c.kind.to_lowercase()).unwrap_or_default(),
             _ => String::new(),
@@ -212,28 +250,45 @@ impl World {
         let tname = self.who_is(target);
         let roll = format!("save:{ability}");
         let save_name = crate::sheet::ability_name(ability);
-        let call = crate::odds::Call { roll: &roll, known: true, magic: true, damage_type: &effect.damage_type, ..Default::default() };
-        let o = self.combatant_odds(target, &call);
-        if let (Some(pc), None) = (self.pc_of(target), &o.auto_fail) {
+        // what it would leave them (charmed, frightened), for what guards against that
+        let leaves = effect.spell_on.iter().flat_map(|h| h.conditions.iter().cloned()).chain([effect.condition.clone()]).collect::<Vec<_>>().join(" ");
+        let call = crate::odds::Call { roll: &roll, known: true, magic: true, damage_type: &effect.damage_type, text: &leaves };
+        let mut o = self.combatant_odds(target, &call);
+        // against being turned: Turn Resistance, a lair that strengthens the dead
+        if source.starts_with("Turn ") {
+            let from = self.under(target, crate::lingering::TURNING).map(|e| e.name).or_else(|| self.creature_trait(target, "Turn Resistance").map(|t| t.name));
+            if let Some(from) = from {
+                o = o.with(crate::play::RollMode::Advantage);
+                o.why.push(format!("advantage: {from}"));
+            }
+        }
+        if let (Some(pc), None) = (self.roller(target), &o.auto_fail) {
             if self.ask_for(&pc, &roll, Some(dc), &call, effect.clone()).is_some() {
                 return (None, format!("{tname}: a DC {dc} {save_name} save, waiting for their roll"));
             }
         }
+        let mut missed = 0;
         let (made, how) = match &o.auto_fail {
             Some(why) => (false, format!("fails the {save_name} save ({why})")),
             None => {
                 let bonus = self.save_bonus(target, ability);
                 self.rng.about(format!("{source}: {tname}'s {save_name} save"));
-                let (d, _) = self.d20_mode(o.mode);
+                let (d, _) = self.dice_of(target, |w| w.d20_mode(o.mode));
                 let total = d + bonus;
                 let made = total >= dc;
+                missed = dc - total;
                 let why = if o.why.is_empty() { String::new() } else { format!("; {}", o.why.join(", ")) };
                 (made, format!("{} the DC {dc} {save_name} save ({total}{why})", if made { "makes" } else { "fails" }))
             }
         };
         // Legendary Resistance: the DM may turn it into a success
         let offered = !made && self.offer_legendary(target, &effect, effect.spell_on.as_ref().map(|h| h.spell.as_str()).unwrap_or(""));
+        let again = !made && o.auto_fail.is_none() && self.offer_reroll(target, &effect, effect.spell_on.as_ref().map(|h| h.spell.as_str()).unwrap_or(""), ability, dc);
+        let effect = crate::asks::AskEffect { missed_by: missed, ..effect };
         let mut line = self.save_lands(target, &effect, made, &format!("{tname} {how}"));
+        if again {
+            line.push_str(" · it can roll the save again");
+        }
         if offered {
             line.push_str(" · Legendary Resistance can make it a success (the DM chooses)");
         }
@@ -266,7 +321,16 @@ impl World {
         }
         let name = sheet.name.clone();
         let level = |class: &str| self.campaign.character(character).map(|c| c.class_level(if w.class.is_empty() { class } else { &w.class })).unwrap_or(0);
-        let me = self.my_turn_if_fighting(character)?;
+        // what it costs this turn: as its `action` says; ki's options are bonus actions
+        let cost = if kind == "Ki" { Some(crate::turn_budget::Cost::Bonus) } else { sheet.features.iter().find(|f| f.name == feature).and_then(|f| crate::turn_budget::Cost::of(&f.action)) };
+        // a reaction is taken on anyone's turn
+        // so is a die added to a roll just made
+        let any_turn = cost == Some(crate::turn_budget::Cost::Reaction) || matches!(kind.as_str(), "Dark One's Own Luck" | "Peerless Skill");
+        let me = if any_turn { self.pc_combatant(character) } else { self.my_turn_if_fighting(character)? };
+        let payer = me.clone();
+        if let (Some(m), Some(c)) = (payer.as_deref(), cost) {
+            self.budget_check(m, c)?;
+        }
         let need = |n: u32| if left >= n { Ok(()) } else { Err(format!("not enough {feature} left ({left})")) };
         let target = if target.is_empty() { me.clone().unwrap_or_else(|| character.to_string()) } else { target.to_string() };
         let text = match kind.as_str() {
@@ -321,6 +385,7 @@ impl World {
                 }
                 c.surged = true;
                 c.attacks_made = 0;
+                c.action_used = false;
                 self.spend_use(character, feature, 1);
                 "uses Action Surge: one more action this turn".to_string()
             }
@@ -521,8 +586,11 @@ impl World {
                 match way {
                     // a slot into sorcery points
                     "points" => {
+                        if level == 0 || level > 9 {
+                            return Err("pick the level of the slot to spend".into());
+                        }
                         let used_slot = sheet.spell_slots_used.get(level as usize - 1).copied().unwrap_or(0);
-                        if level == 0 || used_slot >= sheet.spell_slots.get(level as usize - 1).copied().unwrap_or(0) {
+                        if used_slot >= sheet.spell_slots.get(level as usize - 1).copied().unwrap_or(0) {
                             return Err(format!("no level {level} slot to spend"));
                         }
                         let ch = self.campaign.character_mut(character).ok_or("no such character")?;
@@ -548,8 +616,14 @@ impl World {
                     _ => return Err("a slot into points, or points into a slot?".into()),
                 }
             }
-            _ => return Err(format!("{feature} has no Use button")),
+            other => match self.use_more(character, feature, other, &sheet, me.as_deref(), &target, choice) {
+                Some(r) => r?,
+                None => return Err(format!("{feature} has no Use button")),
+            },
         };
+        if let (Some(m), Some(c)) = (payer.as_deref(), cost) {
+            self.budget_spend(m, c);
+        }
         self.sync_combatant_from_pc(character);
         self.campaign.say(&name, text.clone(), "feature");
         self.touch();
@@ -577,9 +651,35 @@ impl World {
     /// end of its next turn" and has run its rounds ends now.
     pub(crate) fn turn_end_effects(&mut self, combatant: &str) {
         let over: Vec<u64> = self.all_effects().into_iter().filter(|(_, e)| e.until_turn_end && e.rounds_left == Some(0) && self.cast_by(e, combatant)).map(|(_, e)| e.id).collect();
+        // and what lasts until the end of the bearer's own turn
+        let own: Vec<u64> = self.effects_on(combatant).into_iter().filter(|e| e.own_turns.is_some()).map(|e| e.id).collect();
+        let mut over = over;
+        for id in own {
+            if self.own_turn_passes(combatant, id) {
+                over.push(id);
+            }
+        }
         for id in over {
             self.end_effect(id, "its time ran out");
         }
+        // ground that is hard going until the end of its caster's next turn
+        let ground: Vec<u64> = self.campaign.map.lasting.iter().filter(|l| l.until_turn_end && l.by == combatant && l.rounds_left == Some(0)).map(|l| l.id).collect();
+        for id in ground {
+            let _ = self.end_spell(id, None);
+        }
+        self.pain_lapses(combatant);
+    }
+
+    /// One of its bearer's turns is over: whether the effect is too.
+    fn own_turn_passes(&mut self, combatant: &str, id: u64) -> bool {
+        let pc = self.pc_of(combatant);
+        let list = match pc {
+            Some(pc) => self.campaign.character_mut(&pc).map(|c| &mut c.spell_effects),
+            None => self.campaign.encounter.find_mut(combatant).map(|c| &mut c.spell_effects),
+        };
+        let Some(n) = list.and_then(|l| l.iter_mut().find(|e| e.id == id)).and_then(|e| e.own_turns.as_mut()) else { return false };
+        *n = n.saturating_sub(1);
+        *n == 0
     }
 
     /// Damage ends what ends on damage (a creature turned).

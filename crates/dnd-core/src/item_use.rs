@@ -23,7 +23,7 @@ pub fn on_use_of(item: &Item) -> Option<OnUse> {
     (item.kind == "consumable").then(OnUse::default)
 }
 
-fn is_potion(item: &Item) -> bool {
+pub(crate) fn is_potion(item: &Item) -> bool {
     let n = item.name.to_lowercase();
     ["potion", "philter", "elixir", "antitoxin"].iter().any(|w| n.contains(w))
 }
@@ -56,8 +56,8 @@ pub fn charges_of(lib: &Library, item: &Item) -> Option<Charges> {
     let text = item.description.to_lowercase();
     let max = charge_count(&text)?;
     let mut c = Charges { max, ..Default::default() };
-    if let Some(at) = text.find("regains ") {
-        let rest = &text[at + "regains ".len()..];
+    if let Some(at) = ["regains ", "regain "].iter().find_map(|w| text.find(w).map(|i| i + w.len())) {
+        let rest = &text[at..];
         if let Some(end) = rest.find(" expended charge") {
             let f = rest[..end].trim();
             c.regain = if f == "all" { "all".into() } else { f.to_string() };
@@ -85,18 +85,28 @@ pub fn charges_of(lib: &Library, item: &Item) -> Option<Charges> {
         let costed = text.match_indices(&n).any(|(i, _)| {
             let before = text[..i].chars().next_back().is_some_and(|c| c.is_alphanumeric());
             let after = text[i + n.len()..].trim_start();
-            !before && after.starts_with('(') && after.split(')').next().is_some_and(|x| x.contains("charge"))
+            // ("invulnerability" at the end of "globe of invulnerability")
+            let longer = names.iter().any(|x| x.len() > n.len() && text[..i + n.len()].ends_with(&x.to_lowercase()));
+            !before && !longer && after.starts_with('(') && after.split(')').next().is_some_and(|x| x.contains("charge"))
         });
         if costed && !names.iter().any(|x| x.eq_ignore_ascii_case(&s.name)) {
             names.push(s.name.clone());
         }
     }
+    // only the ones it casts: named in words about casting or charges, and not
+    // cast on its holder ("a disintegrate spell ... is sufficient to destroy an orb",
+    // "the orb casts suggestion on you")
+    let said: Vec<&str> = text.split(['.', '\n']).collect();
+    names.retain(|n| {
+        let n = n.to_lowercase();
+        said.iter().filter(|s| s.contains(&n)).any(|s| (s.contains("cast") || s.contains("charge")) && !s.contains(&format!("casts {n} on you")))
+    });
     for name in names {
         let Some(sp) = lib.spells.values().find(|s| s.name.eq_ignore_ascii_case(&name)) else { continue };
         let mut cs = ChargeSpell { spell: sp.id.clone(), cost: 1, upcast, ..Default::default() };
         // the mention with a cost after it ("cure wounds" both alone and in "mass cure wounds")
         let lower = name.to_lowercase();
-        let spots: Vec<usize> = text.match_indices(&lower).map(|(i, _)| i).filter(|i| !text[..*i].ends_with(|c: char| c.is_alphanumeric())).collect();
+        let spots: Vec<usize> = text.match_indices(&lower).map(|(i, _)| i).filter(|i| !text[..*i].ends_with(|c: char| c.is_alphanumeric()) && !text[*i + lower.len()..].starts_with(|c: char| c.is_alphanumeric())).collect();
         let at = spots.iter().copied().find(|i| text[i + lower.len()..].trim_start().starts_with('(')).or(spots.first().copied());
         let Some(at) = at else { continue };
         // its sentence: "expend 2 of the ring's charges to cast dominate monster",
@@ -142,7 +152,23 @@ fn number_before(text: &str, tail: &str) -> Option<u32> {
 /// "has 7 charges", "starts with 36 charges".
 fn charge_count(text: &str) -> Option<u32> {
     let words: Vec<&str> = text.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
-    words.windows(3).find(|w| (w[0] == "has" || w[0] == "with") && w[2] == "charges").and_then(|w| w[1].parse().ok())
+    // "has 7 charges", "1 of its 3 charges"
+    if let Some(n) = words.windows(3).find(|w| matches!(w[0], "has" | "have" | "with" | "its") && w[2] == "charges").and_then(|w| w[1].parse().ok()) {
+        return Some(n);
+    }
+    // "has 1d4 - 1 charges": the most it can have (the DM rolls, and sets what is left)
+    let at = text.find(" charges")?;
+    let lead = text[..at].rsplit("has ").next()?;
+    let mut parts = lead.split_whitespace();
+    let (n, sides) = parts.next()?.split_once('d')?;
+    let most = n.parse::<i64>().ok()? * sides.parse::<i64>().ok()?;
+    let more = match (parts.next(), parts.next().and_then(|x| x.parse::<i64>().ok()), parts.next()) {
+        (None, _, _) => 0,
+        (Some("+"), Some(k), None) => k,
+        (Some("-"), Some(k), None) => -k,
+        _ => return None,
+    };
+    u32::try_from(most + more).ok().filter(|n| *n > 0)
 }
 
 /// The number right after `lead` in `text`.
@@ -188,7 +214,7 @@ fn item_cast(lib: &Library, c: &Charges, cs: &ChargeSpell) -> Option<ItemCast> {
     } else {
         cost
     };
-    Some(ItemCast { spell: sp.id.clone(), name: sp.name.clone(), level, cost, most: most.max(cost), dc: c.dc })
+    Some(ItemCast { spell: sp.id.clone(), name: sp.name.clone(), level, cost, most: most.max(cost), dc: c.dc, ..Default::default() })
 }
 
 // ------------------------------------------------------------------ ammunition
@@ -198,7 +224,8 @@ fn item_cast(lib: &Library, c: &Charges, cs: &ChargeSpell) -> Option<ItemCast> {
 /// nothing, or nothing the app can count.
 pub fn ammo_word(item: &Item) -> Option<String> {
     let w = item.weapon.as_ref()?;
-    if !w.properties.iter().any(|p| p.eq_ignore_ascii_case("ammunition")) {
+    // a bow that makes its own arrows never runs out
+    if !w.properties.iter().any(|p| p.eq_ignore_ascii_case("ammunition")) || ["it produces its own", "requires no ammunition"].iter().any(|x| item.description.to_lowercase().contains(x)) {
         return None;
     }
     if !w.ammo.trim().is_empty() {
@@ -254,6 +281,13 @@ fn pieces(lib: &Library, inv: &InventoryItem) -> u32 {
     (inv.qty * b).saturating_sub(inv.spent)
 }
 
+/// The bonus of the magic ammunition this weapon shoots next: a stack in
+/// hand (equipped) of *Ammunition, +1* and the like. 0 with none.
+pub fn magic_ammo(lib: &Library, ch: &Character, weapon: &Item) -> i32 {
+    let Some(word) = ammo_word(weapon) else { return 0 };
+    ch.inventory.iter().filter(|i| i.equipped && shoots(lib, i, &word) && pieces(lib, i) > 0).filter_map(|i| lib.items.get(&i.item)).map(|i| i.bonus).find(|b| *b > 0).unwrap_or(0)
+}
+
 /// Pieces of this ammunition a character carries.
 pub fn ammo_left(lib: &Library, ch: &Character, word: &str) -> u32 {
     ch.inventory.iter().filter(|i| shoots(lib, i, word)).map(|i| pieces(lib, i)).sum()
@@ -269,6 +303,8 @@ pub struct LineExtras {
     pub ammo: Option<u32>,
     pub casts: Vec<ItemCast>,
     pub regain: String,
+    pub switch: bool,
+    pub lit: bool,
 }
 
 pub fn line_extras(lib: &Library, inv: &InventoryItem) -> LineExtras {
@@ -277,6 +313,10 @@ pub fn line_extras(lib: &Library, inv: &InventoryItem) -> LineExtras {
         return x;
     }
     let Some(item) = lib.item_for(inv) else { return x };
+    // one that needs attunement does nothing until attuned: no charges, no spells
+    if item.requires_attunement && !inv.attuned {
+        return x;
+    }
     if let Some(u) = on_use_of(&item) {
         x.use_verb = verb(&item, &u);
         x.use_on_others = on_others(&item, &u);
@@ -289,6 +329,23 @@ pub fn line_extras(lib: &Library, inv: &InventoryItem) -> LineExtras {
         x.casts = c.spells.iter().filter_map(|cs| item_cast(lib, &c, cs)).collect();
         x.regain = c.regain.clone();
     }
+    if crate::wilds::THROWN.contains(&item.id.as_str()) {
+        x.use_verb = "Throw".into();
+        x.use_on_others = true;
+    }
+    // a spell scroll: its one spell
+    if let Some(sp) = crate::scrolls::scroll_spell(lib, inv, &item) {
+        let (dc, _) = crate::scrolls::scroll_numbers(sp.level);
+        x.casts.push(ItemCast { spell: sp.id.clone(), name: sp.name.clone(), level: sp.level, cost: 0, most: 0, dc, limit: "the scroll is used up".into(), ..Default::default() });
+    }
+    // its powers, and spells it casts without charges
+    let more = crate::item_magic::casts(lib, &item, inv);
+    if !more.is_empty() && item.on_use.is_none() {
+        x.use_verb.clear();
+    }
+    x.casts.extend(more);
+    x.switch = crate::item_magic::switch_of(&item).is_some();
+    x.lit = crate::item_magic::is_lit(&item, inv);
     if item.kind == "ammunition" {
         x.ammo = Some(pieces(lib, inv));
     }
@@ -303,6 +360,17 @@ pub fn line_extras(lib: &Library, inv: &InventoryItem) -> LineExtras {
 pub fn variant_encumbrance(s: &mut Sheet) {
     if !s.encumbrance.is_empty() {
         return;
+    }
+    // with this variant the armor table's Strength column is ignored
+    const ARMOR: &str = "-10 ft: armor Strength requirement not met";
+    if s.notes.get("speed").is_some_and(|n| n.iter().any(|x| x == ARMOR)) {
+        s.speed += 10;
+        for v in s.speeds.values_mut() {
+            *v += 10;
+        }
+        if let Some(n) = s.notes.get_mut("speed") {
+            n.retain(|x| x != ARMOR);
+        }
     }
     let strength = s.abilities.str as f64;
     let (slower, heavy) = if s.total_weight > 10.0 * strength {
@@ -338,7 +406,7 @@ pub fn variant_encumbrance(s: &mut Sheet) {
 
 impl World {
     /// The stack of an item a character can use: in their pack, not the DM's secret.
-    fn stack_of(&self, character: &str, item: &str) -> Result<(usize, InventoryItem, Item), String> {
+    pub(crate) fn stack_of(&self, character: &str, item: &str) -> Result<(usize, InventoryItem, Item), String> {
         let ch = self.campaign.character(character).ok_or("no such character")?;
         let at = ch.inventory.iter().position(|i| i.item == item && !i.custom && i.qty > 0 && !i.hidden).ok_or("you don't carry that")?;
         let inv = ch.inventory[at].clone();
@@ -347,7 +415,7 @@ impl World {
     }
 
     /// One fewer of a stack; with uses in each (a healer's kit), one use fewer.
-    fn use_up(&mut self, character: &str, item: &str, uses: u32) {
+    pub(crate) fn use_up(&mut self, character: &str, item: &str, uses: u32) {
         let Some(ch) = self.campaign.character_mut(character) else { return };
         let Some(at) = ch.inventory.iter().position(|i| i.item == item && !i.custom && i.qty > 0) else { return };
         let inv = &mut ch.inventory[at];
@@ -387,7 +455,7 @@ impl World {
 
     /// Something lasting on a creature: put on its token in a fight, on
     /// the character out of one. A note for the log (", invisible").
-    fn hold_on(&mut self, target: &str, e: SpellOn) -> String {
+    pub(crate) fn hold_on(&mut self, target: &str, e: SpellOn) -> String {
         if self.campaign.encounter.find(target).is_some() {
             return self.put_effect(target, e);
         }
@@ -457,6 +525,25 @@ impl World {
     /// of a fight) within 5 feet when the item allows. In a fight, only on
     /// their turn. The player rolls its dice.
     pub fn pc_use_item(&mut self, character: &str, item: &str, target: &str) -> Result<ActionResult, String> {
+        // a flask that is thrown: an attack at whoever was picked
+        if crate::wilds::THROWN.contains(&item) {
+            if target.trim().is_empty() || target == character {
+                return Err("pick who to throw it at (a creature within 20 feet)".into());
+            }
+            return self.pc_throw(character, item, target, crate::play::RollMode::Normal);
+        }
+        // drinking a potion, using an item: an action in a fight
+        match self.pc_combatant(character) {
+            Some(cid) => {
+                // Fast Hands: a thief's bonus action will do
+                let cost = self.budget_object(&cid, character);
+                self.costing(&cid, cost, |w| w.pc_use_item_now(character, item, target))
+            }
+            None => self.pc_use_item_now(character, item, target),
+        }
+    }
+
+    fn pc_use_item_now(&mut self, character: &str, item: &str, target: &str) -> Result<ActionResult, String> {
         let (_, inv, it) = self.stack_of(character, item)?;
         let u = on_use_of(&it).ok_or_else(|| format!("{} isn't used up like that", it.name))?;
         let ch = self.campaign.character(character).ok_or("no such character")?.clone();
@@ -467,6 +554,9 @@ impl World {
             return Err(format!("attune to {} first", it.name));
         }
         let me = self.my_turn_if_fighting(character)?;
+        if !it.rarity.trim().is_empty() && me.as_deref().is_some_and(|m| self.no_magic(m)) {
+            return Err(format!("you are in an antimagic field: {} does nothing here", it.name));
+        }
         let mut target = if target.is_empty() || target == character { me.clone().unwrap_or_else(|| character.to_string()) } else { target.to_string() };
         if let Some(cid) = self.pc_combatant(&target) {
             target = cid;
@@ -619,13 +709,30 @@ impl World {
     /// Spending the last charge of one that can be destroyed rolls its d20.
     #[allow(clippy::too_many_arguments)]
     pub fn pc_item_cast(&mut self, character: &str, item: &str, spell: &str, charges: u32, targets: &[String], aim: Option<&Aim>, mode: RollMode) -> Result<ActionResult, String> {
+        self.pc_item_cast_with(character, item, spell, charges, targets, aim, mode, None)
+    }
+
+    /// [`Self::pc_item_cast`], with the creatures picked for one that calls some.
+    #[allow(clippy::too_many_arguments)]
+    pub fn pc_item_cast_with(&mut self, character: &str, item: &str, spell: &str, charges: u32, targets: &[String], aim: Option<&Aim>, mode: RollMode, call: Option<&crate::calling::CallPick>) -> Result<ActionResult, String> {
         let (_, inv, it) = self.stack_of(character, item)?;
-        let c = charges_of(&self.library, &it).ok_or_else(|| format!("{} has no charges", it.name))?;
+        // a spell scroll: read, and gone
+        if crate::scrolls::scroll_spell(&self.library, &inv, &it).is_some_and(|s| s.id == spell) {
+            return self.pc_read_scroll(character, item, targets, aim, mode);
+        }
+        // one for the wielder alone: whoever was picked for something else doesn't count
+        let own = self.library.spells.get(spell).is_some_and(|s| s.area.is_none() && s.range.trim().to_lowercase().starts_with("self"));
+        let targets: &[String] = if own { &[] } else { targets };
+        let c = charges_of(&self.library, &it).unwrap_or_default();
+        if !c.spells.iter().any(|s| s.spell == spell) {
+            return self.pc_item_power(character, &inv, &it, spell, charges, targets, aim, mode, call);
+        }
         if it.requires_attunement && !inv.attuned {
             return Err(format!("attune to {} first", it.name));
         }
         let cs = c.spells.iter().find(|s| s.spell == spell).cloned().ok_or_else(|| format!("{} doesn't cast that", it.name))?;
-        let sp = self.library.spells.get(spell).filter(|s| !s.hidden).cloned().ok_or("no such spell")?;
+        let mut sp = self.library.spells.get(spell).filter(|s| !s.hidden).cloned().ok_or("no such spell")?;
+        crate::item_magic::cast_as_told(&mut sp, &it.description.to_lowercase());
         let (level, cost) = cast_cost(&cs, &sp, charges)?;
         let left = c.max.saturating_sub(inv.spent);
         if left < cost {
@@ -635,11 +742,18 @@ impl World {
         let ch = self.campaign.character(character).ok_or("no such character")?.clone();
         let block = crate::play::casting_block(&self.library, &sheet, &sp).or_else(|| sheet.spellcasting.first().cloned());
         let name = if inv.name.is_empty() { it.name.clone() } else { inv.name.clone() };
-        let by = match (c.dc, &block) {
-            (dc, b) if dc > 0 => ItemPay { item: name.clone(), dc, attack: dc - 8, ability_mod: b.as_ref().map(|b| b.ability_mod).unwrap_or(0), ..Default::default() },
+        let mut by = match (c.dc, &block) {
+            (dc, b) if dc > 0 => ItemPay { item: name.clone(), dc, attack: if c.attack != 0 { c.attack } else { dc - 8 }, ability_mod: if c.ability_mod != 0 { c.ability_mod } else { b.as_ref().map(|b| b.ability_mod).unwrap_or(0) }, ..Default::default() },
             (_, Some(b)) => ItemPay { item: name.clone(), dc: b.save_dc, attack: b.attack_bonus, ability_mod: b.ability_mod, ..Default::default() },
             (_, None) => ItemPay { item: name.clone(), dc: 8 + sheet.proficiency_bonus, attack: sheet.proficiency_bonus, ability_mod: 0, ..Default::default() },
         };
+        by.opts.call = call.cloned();
+        if let Some(me) = self.pc_combatant(character).filter(|m| !self.no_magic(m)) {
+            if let Some(r) = self.pain_gate(&me, &sp, level, &format!("{item}|{cost}")) {
+                self.touch();
+                return Ok(r);
+            }
+        }
         let mut r = self.cast_spell(character, &sheet, &ch, &sp, level, targets, aim, mode, &by)?;
         if let Some(i) = self.campaign.character_mut(character).and_then(|ch| ch.inventory.iter_mut().find(|i| i.item == item && !i.custom && i.qty > 0)) {
             i.spent += cost;
@@ -647,22 +761,11 @@ impl World {
         let now = left - cost;
         let mut line = format!("{name}: {now} of {} charges left", c.max);
         if now == 0 && cost > 0 && c.destroy {
-            self.rng.about(format!("{name}: its last charge (on a 1 it is destroyed)"));
-            let d = self.rng.roll_die(20);
-            if d == 1 {
-                if let Some(ch) = self.campaign.character_mut(character) {
-                    if let Some(at) = ch.inventory.iter().position(|i| i.item == item && !i.custom && i.qty > 0) {
-                        ch.inventory[at].spent = 0;
-                        ch.inventory[at].qty -= 1;
-                        if ch.inventory[at].qty == 0 {
-                            ch.inventory.remove(at);
-                        }
-                    }
-                }
-                line = format!("{name}: its last charge, and a 1 on the d20: it is destroyed");
-            } else {
-                line = format!("{name}: its last charge, and {d} on the d20: it holds");
-            }
+            line = self.last_charge(character, item, &name);
+        }
+        if now == 0 && cost > 0 && c.vanish {
+            self.used_up(character, item);
+            line = format!("{name}: used up");
         }
         self.campaign.say(&ch.name, line.clone(), "item");
         r.text.push_str(&format!(" · {line}"));
@@ -670,11 +773,43 @@ impl World {
         Ok(r)
     }
 
+    /// The last charge of one that can be destroyed: its d20. What happened.
+    pub(crate) fn last_charge(&mut self, character: &str, item: &str, name: &str) -> String {
+        self.rng.about(format!("{name}: its last charge (on a 1 it is destroyed)"));
+        let d = self.rng.roll_die(20);
+        if d != 1 {
+            return format!("{name}: its last charge, and {d} on the d20: it holds");
+        }
+        self.used_up(character, item);
+        format!("{name}: its last charge, and a 1 on the d20: it is destroyed")
+    }
+
+    /// One of these is gone.
+    fn used_up(&mut self, character: &str, item: &str) {
+        if let Some(ch) = self.campaign.character_mut(character) {
+            if let Some(at) = ch.inventory.iter().position(|i| i.item == item && !i.custom && i.qty > 0) {
+                ch.inventory[at].spent = 0;
+                ch.inventory[at].qty -= 1;
+                if ch.inventory[at].qty == 0 {
+                    ch.inventory.remove(at);
+                }
+            }
+        }
+    }
+
     /// A long rest counts as a dawn: charges that all come back do; those
     /// that come back by a roll are owed, for the player to roll.
     pub(crate) fn dawn_for(&mut self, character: &str) {
         let lib = &self.library;
         let Some(ch) = self.campaign.characters.iter_mut().find(|c| c.id == character) else { return };
+        for inv in ch.inventory.iter_mut() {
+            // powers used come back a dawn nearer; what burned has gone out
+            inv.used.retain(|_, n| {
+                *n = n.saturating_sub(1);
+                *n > 0
+            });
+            inv.lit = false;
+        }
         for inv in ch.inventory.iter_mut().filter(|i| !i.custom && i.spent > 0) {
             let Some(c) = lib.item_for(inv).and_then(|it| charges_of(lib, &it)) else { continue };
             match c.regain.as_str() {
@@ -710,7 +845,8 @@ impl World {
     pub(crate) fn spend_ammo(&mut self, character: &str, word: &str) {
         let lib = &self.library;
         let Some(ch) = self.campaign.characters.iter_mut().find(|c| c.id == character) else { return };
-        let pick = ch.inventory.iter().position(|i| i.equipped && shoots(lib, i, word)).or_else(|| ch.inventory.iter().position(|i| shoots(lib, i, word)));
+        // (magic ammunition in hand goes first: its bonus is on the attack)
+        let pick = ch.inventory.iter().position(|i| i.equipped && shoots(lib, i, word) && lib.items.get(&i.item).is_some_and(|x| x.bonus > 0)).or_else(|| ch.inventory.iter().position(|i| i.equipped && shoots(lib, i, word))).or_else(|| ch.inventory.iter().position(|i| shoots(lib, i, word)));
         let Some(at) = pick else { return };
         let b = lib.items.get(&ch.inventory[at].item).map(bundle).unwrap_or(1);
         let id = ch.inventory[at].item.clone();

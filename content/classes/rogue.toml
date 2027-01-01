@@ -10,8 +10,8 @@ subclass_level = 3
 subclass_label = "Roguish Archetype"
 asi_levels = [4, 8, 10, 12, 16, 19]
 multiclass_prerequisite = "Dexterity 13"
-starting_equipment = ["rapier or shortsword", "shortbow + 20 arrows or shortsword", "burglar's pack, dungeoneer's pack or explorer's pack", "leather_armor, two daggers, thieves' tools"]
-description = "A scoundrel who uses stealth and trickery to overcome obstacles and enemies."
+starting_equipment = ["rapier or shortsword", "shortbow + arrows_20 or shortsword", "burglar's pack, dungeoneer's pack or explorer's pack", "leather_armor, two daggers, thieves' tools"]
+description = "A skilled and stealthy expert who strikes hard at a foe caught off guard."
 
 [skill_choices]
 count = 4
@@ -43,6 +43,7 @@ modifiers = [{ target = "attack.sneak_dice", op = "add", value = "ceil(class.rog
 [[features]]
 name = "Thieves' Cant"
 level = 1
+modifiers = [{ target = "proficiency.language.thieves_cant", op = "grant" }]
 description = '''
 During your rogue training you learned thieves' cant, a secret mix of dialect, jargon, and code that allows you to hide messages in seemingly normal conversation. Only another creature that knows thieves' cant understands such messages. It takes four times longer to convey such a message than it does to speak the same idea plainly.
 

@@ -14,6 +14,9 @@ pub struct Config {
     /// Campaign settings (worlds), one folder each.
     #[serde(default = "default_settings")]
     pub settings_dir: String,
+    /// The DM's guides that belong to no campaign, one folder each.
+    #[serde(default = "default_guides")]
+    pub guides_dir: String,
     /// Every character, one file each, whether or not a campaign uses it.
     #[serde(default = "default_characters")]
     pub characters_dir: String,
@@ -38,6 +41,9 @@ fn default_saves() -> String {
 fn default_settings() -> String {
     "campaigns".into()
 }
+fn default_guides() -> String {
+    "guides".into()
+}
 fn default_characters() -> String {
     "characters".into()
 }
@@ -50,7 +56,7 @@ fn default_port() -> u16 {
 
 impl Default for Config {
     fn default() -> Self {
-        Self { content_dirs: default_content(), saves_dir: default_saves(), settings_dir: default_settings(), characters_dir: default_characters(), exports_dir: default_exports(), port: 8420, autostart_server: true }
+        Self { content_dirs: default_content(), saves_dir: default_saves(), settings_dir: default_settings(), guides_dir: default_guides(), characters_dir: default_characters(), exports_dir: default_exports(), port: 8420, autostart_server: true }
     }
 }
 
@@ -62,6 +68,7 @@ pub struct Paths {
     pub content_dirs: Vec<PathBuf>,
     pub saves_dir: PathBuf,
     pub settings_dir: PathBuf,
+    pub guides_dir: PathBuf,
     pub characters_dir: PathBuf,
     pub exports_dir: PathBuf,
 }
@@ -115,6 +122,7 @@ impl Paths {
         }
         let saves_dir = abs(&config.saves_dir);
         let settings_dir = abs(&config.settings_dir);
+        let guides_dir = abs(&config.guides_dir);
         let characters_dir = abs(&config.characters_dir);
         let exports_dir = abs(&config.exports_dir);
         let _ = std::fs::create_dir_all(&saves_dir);
@@ -122,6 +130,6 @@ impl Paths {
         if !config_path.exists() {
             let _ = std::fs::write(&config_path, toml::to_string_pretty(&config).unwrap_or_default());
         }
-        Self { root, config_path, config, content_dirs, saves_dir, settings_dir, characters_dir, exports_dir }
+        Self { root, config_path, config, content_dirs, saves_dir, settings_dir, guides_dir, characters_dir, exports_dir }
     }
 }

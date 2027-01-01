@@ -44,6 +44,10 @@ impl View {
     fn pan(self, by: f32) -> Self {
         Self { mid: self.mid - f64::from(by) / self.scale, ..self }
     }
+    /// A day in the middle, as near as it was.
+    fn onto(self, day: i64) -> Self {
+        Self { mid: day as f64, ..self }
+    }
     /// How far from the middle a day is.
     fn x(&self, day: i64) -> f32 {
         ((day as f64 - self.mid) * self.scale) as f32
@@ -113,6 +117,21 @@ fn lanes(xs: &[f32], widths: &[f32], rows: usize) -> Vec<Option<usize>> {
         .collect()
 }
 
+/// The Today button over a list of events: where it is put, and floating in
+/// the corner once the list is scrolled past it. True when pressed.
+pub fn today_button(ui: &mut egui::Ui) -> bool {
+    let tip = "Go back to today";
+    let r = ui.button("Today").on_hover_text(tip);
+    let mut pressed = r.clicked();
+    if !ui.clip_rect().intersects(r.rect) {
+        let corner = ui.clip_rect().right_bottom() - egui::vec2(28.0, 20.0);
+        egui::Area::new(ui.id().with("float_today")).order(egui::Order::Foreground).pivot(egui::Align2::RIGHT_BOTTOM).fixed_pos(corner).show(ui.ctx(), |ui| {
+            pressed |= ui.add(egui::Button::new(egui::RichText::new("Today").color(egui::Color32::BLACK)).fill(theme::ORANGE)).on_hover_text(tip).clicked();
+        });
+    }
+    pressed
+}
+
 /// Draw the line; `today` is marked. Returns the item clicked.
 pub fn show(ui: &mut egui::Ui, view: &mut Option<View>, items: &[Item], cal: &Calendar, today: Option<i64>) -> Option<usize> {
     show_in(ui, view, items, cal, today, false)
@@ -121,6 +140,7 @@ pub fn show(ui: &mut egui::Ui, view: &mut Option<View>, items: &[Item], cal: &Ca
 /// [`show`], made to fit a phone with `touch`.
 pub fn show_in(ui: &mut egui::Ui, view: &mut Option<View>, items: &[Item], cal: &Calendar, today: Option<i64>, touch: bool) -> Option<usize> {
     let mut by = 1.0_f32;
+    let mut to_today = false;
     ui.horizontal_wrapped(|ui| {
         if ui.button(" − ").on_hover_text("Zoom out (or scroll down over the line)").clicked() {
             by = 1.0 / 1.5;
@@ -130,6 +150,9 @@ pub fn show_in(ui: &mut egui::Ui, view: &mut Option<View>, items: &[Item], cal: 
         }
         if ui.add_enabled(view.is_some(), egui::Button::new("Fit")).on_hover_text("Show all of it").clicked() {
             *view = None;
+        }
+        if today.is_some() {
+            to_today = ui.button("Today").on_hover_text("Go back to today").clicked();
         }
         ui.label(theme::muted(if touch { "Pinch to zoom, drag, tap to open." } else { "Scroll to zoom, drag to move along it, click something to open it." }));
     });
@@ -159,6 +182,9 @@ pub fn show_in(ui: &mut egui::Ui, view: &mut Option<View>, items: &[Item], cal: 
     }
     if resp.dragged() {
         v = v.pan(resp.drag_delta().x);
+    }
+    if let (true, Some(t)) = (to_today, today) {
+        v = v.onto(t);
     }
     if v != drawn {
         *view = Some(v);
@@ -257,10 +283,35 @@ mod tests {
         let day = |v: &View, x: f32| v.mid + f64::from(x) / v.scale;
         assert!((day(&v, 120.0) - day(&z, 120.0)).abs() < 1e-3);
         assert!((v.pan(50.0).x(0) - v.x(0) - 50.0).abs() < 0.1);
+        // back to today: in the middle, no nearer or further
+        assert_eq!((z.onto(7).x(7), z.onto(7).scale), (0.0, z.scale));
         // both ends are on the screen
         assert!(v.x(-400_000) > -450.0 && v.x(380_000) < 450.0);
         // one day alone
         assert!(View::fit(5, 5, 900.0).scale <= MOST);
+    }
+
+    #[test]
+    fn today_is_in_reach_wherever_the_list_is() {
+        let ctx = egui::Context::default();
+        let words = |offset: f32| {
+            let mut n = 0;
+            for _ in 0..3 {
+                let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(600.0, 400.0))), ..Default::default() };
+                let out = ctx.run(input, |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        egui::ScrollArea::vertical().vertical_scroll_offset(offset).show(ui, |ui| {
+                            today_button(ui);
+                            ui.allocate_space(egui::vec2(10.0, 3000.0));
+                        });
+                    });
+                });
+                let seen = |s: &egui::epaint::ClippedShape| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == "Today" && s.clip_rect.intersects(t.visual_bounding_rect()));
+                n = out.shapes.iter().filter(|s| seen(s)).count();
+            }
+            n
+        };
+        assert_eq!((words(0.0), words(1500.0)), (1, 1));
     }
 
     #[test]

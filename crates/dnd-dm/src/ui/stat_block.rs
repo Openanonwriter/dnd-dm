@@ -39,7 +39,8 @@ fn noted(main: String, note: &str) -> String {
 /// "30 ft., climb 20 ft."
 fn speed(c: &Creature) -> String {
     let walk = c.speed.get("walk").map(|v| format!("{v} ft."));
-    walk.into_iter().chain(c.speed.iter().filter(|(k, _)| *k != "walk").map(|(k, v)| format!("{k} {v} ft."))).collect::<Vec<_>>().join(", ")
+    let all = walk.into_iter().chain(c.speed.iter().filter(|(k, _)| *k != "walk").map(|(k, v)| format!("{k} {v} ft."))).collect::<Vec<_>>().join(", ");
+    if c.speed_note.is_empty() { all } else { format!("{all} ({})", c.speed_note) }
 }
 
 /// An attack in words, for one whose text doesn't say it.
@@ -123,7 +124,7 @@ fn top(ui: &mut egui::Ui, c: &Creature, lib: &Library) {
     let saves: Vec<String> = dnd_core::ABILITY_KEYS.iter().filter_map(|k| c.saves.get(*k).map(|v| format!("{}{} {}", k[..1].to_uppercase(), &k[1..], bonus(*v)))).collect();
     line(ui, "Saving Throws", &saves.join(", "));
     let skills: Vec<String> = c.skills.iter().map(|(k, v)| format!("{} {}", lib.rules.skill(k).map(|s| s.name.clone()).unwrap_or_else(|| k.clone()), bonus(*v))).collect();
-    line(ui, "Skills", &skills.join(", "));
+    line(ui, "Skills", &if c.skills_note.is_empty() { skills.join(", ") } else { format!("{} ({})", skills.join(", "), c.skills_note) });
     line(ui, "Damage Vulnerabilities", &c.damage_vulnerabilities.join(", "));
     line(ui, "Damage Resistances", &c.damage_resistances.join(", "));
     line(ui, "Damage Immunities", &c.damage_immunities.join(", "));
@@ -147,6 +148,10 @@ fn actions(ui: &mut egui::Ui, c: &Creature) {
     group(ui, "Bonus Actions", "", &c.bonus_actions);
     group(ui, "Reactions", "", &c.reactions);
     group(ui, "Legendary Actions", &c.legendary_text, &c.legendary_actions);
+    if let Some(l) = &c.lair {
+        let cr = if l.cr.is_empty() { String::new() } else { format!(" There it has a challenge rating of {}.", l.cr) };
+        group(ui, "Lair Actions", &format!("In its lair, on initiative count 20 (losing ties), one of these.{cr}"), &l.actions);
+    }
 }
 
 pub fn show(ui: &mut egui::Ui, c: &Creature, lib: &Library) {
@@ -154,26 +159,31 @@ pub fn show(ui: &mut egui::Ui, c: &Creature, lib: &Library) {
         ui.set_width(ui.available_width());
         ui.spacing_mut().item_spacing.y = 3.0;
         ui.add(egui::Label::new(egui::RichText::new(if c.name.is_empty() { "No name" } else { &c.name }).size(22.0).strong().color(theme::ORANGE)).wrap());
-        let kind = [c.size.as_str(), c.kind.as_str()].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" ");
-        let who = [kind.as_str(), c.alignment.as_str()].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(", ");
-        ui.add(egui::Label::new(theme::muted(who).italics()).wrap());
-        rule(ui);
-        if ui.available_width() >= TWO_COLUMNS {
-            ui.columns(2, |cols| {
-                // a column spreads its text to both edges; this keeps it plain
-                let plain = egui::Layout::top_down(egui::Align::LEFT);
-                cols[0].with_layout(plain, |ui| top(ui, c, lib));
-                cols[1].with_layout(plain, |ui| actions(ui, c));
-            });
-        } else {
-            top(ui, c, lib);
-            actions(ui, c);
-        }
-        if !c.description.trim().is_empty() {
-            rule(ui);
-            ui.add(egui::Label::new(theme::muted(c.description.trim())).wrap());
-        }
+        read(ui, c, lib);
     });
+}
+
+/// The same without its card and name, for a place that has them.
+pub fn read(ui: &mut egui::Ui, c: &Creature, lib: &Library) {
+    let kind = [c.size.as_str(), c.kind.as_str()].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" ");
+    let who = [kind.as_str(), c.alignment.as_str()].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(", ");
+    ui.add(egui::Label::new(theme::muted(who).italics()).wrap());
+    rule(ui);
+    if ui.available_width() >= TWO_COLUMNS {
+        ui.columns(2, |cols| {
+            // a column spreads its text to both edges; this keeps it plain
+            let plain = egui::Layout::top_down(egui::Align::LEFT);
+            cols[0].with_layout(plain, |ui| top(ui, c, lib));
+            cols[1].with_layout(plain, |ui| actions(ui, c));
+        });
+    } else {
+        top(ui, c, lib);
+        actions(ui, c);
+    }
+    if !c.description.trim().is_empty() {
+        rule(ui);
+        ui.add(egui::Label::new(theme::muted(c.description.trim())).wrap());
+    }
 }
 
 #[cfg(test)]

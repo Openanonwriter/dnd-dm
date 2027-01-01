@@ -54,6 +54,10 @@ pub struct Trap {
     pub damage: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub damage_type: String,
+    /// Damage of another kind that comes with it, a flat amount ("1 piercing":
+    /// the needle itself); it lands whenever the trap's damage does.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub plus: String,
     /// Half damage on a successful save.
     #[serde(skip_serializing_if = "is_false")]
     pub half: bool,
@@ -120,6 +124,10 @@ pub struct Element {
     pub damage: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub damage_type: String,
+    /// Damage of another kind that comes with it, a flat amount ("1 piercing":
+    /// the needle itself); it lands whenever the trap's damage does.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub plus: String,
     #[serde(skip_serializing_if = "is_false")]
     pub half: bool,
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -222,6 +230,7 @@ impl Trap {
             save_dc: e.save_dc,
             damage: e.damage.clone(),
             damage_type: e.damage_type.clone(),
+            plus: e.plus.clone(),
             half: e.half,
             condition: e.condition.clone(),
             area: e.area.clone(),
@@ -453,6 +462,10 @@ impl World {
         if amount > 0 {
             let (lost, note) = self.deal_damage(&hit.id, amount, &trap.damage_type);
             line.push_str(format!(" takes {lost} {}{note}", trap.damage_type).trim_end());
+            if let Some((n, kind)) = trap.plus.trim().split_once(' ').and_then(|(n, k)| Some((n.parse::<i32>().ok()?, k))) {
+                let (lost, note) = self.deal_damage(&hit.id, n, kind);
+                line.push_str(format!(" and {lost} {kind}{note}").trim_end());
+            }
         } else {
             line.push_str(" takes no damage");
         }

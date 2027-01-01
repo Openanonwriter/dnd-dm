@@ -86,6 +86,7 @@ kind = "wondrous"
 rarity = "very rare"
 requires_attunement = true
 description = '''
+modifiers = [{ target = "ability.dex", op = "add", value = "2", note = "to a maximum of 20" }]
 Wondrous item, varies (requires attunement)
 
 An Ioun stone is named after Ioun, a god of knowledge and prophecy revered on some worlds. Many types of Ioun stone exist, each type a distinct combination of shape and color.
@@ -188,6 +189,7 @@ kind = "wondrous"
 rarity = "very rare"
 requires_attunement = true
 description = '''
+modifiers = [{ target = "ability.con", op = "add", value = "2", note = "to a maximum of 20" }]
 Wondrous item, varies (requires attunement)
 
 An Ioun stone is named after Ioun, a god of knowledge and prophecy revered on some worlds. Many types of Ioun stone exist, each type a distinct combination of shape and color.
@@ -290,6 +292,7 @@ kind = "wondrous"
 rarity = "very rare"
 requires_attunement = true
 description = '''
+modifiers = [{ target = "ability.wis", op = "add", value = "2", note = "to a maximum of 20" }]
 Wondrous item, varies (requires attunement)
 
 An Ioun stone is named after Ioun, a god of knowledge and prophecy revered on some worlds. Many types of Ioun stone exist, each type a distinct combination of shape and color.
@@ -341,6 +344,7 @@ kind = "wondrous"
 rarity = "very rare"
 requires_attunement = true
 description = '''
+modifiers = [{ target = "ability.int", op = "add", value = "2", note = "to a maximum of 20" }]
 Wondrous item, varies (requires attunement)
 
 An Ioun stone is named after Ioun, a god of knowledge and prophecy revered on some worlds. Many types of Ioun stone exist, each type a distinct combination of shape and color.
@@ -392,6 +396,7 @@ kind = "wondrous"
 rarity = "very rare"
 requires_attunement = true
 description = '''
+modifiers = [{ target = "ability.cha", op = "add", value = "2", note = "to a maximum of 20" }]
 Wondrous item, varies (requires attunement)
 
 An Ioun stone is named after Ioun, a god of knowledge and prophecy revered on some worlds. Many types of Ioun stone exist, each type a distinct combination of shape and color.
@@ -649,6 +654,7 @@ kind = "wondrous"
 rarity = "very rare"
 requires_attunement = true
 description = '''
+modifiers = [{ target = "ability.str", op = "add", value = "2", note = "to a maximum of 20" }]
 Wondrous item, varies (requires attunement)
 
 An Ioun stone is named after Ioun, a god of knowledge and prophecy revered on some worlds. Many types of Ioun stone exist, each type a distinct combination of shape and color.
@@ -1089,6 +1095,7 @@ Wondrous item, rare
 This necklace has 1d6 + 3 beads hanging from it. You can use an action to detach a bead and throw it up to 60 feet away. When it reaches the end of its trajectory, the bead detonates as a 3rd-level fireball spell (save DC 15).
 
 You can hurl multiple beads, or even the whole necklace, as one action. When you do so, increase the level of the fireball by 1 for each bead beyond the first.'''
+charges = { max = 9, dc = 15, spells = [{ spell = "fireball", cost = 1, upcast = true }] }
 
 [[items]]
 id = "necklace_of_prayer_beads"

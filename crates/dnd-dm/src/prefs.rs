@@ -9,6 +9,9 @@ pub struct Prefs {
     /// The Characters screen's "Not in this campaign" list folded away.
     #[serde(default)]
     pub hide_other_characters: bool,
+    /// The Map screen's list of maps folded away.
+    #[serde(default)]
+    pub hide_map_list: bool,
     /// The DM rolls their own dice and types the numbers in (Manual).
     #[serde(default)]
     pub manual_dice: bool,

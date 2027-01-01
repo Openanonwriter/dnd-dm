@@ -354,7 +354,7 @@ pub fn weapon_options<'a>(lib: &'a Library, slot: &WeaponSlot) -> Vec<&'a Item> 
 /// longsword. A pick that isn't that kind of weapon is refused.
 pub fn swap_in_weapons(lib: &Library, inv: &mut Vec<InventoryItem>, slots: &[WeaponSlot], picks: &[String]) -> Result<(), String> {
     for (slot, id) in slots.iter().zip(picks).filter(|(_, id)| !id.trim().is_empty()) {
-        let item = lib.items.get(id.trim()).filter(|i| slot.fits(i)).ok_or_else(|| format!("'{id}' is not {}", slot.describe()))?;
+        let item = lib.items.get(id.trim()).filter(|i| slot.fits(i) && i.is_mundane()).ok_or_else(|| format!("'{id}' is not {}", slot.describe()))?;
         if let Some(n) = inv.iter().position(|x| x.custom && x.item == slot.text) {
             if inv[n].qty <= 1 {
                 inv.remove(n);
@@ -736,6 +736,9 @@ pub fn check_abilities(a: &Abilities, method: &str, rules: &Rules, rolled: &[i32
         }
         "point_buy" => {
             let pb = &rules.point_buy;
+            if pb.costs.is_empty() {
+                return Err("this game has no point-buy table: set your scores or roll them".into());
+            }
             if scores.iter().any(|s| *s < pb.min || *s > pb.max) {
                 return Err(format!("point-buy scores must be {} to {}", pb.min, pb.max));
             }
@@ -753,7 +756,7 @@ pub fn check_abilities(a: &Abilities, method: &str, rules: &Rules, rolled: &[i32
                 return Err(format!("use each of your rolls {rolled:?} exactly once"));
             }
         }
-        _ => return Err("pick standard array, point buy or rolled".into()),
+        _ => return Err("pick how you get your scores".into()),
     }
     Ok(())
 }
@@ -1188,7 +1191,15 @@ pub fn prepare_player_character(lib: &Library, campaign: &Campaign, player: &str
         if !levels.contains(&a.level) || advancements.iter().any(|x| x.level == a.level && x.class == key) {
             return Err(format!("no improvement is due at {} level {}", classes[ci].name, a.level));
         }
-        advancements.push(improvement(lib, a, a.level, &key)?);
+        let adv = improvement(lib, a, a.level, &key)?;
+        // a feat is taken once, unless it says otherwise
+        if let Some(f) = adv.feat.as_ref().filter(|f| advancements.iter().any(|x| x.feat.as_ref() == Some(f))) {
+            let again = lib.feats.get(f).is_some_and(|x| x.description.to_lowercase().contains("more than once") || x.description.to_lowercase().contains("multiple times"));
+            if !again {
+                return Err(format!("'{}' is taken twice: a feat can be taken only once", lib.feats.get(f).map_or(f.as_str(), |x| x.name.as_str())));
+            }
+        }
+        advancements.push(adv);
     }
     advancements.sort_by(|a, b| a.class.cmp(&b.class).then(a.level.cmp(&b.level)));
 
@@ -1244,6 +1255,13 @@ pub fn prepare_player_character(lib: &Library, campaign: &Campaign, player: &str
                 let ok = lib.feats.get(id).map(|x| option_allows(&f.options, x)).unwrap_or(false);
                 if !ok {
                     return Err(format!("{}: '{id}' is not one of its options", f.name));
+                }
+                // an option is taken once, even when a second feature offers the same list
+                // (a Champion's Additional Fighting Style)
+                if f.options != ANY_FEAT {
+                    if let Some(other) = sheet.features.iter().find(|x| x.name != f.name && x.options == f.options && up.choices.get(&x.name).is_some_and(|v| v.contains(id))) {
+                        return Err(format!("{}: you have '{}' from {} already", f.name, lib.feats.get(id).map(|x| x.name.as_str()).unwrap_or(id), other.name));
+                    }
                 }
                 if !picked.contains(id) {
                     picked.push(id.clone());
@@ -1412,6 +1430,8 @@ mod tests {
 
     fn lib() -> Library {
         let mut lib = Library::new();
+        // a made-up point-buy table, as a book would bring: an 8 is free, a 15 costs 5
+        lib.rules.point_buy = PointBuy { budget: 15, min: 8, max: 15, costs: [("8".to_string(), 0), ("15".to_string(), 5)].into_iter().collect() };
         lib.insert(Entry::Species(Species { id: "elf".into(), name: "Elf".into(), speed: 30, ..Default::default() }), None);
         lib.insert(Entry::Species(Species { id: "lich".into(), name: "Lich".into(), hidden: true, ..Default::default() }), None);
         lib.insert(
@@ -1669,14 +1689,14 @@ mod tests {
     #[test]
     fn tools_come_fixed_or_chosen() {
         let rules = Rules::default();
-        assert_eq!(rules.tools.len(), 17 + 4 + 10 + 8, "the SRD's tools");
+        assert_eq!(rules.tools.len(), 17 + 2 + 10 + 8, "the SRD's tools");
         let dwarf = Species { name: "Dwarf".into(), tool_proficiencies: vec!["one of smith's tools, brewer's supplies or mason's tools".into()], ..Default::default() };
         let monk = Class { name: "Monk".into(), tool_proficiencies: vec!["one type of artisan's tools or one musical instrument".into()], ..Default::default() };
         let bard = Class { name: "Bard".into(), tool_proficiencies: vec!["three musical instruments of your choice".into()], ..Default::default() };
         let criminal = Background { name: "Criminal".into(), tool_proficiencies: vec!["one type of gaming set".into(), "thieves' tools".into()], ..Default::default() };
         let (fixed, slots) = tool_grants(&rules, Some(&dwarf), Some(&monk), Some(&criminal));
         assert_eq!(fixed, vec![("Thieves' tools".to_string(), "Criminal".to_string())]);
-        assert_eq!(slots.iter().map(|s| (s.from.as_str(), s.options.len())).collect::<Vec<_>>(), vec![("Dwarf", 3), ("Monk", 17 + 10), ("Criminal", 4)]);
+        assert_eq!(slots.iter().map(|s| (s.from.as_str(), s.options.len())).collect::<Vec<_>>(), vec![("Dwarf", 3), ("Monk", 17 + 10), ("Criminal", 2)]);
         assert_eq!(slots[1].label, "artisan's tools or a musical instrument");
         assert_eq!(tool_grants(&rules, None, Some(&bard), None).1.len(), 3, "three instruments");
         let pick = |v: &[&str]| chosen_tools(&rules, Some(&dwarf), Some(&monk), &[], Some(&criminal), &v.iter().map(|s| s.to_string()).collect::<Vec<_>>());

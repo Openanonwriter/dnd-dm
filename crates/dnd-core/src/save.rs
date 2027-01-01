@@ -89,7 +89,34 @@ fn write_campaign_and_maps(camp: &mut Campaign, dir: &Path) -> Result<()> {
             save_map(m, &id_file(&maps_dir, &m.id)?)?;
         }
     }
-    Ok(())
+    save_guide(&camp.guide, &dir.join(crate::guide::FOLDER))
+}
+
+/// Write the guides that belong to no campaign, each in its folder.
+pub fn save_guides(guides: &[crate::own_guides::OwnGuide]) -> Result<()> {
+    guides.iter().try_for_each(|g| save_guide(&g.guide, &g.dir))
+}
+
+/// Write a guide in its folder, when there is anything in it. A file there that can't be
+/// read is kept under another name first, so nothing the DM wrote is lost.
+fn save_guide(guide: &crate::guide::Guide, folder: &Path) -> Result<()> {
+    let path = folder.join("guide.toml");
+    if path.exists() {
+        if load_guide(&path).is_err() {
+            let kept = (1..).map(|n| folder.join(format!("guide-unread-{n}.toml"))).find(|p| !p.exists()).context("no free name")?;
+            std::fs::rename(&path, &kept).with_context(|| format!("renaming {}", path.display()))?;
+        }
+    } else if guide.is_empty() {
+        return Ok(());
+    }
+    write_if_changed(&path, &toml::to_string_pretty(guide)?)
+}
+
+fn load_guide(path: &Path) -> Result<crate::guide::Guide> {
+    let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+    let mut g: crate::guide::Guide = toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
+    g.normalize();
+    Ok(g)
 }
 
 pub fn save_map(map: &MapState, path: &Path) -> Result<()> {
@@ -139,6 +166,13 @@ pub fn load_campaign(dir: &Path) -> Result<Campaign> {
                 Ok(_) => {}
                 Err(e) => camp.log(format!("failed to load {}: {e:#}", p.display())),
             }
+        }
+    }
+    let guide = dir.join(crate::guide::FOLDER).join("guide.toml");
+    if guide.exists() {
+        match load_guide(&guide) {
+            Ok(g) => camp.guide = g,
+            Err(e) => camp.log(format!("the campaign guide can't be read, and is kept as it is: {e:#}")),
         }
     }
     if camp.map.id.is_empty() {
@@ -423,6 +457,28 @@ pub fn copy_setting(from: &Path, to: &Path) -> Result<()> {
 mod tests {
     use super::*;
     use crate::model::*;
+
+    #[test]
+    fn the_guide_is_kept_and_never_written_over_unread() {
+        let dir = std::env::temp_dir().join(format!("dnd-dm-guide-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut camp = Campaign::new("Mud");
+        save_campaign(&mut camp, &dir).unwrap();
+        assert!(!dir.join("guide").exists(), "no guide, no folder");
+        let id = camp.guide.add_chapter("The Mill");
+        camp.guide.pages[0].text = "It \"creaks\".\n\n> Aloud \\ here".into();
+        save_campaign(&mut camp, &dir).unwrap();
+        assert_eq!(load_campaign(&dir).unwrap().guide, camp.guide);
+        camp.guide.remove(&id);
+        save_campaign(&mut camp, &dir).unwrap();
+        assert!(load_campaign(&dir).unwrap().guide.is_empty(), "the last page can go");
+        let file = dir.join("guide").join("guide.toml");
+        std::fs::write(&file, "title = oops").unwrap();
+        let mut again = load_campaign(&dir).unwrap();
+        save_campaign(&mut again, &dir).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("guide").join("guide-unread-1.toml")).unwrap(), "title = oops");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn an_id_that_would_leave_the_save_folder_is_not_written() {

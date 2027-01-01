@@ -133,6 +133,24 @@ pub fn hold(lib: &Library, old: &Character, ch: &mut Character) -> Vec<String> {
             notes.push(format!("{} is attuned to {LIMIT} items already: not to {}", ch.name, name(lib, &ch.inventory[n])));
         }
     }
+    // an item only some may attune to ("by a cleric", "by a dwarf")
+    // (Use Magic Device: a thief ignores what an item asks of its user)
+    let (casts, any) = {
+        let s = crate::sheet::derive(ch, lib);
+        (!s.spellcasting.is_empty(), crate::passives::has(&s, "Use Magic Device"))
+    };
+    let at = pairs(&old.inventory, &ch.inventory);
+    for n in 0..ch.inventory.len() {
+        let was = at[n].map(|o| old.inventory[o].attuned).unwrap_or(false);
+        if !ch.inventory[n].attuned || was || ch.inventory[n].custom {
+            continue;
+        }
+        let Some(by) = lib.item_for(&ch.inventory[n]).map(|i| i.attuned_by()) else { continue };
+        if !any && fits(lib, ch, &by, casts) == Some(false) {
+            ch.inventory[n].attuned = false;
+            notes.push(format!("{} can't attune to {}: it takes {by}", ch.name, name(lib, &ch.inventory[n])));
+        }
+    }
     // attuning reveals a curse
     for item in &mut ch.inventory {
         if item.attuned && !item.curse_known && is_cursed(lib, item) {
@@ -188,6 +206,7 @@ mod tests {
     fn three_at_most_unless_the_dm_allowed_more() {
         let lib = lib();
         let mut old = Character::new("a", "A");
+        old.classes.push(crate::model::ClassLevel { class: "paladin".into(), ..Default::default() });
         old.inventory = vec![carry("ring_a", true), carry("ring_b", true), carry("ring_c", true), carry("ring_d", false)];
         let mut ch = old.clone();
         ch.inventory[3].attuned = true;

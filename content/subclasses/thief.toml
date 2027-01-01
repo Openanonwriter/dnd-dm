@@ -14,6 +14,7 @@ summary = "Your Cunning Action bonus action can also be a Dexterity (Sleight of 
 [[features]]
 name = "Second-Story Work"
 level = 3
+modifiers = [{ target = "speed.climb", op = "max", value = "walk_speed" }]
 description = '''
 When you choose this archetype at 3rd level, you gain the ability to climb faster than normal; climbing no longer costs you extra movement.
 

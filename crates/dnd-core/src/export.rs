@@ -60,7 +60,7 @@ pub fn creature_html(c: &Creature) -> String {
         if c.ac_note.is_empty() { String::new() } else { format!("({})", esc(&c.ac_note)) },
         c.hp,
         if c.hp_formula.is_empty() { String::new() } else { format!("({})", esc(&c.hp_formula)) },
-        speed.join(", ")
+        esc(&format!("{}{}", speed.join(", "), if c.speed_note.is_empty() { String::new() } else { format!(" ({})", c.speed_note) }))
     );
     h.push_str("<div class=\"abilities\" style=\"margin-top:8px\">");
     for (k, v) in c.abilities.iter() {
@@ -73,7 +73,7 @@ pub fn creature_html(c: &Creature) -> String {
     }
     if !c.skills.is_empty() {
         let v: Vec<String> = c.skills.iter().map(|(k, v)| format!("{} {}", k, fmt_bonus(*v as i64))).collect();
-        let _ = write!(h, "<b>Skills</b> {}<br>", esc(&v.join(", ")));
+        let _ = write!(h, "<b>Skills</b> {}{}<br>", esc(&v.join(", ")), if c.skills_note.is_empty() { String::new() } else { format!(" ({})", esc(&c.skills_note)) });
     }
     for (label, list) in [
         ("Damage Vulnerabilities", &c.damage_vulnerabilities),

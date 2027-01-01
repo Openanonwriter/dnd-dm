@@ -1,13 +1,14 @@
 //! Content, Rules: the rules to read, chapter by chapter (the SRD's, and a
 //! book's beside them), searched by their words, each with a list of its
 //! parts to jump to. The rules are list extras (`dnd_core::rule_book`);
-//! changing one is done on the Extras tab.
+//! changing one is done on the Extras tab. A book's guides for the DM are
+//! read the same way on DM Tools, Guides.
 
 use crate::app::DmApp;
 use crate::ui::theme;
 use dnd_core::model::Extra;
 use dnd_core::rule_book::{self, Block};
-use dnd_core::Kind;
+use dnd_core::{Kind, World};
 use eframe::egui;
 
 #[derive(Default)]
@@ -22,11 +23,20 @@ pub struct RulesState {
 pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
     let world = app.world.clone();
     let w = world.read().unwrap();
+    let edit = page(ui, &mut app.content.rules_state, &w, false);
+    drop(w);
+    if let Some(id) = edit {
+        crate::ui::content::open_entry(app, Kind::Extra, &id);
+    }
+}
+
+/// The list and the rule open beside it: the DM Tools' guides, or all the
+/// other rules. Returns the one to change, when its button was clicked.
+pub fn page(ui: &mut egui::Ui, st: &mut RulesState, w: &World, guides: bool) -> Option<String> {
     let lib = &w.library;
-    let st = &mut app.content.rules_state;
     // a book the campaign turned off leaves the tab with its other content
     let off = &w.campaign.settings.excluded_packs;
-    let on: Vec<&Extra> = lib.extras.values().filter(|x| lib.excluded_pack(Kind::Extra, &x.id, off).is_none()).collect();
+    let on: Vec<&Extra> = lib.extras.values().filter(|x| rule_book::is_guide(x) == guides && lib.excluded_pack(Kind::Extra, &x.id, off).is_none()).collect();
     let mut edit = None;
     egui::SidePanel::left("rules_list").resizable(true).default_width(330.0).frame(egui::Frame::new().fill(theme::BG).inner_margin(8.0)).show_inside(ui, |ui| {
         ui.horizontal(|ui| {
@@ -35,12 +45,12 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
         });
         theme::edge_scroll(ui, egui::ScrollArea::vertical().id_salt("rules_scroll"), |ui| {
             if st.find.trim().is_empty() {
-                let chapters = rule_book::group(on.iter().copied(), true);
+                let chapters: Vec<(&str, Vec<&Extra>)> = if guides { rule_book::guides(on.iter().copied()) } else { rule_book::group(on.iter().copied(), true).into_iter().map(|(k, v)| (rule_book::chapter_name(k), v)).collect() };
                 if chapters.is_empty() {
-                    ui.label(theme::muted("No rules are loaded. The SRD's come with the app, in content/extras/srd_rules.toml."));
+                    ui.label(theme::muted(if guides { "No guides are loaded. A book's go in its pack: rules tagged \"dm_tools\" (see docs/CONTENT_FORMAT.md)." } else { "No rules are loaded. The SRD's come with the app, in content/extras/srd_rules.toml." }));
                 }
-                for (key, rules) in chapters {
-                    theme::section(ui, rule_book::chapter_name(key));
+                for (name, rules) in chapters {
+                    theme::section(ui, name);
                     ui.horizontal_wrapped(|ui| {
                         for x in rules {
                             let sel = st.open.as_deref() == Some(x.id.as_str());
@@ -81,15 +91,17 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
         let Some(x) = st.open.as_ref().and_then(|id| on.iter().copied().find(|x| x.id == *id)).filter(|x| rule_book::is_rule(x)) else {
             ui.add_space(20.0);
             ui.vertical_centered(|ui| {
-                ui.label(egui::RichText::new("Pick a rule on the left, or search their words.").size(16.0));
-                ui.label(theme::muted("The SRD's rules, in its own words, chapter by chapter. A book's rules go beside them."));
+                ui.label(egui::RichText::new(if guides { "Pick a guide on the left, or search their words." } else { "Pick a rule on the left, or search their words." }).size(16.0));
+                ui.label(theme::muted(if guides { "What your books say about running the game: puzzles, strange places, NPCs who come along." } else { "The SRD's rules, in its own words, chapter by chapter. A book's rules go beside them." }));
             });
             return;
         };
         let blocks = rule_book::blocks(x);
         ui.horizontal_wrapped(|ui| {
             ui.label(egui::RichText::new(&x.name).size(24.0).strong());
-            ui.label(theme::muted(rule_book::chapter_name(rule_book::chapter(x))));
+            if !guides {
+                ui.label(theme::muted(rule_book::chapter_name(rule_book::chapter(x))));
+            }
             if let Some((name, _)) = rule_book::book(lib, x) {
                 ui.label(theme::accent(name)).on_hover_text("A book's rule, in our own words: its page is at the end");
             }
@@ -121,13 +133,7 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
             ui.add_space(30.0);
         });
     });
-    drop(w);
-    if let Some(id) = edit {
-        crate::ui::content::flush(app);
-        app.content.rules = false;
-        app.content.kind = Some(Kind::Extra);
-        crate::ui::content::select(app, Kind::Extra, &id);
-    }
+    edit
 }
 
 /// A rule's text, block by block; scrolls to `jump` when it is drawn.

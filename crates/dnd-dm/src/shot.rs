@@ -13,6 +13,8 @@
 //! draws n cards (and a curse) on the tarot page.
 //! `DND_DM_SHOT_POINTER=x,y` puts the mouse pointer there (in points), so
 //! what only shows on hover, like the floating scroll bars, is in the picture.
+//! With `DND_DM_SHOT_CLICK=1` it is clicked too, and then each place of
+//! `DND_DM_SHOT_THEN=x,y;x,y`.
 //! `DND_DM_TABLE=1` draws the Table map over the window (it has one of its
 //! own otherwise, which can't take its picture).
 //! `DND_DM_CAST=<spell id>` has the selected combatant aim that spell on the
@@ -35,17 +37,25 @@ pub struct Shot {
     frames: u32,
     asked: bool,
     pointer: Option<egui::Pos2>,
+    /// `DND_DM_SHOT_THEN=x,y;x,y`: places clicked after that, one by one.
+    then: Vec<egui::Pos2>,
+}
+
+/// Frames between one click and the next.
+const STEP: u32 = 12;
+
+fn place(v: &str) -> Option<egui::Pos2> {
+    let (x, y) = v.split_once(',')?;
+    Some(egui::pos2(x.trim().parse().ok()?, y.trim().parse().ok()?))
 }
 
 impl Shot {
     pub fn from_env() -> Self {
         let path = std::env::var("DND_DM_SHOT").ok().filter(|p| !p.is_empty());
-        let pointer = path.as_ref().and_then(|_| {
-            let v = std::env::var("DND_DM_SHOT_POINTER").ok()?;
-            let (x, y) = v.split_once(',')?;
-            Some(egui::pos2(x.trim().parse().ok()?, y.trim().parse().ok()?))
-        });
-        Self { path, frames: 0, asked: false, pointer }
+        let var = |name: &str| path.as_ref().and_then(|_| std::env::var(name).ok());
+        let pointer = var("DND_DM_SHOT_POINTER").and_then(|v| place(&v));
+        let then = var("DND_DM_SHOT_THEN").map(|v| v.split(';').filter_map(place).collect()).unwrap_or_default();
+        Self { path, frames: 0, asked: false, pointer, then }
     }
 
     /// During a picture-taking run, the pointer stays where `DND_DM_SHOT_POINTER`
@@ -56,6 +66,15 @@ impl Shot {
             // late enough for a web graph to have settled, with frames left to show the result
             const PRESS: u32 = 32;
             const RELEASE: u32 = 36;
+            let round = (self.frames.saturating_sub(PRESS) / STEP) as usize;
+            if let Some(&p) = round.checked_sub(1).and_then(|i| self.then.get(i.min(self.then.len().max(1) - 1))) {
+                raw_input.events.push(egui::Event::PointerMoved(p));
+                let at = self.frames - PRESS - round as u32 * STEP;
+                if round <= self.then.len() && (at == 4 || at == 8) {
+                    raw_input.events.push(egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed: at == 4, modifiers: Default::default() });
+                }
+                return;
+            }
             let env = |name: &str| std::env::var(name).ok();
             // DND_DM_SHOT_DRAG=x,y: and drags by that much while the button is down
             let drag = env("DND_DM_SHOT_DRAG").and_then(|v| v.split_once(',').and_then(|(x, y)| Some(egui::vec2(x.trim().parse().ok()?, y.trim().parse().ok()?))));
@@ -86,7 +105,7 @@ impl Shot {
         // `DND_DM_SHOT_SPELL=0.6`: that long into the first spell on the map
         let now = match std::env::var("DND_DM_SHOT_SPELL").ok().and_then(|v| v.parse::<f32>().ok()) {
             Some(at) => !self.asked && spell_age.is_some_and(|a| a >= at),
-            None => self.frames == 45,
+            None => self.frames == 45 + self.then.len() as u32 * STEP,
         };
         if now {
             self.asked = true;

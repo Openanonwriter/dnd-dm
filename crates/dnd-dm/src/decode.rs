@@ -13,6 +13,9 @@ use std::time::Duration;
 /// long once through is, when that can be told. What the file holds counts,
 /// not what it is called.
 pub fn open(path: &Path, looped: bool) -> Result<(Box<dyn Source + Send>, Option<Duration>), String> {
+    if crate::tunes::is_tune(path) {
+        return tune(&crate::tunes::open(&path.to_path_buf())?, looped);
+    }
     let file = || File::open(path).map(BufReader::new).map_err(|e| format!("can't open {}: {e}", path.display()));
     let mut magic = [0u8; 4];
     let _ = file()?.read_exact(&mut magic);
@@ -38,12 +41,34 @@ pub fn open(path: &Path, looped: bool) -> Result<(Box<dyn Source + Send>, Option
     }
 }
 
+/// A tune as a sound, made as it plays.
+pub fn tune(t: &crate::tunes::Tune, looped: bool) -> Result<(Box<dyn Source + Send>, Option<Duration>), String> {
+    let p = crate::tunes::Performance::new(t, looped)?;
+    let length = p.duration();
+    Ok((Box::new(Stream::new(Box::new(p), 2, crate::instruments::RATE, looped)?), Some(length)))
+}
+
+/// A recorded line as a sound.
+pub fn take(t: &crate::voice::Take) -> Result<(Box<dyn Source + Send>, Option<Duration>), String> {
+    struct Whole(Vec<Sample>);
+    impl Blocks for Whole {
+        fn next(&mut self, out: &mut Vec<Sample>) -> bool {
+            out.append(&mut self.0);
+            !out.is_empty()
+        }
+        fn restart(&mut self) -> bool {
+            false
+        }
+    }
+    Ok((Box::new(Stream::new(Box::new(Whole(t.samples.clone())), 1, t.rate, false)?), duration(t.samples.len() as u64, t.rate)))
+}
+
 fn duration(samples: u64, rate: u32) -> Option<Duration> {
     (samples > 0 && rate > 0).then(|| Duration::from_secs_f64(samples as f64 / rate as f64))
 }
 
 /// A file decoded a block at a time.
-trait Blocks: Send {
+pub trait Blocks: Send {
     /// Add the next block's samples (channels interleaved) to `out`; false at the end.
     fn next(&mut self, out: &mut Vec<Sample>) -> bool;
     /// Go back to the start; false when that can't be done.

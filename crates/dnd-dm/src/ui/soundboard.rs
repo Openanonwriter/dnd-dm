@@ -12,6 +12,22 @@ use std::path::PathBuf;
 
 const PAD_SIZE: egui::Vec2 = egui::vec2(150.0, 66.0);
 
+#[derive(Default, Clone, Copy, PartialEq)]
+enum Tab {
+    #[default]
+    Pads,
+    Instruments,
+    Voices,
+}
+
+impl BoardState {
+    /// Have the Voices tab open on an entry of the setting.
+    pub fn speak_as(&mut self, id: &str) {
+        self.tab = Tab::Voices;
+        self.voices.speak_as(id);
+    }
+}
+
 #[derive(Default)]
 pub struct BoardState {
     board: Option<Board>,
@@ -23,6 +39,9 @@ pub struct BoardState {
     new_section: String,
     /// The section whose name is being changed.
     renaming: Option<usize>,
+    tab: Tab,
+    pub voices: crate::ui::voices::VoicesState,
+    playing: crate::ui::instruments::PlayState,
 }
 
 /// A sound to put on the board, from the list beside it.
@@ -53,6 +72,21 @@ fn ensure(app: &mut DmApp) {
             app.board.error = format!("Couldn't read the board, so a new one is shown (it won't be saved over the file until you change something): {e}");
         }
     }
+}
+
+/// Write a tune into the board's folder, and a pad for it. Says in which
+/// section.
+fn keep_tune(board: &mut Board, dir: &std::path::Path, k: &crate::ui::instruments::NewPad) -> Result<String, String> {
+    let file = k.tune.save(&dir.join(dnd_core::audio::AUDIO_FOLDER), &k.name)?;
+    if board.sections.is_empty() {
+        board.sections.push(dnd_core::soundboard::Section { name: "Tunes".into(), ..Default::default() });
+    }
+    let si = k.section.min(board.sections.len() - 1);
+    let mut pad = Pad::own(&format!("{}/{file}", dnd_core::audio::AUDIO_FOLDER));
+    pad.track.name = k.name.clone();
+    pad.track.looped = k.looped;
+    board.sections[si].pads.push(pad);
+    Ok(board.sections[si].name.clone())
 }
 
 /// The DM's board's pads, with where their files are (for `[[audio:Name]]`).
@@ -127,6 +161,10 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
     // the header: how loud, and stopping everything
     ui.horizontal(|ui| {
         crate::ui::heading(ui, "Soundboard");
+        ui.add_space(8.0);
+        theme::choice(ui, &mut st.tab, Tab::Pads, "Pads");
+        theme::choice(ui, &mut st.tab, Tab::Instruments, "Instruments");
+        theme::choice(ui, &mut st.tab, Tab::Voices, "Voices");
         ui.add_space(16.0);
         ui.label("Volume");
         let mut m = board.master as u32;
@@ -141,6 +179,52 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
         }
     });
     audio.set_master(board.master);
+    if std::env::var("DND_DM_INSTRUMENT").is_ok() && std::env::var("DND_DM_SHOT").is_ok() {
+        st.tab = Tab::Instruments;
+    }
+    if std::env::var("DND_DM_VOICE").is_ok() && std::env::var("DND_DM_SHOT").is_ok() {
+        st.tab = Tab::Voices;
+    }
+    if st.tab == Tab::Voices {
+        ui.add_space(8.0);
+        let id = app.world.read().unwrap().campaign.setting.clone();
+        let folder = settings_dir.join(&id);
+        let microphone = app.prefs.microphone.clone();
+        let around = crate::ui::voices::Around { board_dir: &dir, setting: (!id.is_empty()).then_some((id.as_str(), folder.as_path())), world: &app.world, microphone: &microphone };
+        let (transcripts, prefs, root) = (&mut app.transcript, &mut app.prefs, &app.paths.root);
+        crate::ui::voices::show(ui, &mut st.voices, board, &around, audio, |ui| crate::ui::transcript::microphone_box(ui, transcripts, prefs, root));
+        if *board != before && !app.no_save {
+            if let Err(e) = board.save(&dir) {
+                app.board.error = format!("Couldn't save the board: {e}");
+            }
+        }
+        return;
+    }
+    if st.tab == Tab::Instruments {
+        ui.add_space(8.0);
+        let master = board.master;
+        let names: Vec<String> = board.sections.iter().map(|s| s.name.clone()).collect();
+        let mut kept = None;
+        crate::ui::theme::edge_scroll(ui, egui::ScrollArea::vertical().id_salt("instruments"), |ui| {
+            kept = crate::ui::instruments::show(ui, &mut st.playing, &mut board.instruments, master, &names, audio);
+        });
+        if let Some(k) = kept {
+            st.error.clear();
+            match keep_tune(board, &dir, &k) {
+                Ok(at) => st.note = format!("{} is a pad now, in {at}", k.name),
+                Err(e) => {
+                    st.error = e;
+                    st.playing.give_back(k);
+                }
+            }
+        }
+        if *board != before && !app.no_save {
+            if let Err(e) = board.save(&dir) {
+                app.board.error = format!("Couldn't save the board: {e}");
+            }
+        }
+        return;
+    }
     ui.label(theme::muted("Click a pad to play it, again to stop. Right-click it to change it. Keys 1–9 play the first nine pads. Drop MP3, OGG, WAV or FLAC files on a section to add them.").small());
     if !st.error.is_empty() {
         ui.horizontal(|ui| {
@@ -465,5 +549,31 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
         if let Err(e) = board.save(&dir) {
             app.board.error = format!("Couldn't save the board: {e}");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tunes::{Played, Tune};
+
+    #[test]
+    fn a_recorded_tune_becomes_a_pad_that_plays() {
+        let dir = std::env::temp_dir().join(format!("dnd-keep-tune-{}", std::process::id()));
+        let tune = Tune { instrument: "lyre".into(), notes: vec![Played { at: 0.0, held: 0.4, note: "C4".into() }] };
+        let k = crate::ui::instruments::NewPad { tune, name: "Moth's Song".into(), section: 1, looped: true };
+        let mut b = Board::default();
+        assert_eq!(keep_tune(&mut b, &dir, &k).unwrap(), "Ambience");
+        let pad = &b.sections[1].pads[0];
+        assert_eq!((pad.track.title().as_str(), pad.track.looped), ("Moth's Song", true));
+        let at = Places { board_dir: &dir, settings_dir: &dir, campaign_dir: None };
+        let (mut sound, length) = crate::decode::open(&pad.path(&at).unwrap(), false).unwrap();
+        assert!(length.is_some_and(|l| l.as_secs_f32() > 1.0));
+        assert!(sound.by_ref().take(9600).any(|s| s.abs() > 0.01));
+
+        b.sections.clear();
+        assert_eq!(keep_tune(&mut b, &dir, &k).unwrap(), "Tunes");
+        assert_eq!(b.sections[0].pads[0].track.file, "audio/Moth's Song 2.tune");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

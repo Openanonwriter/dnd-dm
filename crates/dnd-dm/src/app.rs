@@ -21,10 +21,11 @@ pub enum View {
     Soundboard,
     Draw,
     Tools,
+    Guide,
 }
 
 impl View {
-    pub const ALL: [View; 12] = [View::Dashboard, View::Campaign, View::Setting, View::Characters, View::Creatures, View::Encounter, View::Tools, View::Map, View::Draw, View::Soundboard, View::Tarot, View::Content];
+    pub const ALL: [View; 13] = [View::Dashboard, View::Campaign, View::Guide, View::Setting, View::Characters, View::Creatures, View::Encounter, View::Tools, View::Map, View::Draw, View::Soundboard, View::Tarot, View::Content];
     pub fn label(self) -> &'static str {
         match self {
             View::Dashboard => "🏠  Dashboard",
@@ -39,6 +40,7 @@ impl View {
             View::Tarot => "🃏  Tarot",
             View::Soundboard => "🔊  Soundboard",
             View::Tools => "⚒  DM Tools",
+            View::Guide => "📖  Guide",
         }
     }
 }
@@ -62,6 +64,8 @@ pub struct DmApp {
     pub content: ui::content::ContentState,
     /// The same for the Creatures screen, which swaps it in (`content::show_creatures`).
     pub creatures: ui::content::ContentState,
+    /// Following creatures' names in texts to them, and back.
+    pub jumps: ui::creature_jump::Jumps,
     pub characters: ui::characters::CharState,
     pub encounter: ui::encounter::EncounterState,
     pub map: ui::map::MapViewState,
@@ -94,6 +98,8 @@ pub struct DmApp {
     pub prefs: crate::prefs::Prefs,
     /// The Soundboard screen and the DM's board.
     pub board: ui::soundboard::BoardState,
+    /// The Campaign Guide screen.
+    pub guide: ui::guide::GuideUi,
     /// Picture-taking runs (DND_DM_SHOT) never save anything.
     pub no_save: bool,
     /// No campaign is running (picked "None" on the dashboard): a blank one
@@ -110,7 +116,9 @@ impl DmApp {
         world.campaign.settings.port = paths.config.port;
         // reopen the most recent campaign, if any
         // development aid: DND_DM_CAMPAIGN opens that campaign folder instead
-        let wanted = std::env::var("DND_DM_CAMPAIGN").ok().map(std::path::PathBuf::from).map(|d| (String::new(), d, String::new()));
+        // ("none": no campaign)
+        let none = std::env::var("DND_DM_CAMPAIGN").is_ok_and(|d| d == "none");
+        let wanted = std::env::var("DND_DM_CAMPAIGN").ok().filter(|_| !none).map(std::path::PathBuf::from).map(|d| (String::new(), d, String::new()));
         let saves = dnd_core::save::list_campaigns(&paths.saves_dir);
         // saves from before the shared roster move their characters into it
         // (once; a picture-taking run changes nothing)
@@ -123,8 +131,8 @@ impl DmApp {
         }
         // the campaign picked last time on the dashboard (or none), else the newest
         let remembered = ui::dashboard::remembered(&paths.saves_dir);
-        let no_campaign = wanted.is_none() && remembered.as_deref() == Some("");
-        let pick = remembered.filter(|r| !r.is_empty()).and_then(|r| saves.iter().find(|(_, d, _)| d.file_name().map(|n| n.to_string_lossy() == r.as_str()).unwrap_or(false)).cloned());
+        let no_campaign = none || wanted.is_none() && remembered.as_deref() == Some("");
+        let pick = remembered.filter(|r| !none && !r.is_empty()).and_then(|r| saves.iter().find(|(_, d, _)| d.file_name().map(|n| n.to_string_lossy() == r.as_str()).unwrap_or(false)).cloned());
         if no_campaign {
             world.campaign = dnd_core::Campaign::new("");
         }
@@ -142,6 +150,9 @@ impl DmApp {
         world.set_roster(dnd_core::save::load_roster(&paths.characters_dir));
         world.portraits_dir = Some(paths.characters_dir.join(dnd_core::portraits::FOLDER));
         world.settings_dir = Some(paths.settings_dir.clone());
+        for e in world.load_guides(&paths.guides_dir) {
+            eprintln!("a guide can't be read, and is left as it is: {e}");
+        }
         let rev = world.revision;
         let world: SharedWorld = Arc::new(RwLock::new(world));
         let prefs = crate::prefs::Prefs::load(&paths.root);
@@ -159,6 +170,7 @@ impl DmApp {
             dice_log: Vec::new(),
             content: Default::default(),
             creatures: Default::default(),
+            jumps: Default::default(),
             characters: Default::default(),
             encounter: Default::default(),
             map: Default::default(),
@@ -180,6 +192,7 @@ impl DmApp {
             campaign_dir: std::env::var("DND_DM_CAMPAIGN").ok().map(std::path::PathBuf::from),
             audio: Default::default(),
             board: Default::default(),
+            guide: ui::guide::GuideUi::from_env(),
             no_save: std::env::var("DND_DM_SHOT").is_ok(),
             no_campaign,
         };
@@ -193,6 +206,7 @@ impl DmApp {
                 "setting" => View::Setting,
                 "campaign" => View::Campaign,
                 "tarot" => View::Tarot,
+                "guide" => View::Guide,
                 "soundboard" => View::Soundboard,
                 "draw" => View::Draw,
                 "tools" => View::Tools,
@@ -217,9 +231,16 @@ impl DmApp {
         if let Some(k) = std::env::var("DND_DM_CONTENT_KIND").ok().and_then(|k| dnd_core::Kind::from_folder(&k)) {
             app.content.kind = Some(k).filter(|k| *k != Kind::Creature);
             app.content.selected = std::env::var("DND_DM_SELECT").ok();
+            app.content.list_open.extend(std::env::var("DND_DM_READ"));
+            app.content.filter = std::env::var("DND_DM_FIND").unwrap_or_default();
         }
         if app.view == View::Creatures {
             app.creatures.selected = std::env::var("DND_DM_SELECT").ok();
+            app.creatures.creature_tab = match std::env::var("DND_DM_CREATURE_TAB").as_deref() {
+                Ok("lore") => ui::content::CreatureTab::Lore,
+                Ok("pictures") => ui::content::CreatureTab::Pictures,
+                _ => Default::default(),
+            };
         }
         app.encounter.future = std::env::var("DND_DM_ENCOUNTER_TAB").is_ok_and(|t| t == "future");
         if let Ok(t) = std::env::var("DND_DM_CAMPAIGN_TAB") {
@@ -606,13 +627,21 @@ impl eframe::App for DmApp {
             // a renamed campaign saves to a new folder: its map pictures go along
             if let (Some(old), Some(new), false) = (&w.save_dir, &dir, self.no_save) {
                 copy_pictures(&old.join("maps").join("pictures"), &new.join("maps").join("pictures"));
+                let pics = std::path::Path::new(dnd_core::guide::FOLDER).join(dnd_core::guide::PICTURES);
+                copy_pictures(&old.join(&pics), &new.join(&pics));
             }
             w.save_dir = dir;
+        }
+        // whoever a fallen summoner called, and a fallen creature's lair, go
+        // (looked at by reading first: most frames change nothing)
+        if self.world.read().unwrap().fight_untidy() {
+            self.world.write().unwrap().tidy_fight();
         }
         self.maybe_autosave(false);
         ui::draw::tick(self, ctx);
         ui::tokens3d::tick(self, ctx);
         ui::transcript::tick(self, ctx);
+        self.board.voices.tick(ctx);
         self.take_top_bar_roll();
         self.top_bar(ctx);
         self.now_playing(ctx);
@@ -631,7 +660,9 @@ impl eframe::App for DmApp {
             View::Tarot => ui::tarot::show(self, ui),
             View::Soundboard => ui::soundboard::show(self, ui),
             View::Tools => ui::dm_tools::show(self, ui),
+            View::Guide => ui::guide::show(self, ui),
         });
+        ui::creature_jump::tick(self, ctx);
         ui::setting::add_dialog(self, ctx);
         ui::death::windows(self, ctx);
         ui::roll_asks::windows(self, ctx);

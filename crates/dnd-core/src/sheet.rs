@@ -75,6 +75,9 @@ pub struct AttackLine {
     /// A magic weapon: resistance to nonmagical attacks doesn't count.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub magical: bool,
+    /// A warlock's pact weapon (Thirsting Blade, Lifedrinker).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pact: bool,
     /// The lowest natural roll that is a critical hit (`crit.range`); 0 means 20.
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub crit_range: u32,
@@ -87,6 +90,13 @@ pub struct AttackLine {
     /// A melee attack made with Strength (Rage, Reckless Attack).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub strength: bool,
+    /// What its damage has from being a melee attack with Strength (Rage):
+    /// taken off again when the weapon is thrown.
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
+    pub strength_damage: i32,
+    /// "silvered" or "adamantine": from the weapon's name ("Silvered Longsword").
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub metal: String,
     /// The light weapon in the other hand: a bonus action.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub offhand: bool,
@@ -100,6 +110,22 @@ pub struct AttackLine {
     /// without proficiency, a heavy weapon in small hands, too much to carry).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub disadvantage: Vec<String>,
+    /// The item it is made with, what its magic adds to a hit, and the
+    /// charges it has left for that (see [`crate::item_magic`]).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub item: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub strikes: Vec<crate::item_magic::Strike>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item_charges: Option<u32>,
+    /// Why it can't be used as things are ("needs two hands: a shield is
+    /// in one"); empty: it can.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub no_hands: String,
+}
+
+fn is_zero_i32(n: &i32) -> bool {
+    *n == 0
 }
 
 fn is_zero_u32(n: &u32) -> bool {
@@ -114,6 +140,9 @@ pub struct ExtraDamage {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub damage_type: String,
     pub source: String,
+    /// Only on a 20 on the d20 (a magic weapon's).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub on_20: bool,
 }
 
 /// Advantage or disadvantage a feature gives on a roll.
@@ -286,6 +315,11 @@ pub struct InventoryLine {
     /// What comes back each dawn ("1d6 + 1", "all").
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub regain: String,
+    /// It can be switched on and off (a flaming blade, a torch), and is on.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub switch: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lit: bool,
 }
 
 /// A spell an item's charges cast.
@@ -301,6 +335,22 @@ pub struct ItemCast {
     /// Its save DC; 0: the wielder's own.
     #[serde(default)]
     pub dc: i32,
+    /// Used, until it comes back; how often it can be, in words.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub used: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub limit: String,
+    /// What it does, in a line.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub what: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bonus: bool,
+    /// It calls creatures: which ones comes from the server.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub calls: bool,
+    /// A power of its own, not one of the library's spells: what to aim.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub power: Option<Box<crate::model::Spell>>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -418,6 +468,9 @@ pub struct Sheet {
     /// Shadows: mage armor).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub at_will: Vec<String>,
+    /// A warlock's Mystic Arcanum spells: each once between long rests, with no slot.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub arcanum: Vec<String>,
     /// Ability check bonuses a feature adds to (Jack of All Trades,
     /// Remarkable Athlete), by ability; the others are the modifier.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -438,6 +491,9 @@ pub struct Sheet {
     /// Attacks in one Attack action (`attack.count`, Extra Attack).
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub attacks_per_action: u32,
+    /// The same with the pact weapon (Thirsting Blade); 1 when no more.
+    #[serde(default)]
+    pub pact_attacks: u32,
     /// Divine Smite: a slot spent on a melee hit for radiant damage (`attack.smite`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub smite: bool,
@@ -500,10 +556,44 @@ struct Engine<'a> {
     casting: Vec<(String, String, Vec<String>)>,
     /// The group of `casting` that granted spells go to now.
     cast_into: Option<usize>,
+    /// The highest spell level the class being gathered could cast alone:
+    /// its always-prepared spells (domain, oath, circle) come at that pace.
+    spell_cap: Option<u32>,
     sheet: Sheet,
 }
 
+/// Where a magic item is worn, when only one thing fits there.
+fn worn_place(name: &str) -> Option<&'static str> {
+    let n = name.to_lowercase();
+    let first = n.split([' ', ',']).next().unwrap_or_default();
+    Some(match first {
+        "boots" | "slippers" => "place:feet",
+        "gloves" | "gauntlets" => "place:hands",
+        "bracers" => "place:arms",
+        "cloak" | "cape" | "mantle" => "place:shoulders",
+        "helm" | "hat" | "circlet" | "headband" | "cap" => "place:head",
+        "belt" => "place:waist",
+        "goggles" | "eyes" => "place:eyes",
+        _ => return None,
+    })
+}
+
+/// The highest spell level a class casts by itself at this class level
+/// (a paladin 5: 2nd; a warlock 5: 3rd).
+fn own_max_spell_level(rules: &crate::model::Rules, progression: &str, lvl: u32) -> u32 {
+    let own = match progression {
+        "full" => lvl,
+        "half" if lvl >= 2 => lvl.div_ceil(2),
+        "half_up" => lvl.div_ceil(2),
+        "third" if lvl >= 3 => lvl.div_ceil(3),
+        "pact" => return rules.pact_slots.get((lvl.max(1) as usize - 1).min(rules.pact_slots.len().saturating_sub(1))).map(|p| p.1).unwrap_or(0),
+        _ => 0,
+    };
+    rules.full_caster_slots(own).iter().rposition(|n| *n > 0).map(|i| i as u32 + 1).unwrap_or(0)
+}
+
 fn apply_ops(base: f64, list: &[Resolved]) -> f64 {
+
     let mut v = base;
     for r in list.iter().filter(|r| r.op == ModOp::Set) {
         v = r.value;
@@ -697,9 +787,23 @@ impl<'a> Engine<'a> {
     fn push_feature_body(&mut self, f: &Feature, source: &str, depth: u32) {
         let ch = self.ch;
         let lib = self.lib;
-        self.push_mods(&f.modifiers, &format!("{source}: {}", f.name));
-        self.grant_spells(&f.spells);
+        // Unarmored Defense from a second class isn't gained again
+        let again = f.name == "Unarmored Defense" && self.features.iter().any(|(_, x)| x.name == f.name);
+        if !again {
+            self.push_mods(&f.modifiers, &format!("{source}: {}", f.name));
+        }
+        // a class's own spells come when that class could cast them (a Life
+        // cleric 1 / wizard 9 has no Raise Dead)
+        let cap = self.spell_cap;
+        let spells: Vec<String> = f.spells.iter().filter(|id| cap.is_none_or(|c| lib.spells.get(*id).is_none_or(|s| s.level <= c))).cloned().collect();
+        self.grant_spells(&spells);
+        // the same choice from two classes (Fighting Style) is one list of
+        // picks: the first of them brings every pick, once
+        let repeat = !f.options.is_empty() && self.features.iter().any(|(_, x)| x.name == f.name && !x.options.is_empty());
         self.features.push((source.to_string(), f.clone()));
+        if repeat {
+            return;
+        }
         if let Some(sc) = &f.spell_choice {
             // spells the player picked for it ("one wizard cantrip of your choice")
             let picked: Vec<String> = ch.choices.get(&f.name).cloned().unwrap_or_default();
@@ -754,6 +858,7 @@ impl<'a> Engine<'a> {
         for cl in &ch.classes {
             match lib.classes.get(&cl.class) {
                 Some(class) => {
+                    self.spell_cap = class.spellcasting.as_ref().map(|sc| own_max_spell_level(&lib.rules, &sc.progression, cl.level));
                     self.push_mods(&class.modifiers, &class.name);
                     for f in class.features.iter().filter(|f| f.level <= cl.level) {
                         self.push_feature(f, &class.name);
@@ -772,6 +877,7 @@ impl<'a> Engine<'a> {
                 }
                 None => self.sheet.warnings.push(format!("unknown class '{}'", cl.class)),
             }
+            self.spell_cap = None;
         }
         for feat_id in ch.all_feats() {
             match lib.feats.get(&feat_id) {
@@ -826,13 +932,25 @@ impl<'a> Engine<'a> {
                 });
             }
         }
+        // the same magic item twice works once (three Rings of Protection are +1),
+        // and so does a second thing worn in the same place (two pairs of boots)
+        let mut working: Vec<String> = Vec::new();
         for inv in &ch.inventory {
             if !inv.equipped || inv.custom {
                 continue;
             }
-            if let Some(item) = lib.item_for(inv) {
+            if let Some(item) = crate::lingering::worn(lib, ch, inv) {
                 if item.requires_attunement && !inv.attuned {
                     continue;
+                }
+                if !item.modifiers.is_empty() || !item.rarity.trim().is_empty() {
+                    let place = worn_place(&item.name);
+                    if working.contains(&item.id) || place.is_some_and(|p| working.iter().any(|w| w == p)) {
+                        self.sheet.warnings.push(format!("{}: {} already worn, so this one does nothing", item.name, if working.contains(&item.id) { "one is".to_string() } else { format!("something on the {} is", place.unwrap_or_default().trim_start_matches("place:")) }));
+                        continue;
+                    }
+                    working.push(item.id.clone());
+                    working.extend(place.map(str::to_string));
                 }
                 // magic items (a Belt of Giant Strength) go past the maximum
                 self.push_mods_as(&item.modifiers, &item.name, true);
@@ -1022,7 +1140,13 @@ impl<'a> Engine<'a> {
             let list = self.resolved.get(&format!("ability.{k}")).cloned().unwrap_or_default();
             let (past, own): (Vec<Resolved>, Vec<Resolved>) = list.into_iter().partition(|r| r.past_max);
             let uncapped = apply_ops(base as f64, &own).round() as i32;
-            let v = apply_ops(uncapped.min(max) as f64, &past).round() as i32;
+            // an item's "+2, to a maximum of 20": it never lowers a higher score
+            let cap_of = |r: &Resolved| (r.op == ModOp::Add).then(|| r.kind.to_lowercase().split("to a maximum of ").nth(1).and_then(|n| n.split(|c: char| !c.is_ascii_digit()).next()?.parse::<i32>().ok())).flatten();
+            let (capped, past): (Vec<Resolved>, Vec<Resolved>) = past.into_iter().partition(|r| cap_of(r).is_some());
+            let mut v = apply_ops(uncapped.min(max) as f64, &past).round() as i32;
+            for r in &capped {
+                v = v.max((v + r.value.round() as i32).min(cap_of(r).unwrap_or(v)));
+            }
             self.sheet.ability_max.insert(k.to_string(), max);
             self.sheet.ability_uncapped.insert(k.to_string(), uncapped);
             abilities.set(k, v);
@@ -1056,6 +1180,8 @@ impl<'a> Engine<'a> {
             }
         }
         // the character's conditions, for modifiers that hold only in one ("raging")
+        // one a feature asks about is 0 when they don't have it, not unknown
+        self.env.set("raging", 0.0);
         for c in &ch.conditions {
             self.env.set(norm(c), 1.0);
         }
@@ -1066,6 +1192,8 @@ impl<'a> Engine<'a> {
         }
 
         // ---- everything else
+        // "a flying speed equal to your walking speed" (a potion): the walking one before anything changes it
+        self.env.set("walk_speed", self.lib.species.get(&self.ch.species).map_or(30.0, |s| s.speed as f64));
         self.resolve("");
 
         // ---- proficiencies
@@ -1217,7 +1345,7 @@ impl<'a> Engine<'a> {
         let mut untrained: Vec<String> = Vec::new();
         let mut heavy_penalty = false;
         for inv in ch.inventory.iter().filter(|i| i.equipped && !i.custom) {
-            if let Some(item) = lib.item_for(inv) {
+            if let Some(item) = crate::lingering::worn(lib, ch, inv) {
                 if let Some(a) = &item.armor {
                     // worn without proficiency: disadvantage, and no spells
                     let shield_kind = a.category == "shield" || item.kind == "shield";
@@ -1227,8 +1355,11 @@ impl<'a> Engine<'a> {
                         untrained.push(item.name.clone());
                     }
                     if a.category == "shield" || item.kind == "shield" {
-                        shield += a.base_ac + a.bonus;
-                        shield_name = item.name.clone();
+                        // one shield at a time: the better of two
+                        if a.base_ac + a.bonus > shield {
+                            shield = a.base_ac + a.bonus;
+                            shield_name = item.name.clone();
+                        }
                     } else {
                         let dex_part = match a.dex_cap {
                             Some(cap) => dex_mod.min(cap),
@@ -1247,6 +1378,7 @@ impl<'a> Engine<'a> {
                             if let Some(s) = self.sheet.skills.iter_mut().find(|s| s.key == "stealth") {
                                 s.notes.push(format!("disadvantage ({})", item.name));
                             }
+                            self.sheet.edges.push(Edge { target: "skill.stealth".into(), advantage: false, when: String::new(), source: item.name.to_string() });
                         }
                     }
                 }
@@ -1305,6 +1437,11 @@ impl<'a> Engine<'a> {
         if let Some(o) = ch.hp.max_override {
             hp = o;
         }
+        // a life drain, until a long rest
+        if ch.hp.max_lost > 0 {
+            hp = (hp - ch.hp.max_lost).max(0);
+            self.sheet.notes.entry("hp.max".into()).or_default().push(format!("-{}: drained until a long rest", ch.hp.max_lost));
+        }
         // exhaustion 4: hit point maximum halved
         if ch.exhaustion >= 4 {
             hp /= 2;
@@ -1317,11 +1454,16 @@ impl<'a> Engine<'a> {
         self.env.set("hp.max", hp as f64);
 
         // ---- initiative, speed, senses
-        self.sheet.initiative = self.num("initiative", dex_mod);
+        // Remarkable Athlete: half proficiency, rounded up, on initiative too
+        // (not on top of Jack of All Trades, which a modifier adds)
+        let athlete_init = if self.features.iter().any(|(_, f)| f.name == "Remarkable Athlete" || f.works_like == "Remarkable Athlete") {
+            (pb + 1) / 2 - if self.features.iter().any(|(_, f)| f.name == "Jack of All Trades") { pb / 2 } else { 0 }
+        } else {
+            0
+        };
+        self.sheet.initiative = self.num("initiative", dex_mod + athlete_init);
         let species = lib.species.get(&ch.species);
         let base_speed = species.map(|s| s.speed as i32).unwrap_or(30);
-        // "a flying speed equal to your walking speed" (a potion): the walking one before anything changes it
-        self.env.set("walk_speed", base_speed as f64);
         let mut speed = self.num("speed", base_speed);
         // too weak for the armor: 10 feet slower, except a dwarf or anyone else it never slows
         if heavy_penalty && !self.has_grant("armor.full_speed") {
@@ -1365,6 +1507,7 @@ impl<'a> Engine<'a> {
         self.sheet.spell_range_pct = self.num("spell.range", 100).max(0) as u32;
         self.sheet.sneak_dice = self.num("attack.sneak_dice", 0).max(0) as u32;
         self.sheet.attacks_per_action = self.num("attack.count", 1).max(1) as u32;
+        self.sheet.pact_attacks = self.num("attack.count_pact", 1).max(1) as u32;
         self.sheet.smite = self.has_grant("attack.smite");
         self.sheet.reckless = self.has_grant("attack.reckless");
 
@@ -1444,8 +1587,51 @@ impl<'a> Engine<'a> {
             });
         }
 
+        // a dragonborn's breath: its shape, save and damage come with the ancestry picked
+        let ancestry = self.sheet.features.iter().filter(|f| f.options == "draconic_ancestry" && f.source.to_lowercase().contains("dragonborn")).flat_map(|f| f.chosen.first().cloned()).next().and_then(|id| self.lib.feats.get(&id));
+        let breath = ancestry.and_then(|a| crate::class_features::breath_effect(&a.description, self.ch.total_level()));
+        if let (Some(e), Some(f)) = (breath, self.sheet.features.iter_mut().find(|f| f.name == "Breath Weapon" && f.effect.is_none())) {
+            f.effect = Some(Box::new(e));
+        }
+
+        // the same feature from two classes
+        let names: Vec<String> = self.sheet.features.iter().map(|f| f.name.clone()).collect();
+        for (i, name) in names.iter().enumerate() {
+            if names[..i].contains(name) {
+                continue;
+            }
+            let same: Vec<usize> = (i..names.len()).filter(|j| names[*j] == *name).collect();
+            if same.len() < 2 {
+                continue;
+            }
+            // limited uses: the most any of them gives, whichever class came first
+            // (Channel Divinity for a cleric 6 / paladin 3 is twice)
+            if let Some(most) = same.iter().filter_map(|j| self.sheet.features[*j].uses).max() {
+                for j in &same {
+                    if self.sheet.features[*j].uses.is_some() {
+                        self.sheet.features[*j].uses = Some(most);
+                    }
+                }
+            }
+            // a choice: one list, with as many picks as they give together
+            if same.iter().all(|j| !self.sheet.features[*j].options.is_empty()) {
+                let total: u32 = same.iter().map(|j| self.sheet.features[*j].picks).sum();
+                let picked = self.sheet.features[i].chosen.len() as u32;
+                self.sheet.features[i].picks = total;
+                for j in &same[1..] {
+                    self.sheet.features[*j].picks = 0;
+                    self.sheet.features[*j].chosen.clear();
+                }
+                self.sheet.warnings.retain(|w| !(w.starts_with(&format!("{name}: ")) && w.ends_with(" allowed")));
+                if picked > total {
+                    self.sheet.warnings.push(format!("{name}: {picked} picked, {total} allowed"));
+                }
+            }
+        }
+
         // invocations that cast a spell at will
         self.sheet.at_will = crate::class_options::at_will_spells(&self.sheet);
+        self.sheet.arcanum = self.sheet.features.iter().filter(|f| f.name.starts_with("Mystic Arcanum") && f.spell_choice.is_some()).flat_map(|f| f.chosen.clone()).collect();
 
         // ---- inventory
         let mut total = 0.0;
@@ -1468,6 +1654,8 @@ impl<'a> Engine<'a> {
                 casts: x.casts,
                 dawn: inv.dawn,
                 regain: x.regain,
+                switch: x.switch,
+                lit: x.lit,
                 item: inv.item.clone(),
                 name,
                 qty: inv.qty,
@@ -1702,8 +1890,13 @@ impl<'a> Engine<'a> {
         let untrained_dis: Vec<String> = self.sheet.armor_untrained.iter().map(|a| format!("{a} (not proficient)")).collect();
         let small = matches!(norm(&self.sheet.size).as_str(), "small" | "tiny");
         // weapons in hand: one alone may get Dueling; two light ones, an off-hand attack
-        let one_weapon = ch.inventory.iter().filter(|i| i.equipped && !i.custom).filter_map(|i| lib.item_for(i)).filter(|i| i.weapon.is_some()).count() == 1;
+        // (a bow on the back isn't in a hand: only melee weapons count)
+        let one_weapon = ch.inventory.iter().filter(|i| i.equipped && !i.custom).filter_map(|i| lib.item_for(i)).filter(|i| i.weapon.as_ref().is_some_and(|w| w.kind != "ranged")).count() == 1;
         let mut light: Vec<(usize, String, i32)> = Vec::new();
+        // a hand on a shield is not a hand on the weapon; a versatile weapon
+        // swung with both hands gets a line of its own, after the others
+        let shield_up = self.env.get("shield").unwrap_or(0.0) > 0.0;
+        let mut both_hands: Vec<AttackLine> = Vec::new();
         // the martial arts die (4, 6, 8, 10), 0 without Martial Arts
         let martial_die = self.num("attack.martial_arts", 0).max(0);
         // dice that features add, rolled with the attack: damage with its type, or the attack roll
@@ -1711,7 +1904,7 @@ impl<'a> Engine<'a> {
             keys.iter()
                 .flat_map(|k| extra.get(*k).into_iter().flatten())
                 .filter(|r| !r.text.is_empty() && r.op == ModOp::Add)
-                .map(|r| ExtraDamage { dice: r.text.clone(), damage_type: if crate::creature_book::DAMAGE_TYPES.contains(&norm(&r.kind).as_str()) { norm(&r.kind) } else { String::new() }, source: r.source.clone() })
+                .map(|r| ExtraDamage { dice: r.text.clone(), damage_type: if crate::creature_book::DAMAGE_TYPES.contains(&norm(&r.kind).as_str()) { norm(&r.kind) } else { String::new() }, source: r.source.clone(), on_20: false })
                 .collect()
         };
         let dmg_text = |extra: &[ExtraDamage]| -> Vec<String> { extra.iter().map(|x| format!("+{}{} ({})", x.dice, if x.damage_type.is_empty() { String::new() } else { format!(" {}", x.damage_type) }, x.source)).collect() };
@@ -1720,7 +1913,7 @@ impl<'a> Engine<'a> {
         let to_hit_dice = |ranged: bool| dice_of(&self.resolved, &[if ranged { "attack.ranged" } else { "attack.melee" }, "attack.all"]).into_iter().map(|x| x.dice).collect::<Vec<_>>().join(" + ");
 
         for inv in ch.inventory.iter().filter(|i| i.equipped && !i.custom) {
-            let item = match lib.item_for(inv) {
+            let item = match crate::lingering::worn(lib, ch, inv) {
                 Some(i) => i,
                 None => continue,
             };
@@ -1730,6 +1923,8 @@ impl<'a> Engine<'a> {
             };
             let props: Vec<String> = w.properties.iter().map(|p| norm(p)).collect();
             let ranged = w.kind == "ranged";
+            // a pact weapon: proficient with it, and it counts as magical
+            let pact_blade = !ranged && crate::pacts::is_pact_weapon(inv);
             let finesse = props.iter().any(|p| p == "finesse");
             let thrown = props.iter().any(|p| p == "thrown");
             // Martial Arts: a monk weapon (a shortsword, or a simple melee weapon
@@ -1737,7 +1932,8 @@ impl<'a> Engine<'a> {
             let monk_weapon = martial_die > 0
                 && (norm(&item.id) == "shortsword"
                     || (norm(&w.category) == "simple" && !ranged && !props.iter().any(|p| p == "two_handed" || p == "heavy")));
-            let abil_mod = if ranged && !thrown {
+            // a ranged weapon uses Dexterity, thrown or not (a net, a dart)
+            let abil_mod = if ranged {
                 dex_mod
             } else if finesse || monk_weapon {
                 str_mod.max(dex_mod)
@@ -1751,19 +1947,44 @@ impl<'a> Engine<'a> {
                 || weapon_profs.contains(&norm(&item.id))
                 || weapon_profs.contains(&norm(&item.name))
                 || self.has_grant(&format!("proficiency.weapon.{}", norm(&item.id)))
-                || self.has_grant(&format!("proficiency.weapon.{group}"));
+                || self.has_grant(&format!("proficiency.weapon.{group}"))
+                || pact_blade;
             let (atk_extra, dmg_extra) = if ranged { (atk_ranged, dmg_ranged) } else { (atk_melee, dmg_melee) };
-            let bonus = abil_mod + if proficient { pb } else { 0 } + w.bonus + atk_extra;
+            // magic ammunition in hand: its bonus to hit and to damage
+            let shot = crate::item_use::magic_ammo(lib, ch, &item);
+            // a weapon that deals no damage (a net)
+            let harmless = matches!(w.damage.trim(), "" | "0");
+            let bonus = abil_mod + if proficient { pb } else { 0 } + w.bonus + atk_extra + shot;
             let two_handed = props.iter().any(|p| p == "two_handed");
             let strength = !ranged && abil_mod == str_mod && !(finesse && dex_mod > str_mod) && !(monk_weapon && dex_mod > str_mod);
-            let mut flat = abil_mod + w.bonus + dmg_extra;
+            let mut flat = if harmless { 0 } else { abil_mod + w.bonus + dmg_extra + shot };
             if strength {
                 flat += dmg_strength;
             }
+            let flat_two = flat;
             if !ranged && !two_handed && one_weapon {
                 flat += dmg_one_hand;
             }
+            if harmless {
+                flat = 0;
+            }
             let mut damage = w.damage.clone();
+            // the same weapon in both hands: its larger die, Great Weapon
+            // Fighting's rerolls, and no Dueling
+            let mut damage_two = String::new();
+            if !ranged && !harmless && !two_handed && !w.versatile.trim().is_empty() && one_weapon && !shield_up {
+                let mut d = w.versatile.trim().to_string();
+                if monk_weapon && die_size(&d).is_some_and(|x| x < martial_die) {
+                    d = format!("1d{martial_die}");
+                }
+                if reroll > 0 && d.chars().all(|c| c.is_ascii_digit() || c == 'd') {
+                    d = format!("{d}r{reroll}");
+                }
+                if flat_two != 0 {
+                    d = format!("{d} {} {}", if flat_two > 0 { "+" } else { "-" }, flat_two.abs());
+                }
+                damage_two = d;
+            }
             if monk_weapon && die_size(&damage).is_some_and(|d| d < martial_die) {
                 damage = format!("1d{martial_die}");
             }
@@ -1784,8 +2005,18 @@ impl<'a> Engine<'a> {
             if !w.versatile.is_empty() {
                 notes.push(format!("versatile {}", w.versatile));
             }
-            let extra_damage = if ranged { ranged_dice.clone() } else { melee_dice.clone() };
+            let mut extra_damage = if ranged { ranged_dice.clone() } else { melee_dice.clone() };
+            if pact_blade {
+                notes.push("pact weapon".into());
+                let drink = self.num("damage.pact_weapon", 0);
+                if drink > 0 {
+                    extra_damage.push(ExtraDamage { dice: drink.to_string(), damage_type: "necrotic".into(), source: "Lifedrinker".into(), on_20: false });
+                }
+            }
             notes.extend(dmg_text(&extra_damage));
+            let strikes = crate::item_magic::on_attack(lib, &item, inv);
+            notes.extend(strikes.iter().map(crate::item_magic::say));
+            let item_charges = crate::item_use::charges_of(lib, &item).filter(|_| strikes.iter().any(|s| s.cost > 0)).map(|c| c.max.saturating_sub(inv.spent));
             let attack_dice = to_hit_dice(ranged);
             notes.extend(self.notes_for(if ranged { "attack.ranged" } else { "attack.melee" }));
             notes.extend(self.notes_for("attack.all"));
@@ -1809,6 +2040,9 @@ impl<'a> Engine<'a> {
             if let Some(n) = ammo {
                 notes.push(format!("{n} {}", crate::item_use::plural(&ammo_word, n)));
             }
+            if shot > 0 {
+                notes.push(format!("+{shot} magic ammunition"));
+            }
             let mut disadvantage = untrained_dis.clone();
             if props.iter().any(|p| p == "heavy") && small {
                 disadvantage.push(format!("heavy weapon, {} creature", self.sheet.size));
@@ -1827,16 +2061,34 @@ impl<'a> Engine<'a> {
                 notes,
                 extra_damage,
                 attack_dice,
-                magical: w.bonus != 0 || !item.rarity.trim().is_empty(),
+                magical: w.bonus != 0 || !item.rarity.trim().is_empty() || shot > 0 || pact_blade,
+                pact: pact_blade,
                 crit_range: if crit_range < 20 { crit_range } else { 0 },
                 crit_extra: if ranged { 0 } else { crit_extra },
                 sneak: finesse || ranged,
                 strength,
+                strength_damage: if strength && thrown { dmg_strength } else { 0 },
+                metal: {
+                    let n = format!("{} {}", inv.name, item.name).to_lowercase();
+                    if n.contains("silver") { "silvered".into() } else if n.contains("adamantine") { "adamantine".into() } else { String::new() }
+                },
                 offhand: false,
                 ammo,
                 ammo_word,
                 disadvantage,
+                item: inv.item.clone(),
+                strikes,
+                item_charges,
+                no_hands: if two_handed && shield_up { format!("{} needs two hands, and a shield is in one", item.name) } else { String::new() },
             });
+            if !damage_two.is_empty() {
+                let mut line = self.sheet.attacks.last().cloned().unwrap_or_default();
+                line.name = format!("{} (two hands)", line.name);
+                line.damage = damage_two;
+                line.notes.retain(|n| !n.starts_with("versatile "));
+                line.notes.insert(0, "both hands".into());
+                both_hands.push(line);
+            }
         }
         // two light weapons: the second strikes with a bonus action, without
         // the ability modifier (unless Two-Weapon Fighting)
@@ -1861,6 +2113,8 @@ impl<'a> Engine<'a> {
         };
         self.sheet.attacks.push(AttackLine {
             name: "Unarmed Strike".into(),
+            // Ki-Empowered Strikes: magical against resistance and immunity
+            magical: self.features.iter().any(|(_, f)| f.name == "Ki-Empowered Strikes" || f.works_like == "Ki-Empowered Strikes"),
             crit_range: if crit_range < 20 { crit_range } else { 0 },
             crit_extra,
             strength: martial_die == 0 || str_mod >= dex_mod,
@@ -1876,6 +2130,7 @@ impl<'a> Engine<'a> {
             disadvantage: untrained_dis.clone(),
             ..Default::default()
         });
+        self.sheet.attacks.extend(both_hands);
     }
 }
 
@@ -1940,6 +2195,7 @@ pub fn derive(ch: &Character, lib: &Library) -> Sheet {
         features: Vec::new(),
         casting: Vec::new(),
         cast_into: None,
+        spell_cap: None,
         sheet: Sheet::default(),
     };
     let mut s = engine.run();

@@ -337,15 +337,6 @@ At will: detect evil and good, detect magic, thunderwave
 3/day each: create food and water (can create wine instead of water), tongues, wind walk
 1/day each: conjure elemental (air elemental only), creation, gaseous form, invisibility, major image, plane shift'''
 
-[[creatures.traits]]
-name = "Variant: Genie Powers"
-description = '''
-Genies have a variety of magical capabilities, including spells. A few have even greater powers that allow them to alter their appearance or the nature of reality.
-
-Disguises. Some genies can veil themselves in illusion to pass as other similarly shaped creatures. Such genies can innately cast the disguise self spell at will, often with a longer duration than is normal for that spell. Mightier genies can cast the true polymorph spell one to three times per day, possibly with a longer duration than normal. Such genies can change only their own shape, but a rare few can use the spell on other creatures and objects as well.
-Wishes. The genie power to grant wishes is legendary among mortals. Only the most potent genies, such as those among the nobility, can do so. A particular genie that has this power can grant one to three wishes to a creature that isn't a genie. Once a genie has granted its limit of wishes, it can't grant wishes again for some amount of time (usually 1 year). and cosmic law dictates that the same genie can expend its limit of wishes on a specific creature only once in that creature's existence.
-To be granted a wish, a creature within 60 feet of the genie states a desired effect to it. The genie can then cast the wish spell on the creature's behalf to bring about the effect. Depending on the genie's nature, the genie might try to pervert the intent of the wish by exploiting the wish's poor wording. The perversion of the wording is usually crafted to be to the genie's benefit.'''
-
 [[creatures.actions]]
 name = "Multiattack"
 description = "The djinni makes three scimitar attacks."
@@ -353,7 +344,7 @@ description = "The djinni makes three scimitar attacks."
 [[creatures.actions]]
 name = "Scimitar"
 description = "Melee Weapon Attack: +9 to hit, reach 5 ft., one target. Hit: 12 (2d6 + 5) slashing damage plus 3 (1d6) lightning or thunder damage (djinni's choice)."
-attack = { to_hit = 9, reach = "reach 5 ft., one target", damage = "2d6 + 5", damage_type = "slashing" }
+attack = { to_hit = 9, reach = "reach 5 ft., one target", damage = "2d6 + 5", damage_type = "slashing", extra = "plus 1d6 lightning" }
 
 [[creatures.actions]]
 name = "Create Whirlwind"
@@ -366,7 +357,7 @@ id = "doppelganger"
 name = "Doppelganger"
 size = "Medium"
 kind = "monstrosity (shapechanger)"
-alignment = "unaligned"
+alignment = "neutral"
 ac = 14
 hp = 52
 hp_formula = "8d8 + 16"
@@ -397,7 +388,7 @@ description = "The doppelganger can use its action to polymorph into a Small or 
 
 [[creatures.traits]]
 name = "Ambusher"
-description = "The doppelganger has advantage on attack rolls against any creature it has surprised."
+description = "In the first round of a combat, the doppelganger has advantage on attack rolls against any creature it has surprised."
 
 [[creatures.traits]]
 name = "Surprise Attack"
@@ -726,7 +717,7 @@ The druid is a 4th-level spellcaster. Its spellcasting ability is Wisdom (spell 
 
 [[creatures.actions]]
 name = "Quarterstaff"
-description = "Melee Weapon Attack: +2 to hit (+4 to hit with shillelagh), reach 5 ft., one target. Hit: 3 (1d6) bludgeoning damage, or 6 (1d8 + 2) bludgeoning damage with shillelagh or if wielded with two hands."
+description = "Melee Weapon Attack: +2 to hit (+4 to hit with shillelagh), reach 5 ft., one target. Hit: 3 (1d6) bludgeoning damage, 4 (1d8) bludgeoning damage if wielded with two hands, or 6 (1d8 + 2) bludgeoning damage with shillelagh."
 
 [[creatures]]
 id = "dryad"
@@ -895,10 +886,6 @@ attack = { to_hit = 4, reach = "reach 5 ft., one creature", damage = "1d4 + 2", 
 name = "Blinding Breath (Recharge 6)"
 description = "The mephit exhales a 15-foot cone of blinding dust. Each creature in that area must succeed on a DC 10 Dexterity saving throw or be blinded for 1 minute. A creature can repeat the saving throw at the end of each of its turns, ending the effect on itself on a success."
 
-[[creatures.actions]]
-name = "Variant: Summon Mephits (1/Day)"
-description = "The mephit has a 25 percent chance of summoning 1d4 mephits of its kind. A summoned mephit appears in an unoccupied space within 60 feet of its summoner, acts as an ally of its summoner, and can't summon other mephits. It remains for 1 minute, until it or its summoner dies, or until its summoner dismisses it as an action."
-
 [[creatures]]
 id = "eagle"
 name = "Eagle"
@@ -1020,25 +1007,16 @@ cha = 7
 
 [[creatures.traits]]
 name = "Elemental Demise"
-description = "If the efreeti dies, its body disintegrates in a flash of fire and puff of smoke, leaving behind only equipment the djinni was wearing or carrying."
+description = "If the efreeti dies, its body disintegrates in a flash of fire and puff of smoke, leaving behind only equipment the efreeti was wearing or carrying."
 
 [[creatures.traits]]
 name = "Innate Spellcasting"
 description = '''
-The efreeti's innate spell casting ability is Charisma (spell save DC 15, +7 to hit with spell attacks). It can innately cast the following spells, requiring no material components:
+The efreeti's innate spellcasting ability is Charisma (spell save DC 15, +7 to hit with spell attacks). It can innately cast the following spells, requiring no material components:
 
 At will: detect magic
 3/day each: enlarge/reduce, tongues
 1/day each: conjure elemental (fire elemental only), gaseous form, invisibility, major image, plane shift, wall of fire'''
-
-[[creatures.traits]]
-name = "Variant: Genie Powers"
-description = '''
-Genies have a variety of magical capabilities, including spells. A few have even greater powers that allow them to alter their appearance or the nature of reality.
-
-Disguises. Some genies can veil themselves in illusion to pass as other similarly shaped creatures. Such genies can innately cast the disguise self spell at will, often with a longer duration than is normal for that spell. Mightier genies can cast the true polymorph spell one to three times per day, possibly with a longer duration than normal. Such genies can change only their own shape, but a rare few can use the spell on other creatures and objects as well.
-Wishes. The genie power to grant wishes is legendary among mortals. Only the most potent genies, such as those among the nobility, can do so. A particular genie that has this power can grant one to three wishes to a creature that isn't a genie. Once a genie has granted its limit of wishes, it can't grant wishes again for some amount of time (usually 1 year). and cosmic law dictates that the same genie can expend its limit of wishes on a specific creature only once in that creature's existence.
-To be granted a wish, a creature within 60 feet of the genie states a desired effect to it. The genie can then cast the wish spell on the creature's behalf to bring about the effect. Depending on the genie's nature, the genie might try to pervert the intent of the wish by exploiting the wish's poor wording. The perversion of the wording is usually crafted to be to the genie's benefit.'''
 
 [[creatures.actions]]
 name = "Multiattack"
@@ -1182,16 +1160,12 @@ description = "The erinyes makes three attacks"
 [[creatures.actions]]
 name = "Longsword"
 description = "Melee Weapon Attack: +8 to hit, reach 5 ft., one target. Hit: 8 (1d8 + 4) slashing damage, or 9 (1d10 + 4) slashing damage if used with two hands, plus 13 (3d8) poison damage."
-attack = { to_hit = 8, reach = "reach 5 ft., one target", damage = "1d8 + 4", damage_type = "slashing" }
+attack = { to_hit = 8, reach = "reach 5 ft., one target", damage = "1d8 + 4", damage_type = "slashing", extra = "plus 3d8 poison" }
 
 [[creatures.actions]]
 name = "Longbow"
 description = "Ranged Weapon Attack: +7 to hit, range 150/600 ft., one target. Hit: 7 (1d8 + 3) piercing damage plus 13 (3d8) poison damage, and the target must succeed on a DC 14 Constitution saving throw or be poisoned. The poison lasts until it is removed by the lesser restoration spell or similar magic."
 attack = { to_hit = 7, reach = "range 150/600 ft., one target", damage = "1d8 + 3", damage_type = "piercing", extra = "plus 3d8 poison" }
-
-[[creatures.actions]]
-name = "Variant: Rope of Entanglement"
-description = "Some erinyes carry a rope of entanglement (detailed in the Dungeon Master's Guide). When such an erinyes uses its Multiattack, the erinyes can use the rope in place of two of the attacks."
 
 [[creatures.reactions]]
 name = "Parry"
@@ -1256,12 +1230,7 @@ attack = { to_hit = 4, reach = "reach 5 ft., one target", damage = "2d4 + 2", da
 
 [[creatures.actions]]
 name = "Web (Recharge 5-6)"
-description = "Ranged Weapon Attack: +4 to hit, range 30/60 ft., one Large or smaller creature. Hit: The creature is restrained by webbing. As an action, the restrained creature can make a DC 11 Strength check, escaping from the webbing on a success. The effect ends if the webbing is destroyed. The webbing has AC 10, 5 hit points, vulnerability to fire damage and immunity to bludgeoning, poison, and psychic damage."
-
-[[creatures.actions]]
-name = "Variant: Web Garrote"
-description = "Melee Weapon Attack: +4 to hit, reach 5 ft., one Medium or Small creature against which the ettercap has advantage on the attack roll. Hit: 4 (1d4 + 2) bludgeoning damage, and the target is grappled (escape DC 12). Until this grapple ends, the target can't breathe, and the ettercap has advantage on attack rolls against it."
-attack = { to_hit = 4, reach = "reach 5 ft., one Medium or Small creature against which the ettercap has advantage on the attack roll", damage = "1d4 + 2", damage_type = "bludgeoning" }
+description = "Ranged Weapon Attack: +4 to hit, range 30/60 ft., one Large or smaller creature. Hit: The creature is restrained by webbing. As an action, the restrained creature can make a DC 11 Strength check, escaping from the webbing on a success. The effect also ends if the webbing is destroyed. The webbing has AC 10, 5 hit points, vulnerability to fire damage and immunity to bludgeoning, poison, and psychic damage."
 
 [[creatures]]
 id = "ettin"
@@ -1513,6 +1482,7 @@ attack = { to_hit = 6, reach = "reach 5 ft., one target", damage = "1", damage_t
 
 [[creatures]]
 id = "flying_sword"
+speed_note = "hover"
 name = "Flying Sword"
 size = "Small"
 kind = "construct"
@@ -1565,7 +1535,7 @@ ac = 11
 hp = 1
 hp_formula = "1d4 - 1"
 cr = "0"
-xp = 10
+xp = 0
 senses = ["darkvision 30 ft.", "passive Perception 11"]
 description = "A frog has no effective attacks. It feeds on small insects and typically dwells near water, in trees, or underground. The frog's statistics can also be used to represent a toad."
 

@@ -1268,6 +1268,7 @@ dependencies = [
  "dnd-server",
  "eframe",
  "egui",
+ "flate2",
  "hound",
  "image",
  "lewton",
@@ -1278,6 +1279,7 @@ dependencies = [
  "serde_json",
  "tokenizers",
  "toml",
+ "ttf-parser",
 ]
 
 [[package]]

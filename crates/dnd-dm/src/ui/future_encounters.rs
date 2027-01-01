@@ -24,6 +24,15 @@ pub struct FutureState {
     without_party: bool,
 }
 
+impl FutureState {
+    /// Open one, asking what happens to the current one when `ask`.
+    pub fn open(&mut self, index: usize, ask: bool) {
+        self.pick = index;
+        self.asking = ask;
+        self.deleting = false;
+    }
+}
+
 fn name_of(e: &Encounter) -> &str {
     if e.name.trim().is_empty() {
         "(no name)"
@@ -42,7 +51,7 @@ enum Do {
 pub fn show(ui: &mut egui::Ui, st: &mut EncounterState, w: &mut World) {
     let f = &mut st.later;
     f.pick = f.pick.min(w.campaign.future.len().saturating_sub(1));
-    let levels: Vec<u32> = w.campaign.characters.iter().map(|c| c.total_level().max(1)).collect();
+    let levels = w.party_levels();
     egui::SidePanel::left("future_list").resizable(true).default_width(240.0).show_inside(ui, |ui| {
         ui.label("New encounter");
         let typed = ui.add(theme::line_edit(&mut f.new_name).hint_text("its name").desired_width(f32::INFINITY));
@@ -65,7 +74,7 @@ pub fn show(ui: &mut egui::Ui, st: &mut EncounterState, w: &mut World) {
                         (f.asking, f.deleting) = (false, false);
                     }
                     let n = e.combatants.len();
-                    let hard = if levels.is_empty() || n == 0 { String::new() } else { format!(" · {}", w.difficulty_of(e, &levels).0.rating.label()) };
+                    let hard = if levels.is_empty() || n == 0 { String::new() } else { w.difficulty_of(e, &levels).0.rating.map(|r| format!(" · {}", r.label())).unwrap_or_default() };
                     ui.label(theme::muted(format!("{n} creature{}{hard}", if n == 1 { "" } else { "s" })).small());
                 });
             }

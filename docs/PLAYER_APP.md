@@ -27,7 +27,8 @@ testing). It talks to the DM's `dnd-dm` server over Wi-Fi and shares
   (`store.rs`); the character draft is one per device and can be sent to
   whichever game is joined next.
 - **Make your own character** between sessions: species, class, subclass,
-  background, ability scores (standard array, point buy or server-rolled),
+  background, ability scores (set by hand or server-rolled; a standard array
+  and point buy when a book in the DM's homebrew has them),
   skills, class choices (fighting style, invocations…), feats, starting gear,
   spells, and personality traits, ideals, bonds and flaws suggested by your
   background (tap one to use it, or roll). Every pick has an (i) that
@@ -277,6 +278,11 @@ on another machine has to be uninstalled first (or copy that machine's
   tab (only the books turned on) and takes its shape; the sheet and attacks
   are the beast's, a card at the top of Combat says how long is left, and
   *Change back* returns them to their own hit points.
+- **Creatures you call**: a spell or item that brings creatures opens a
+  list to pick from, then a tap on the map says where they appear. Each has a
+  card on the Combat tab, and on its turn you move it and roll for it.
+- **Another shape**: Polymorph and its like ask which creature your target
+  becomes. While you are in one, the sheet is the creature's.
 - **Metamagic and Sculpt Spells**: a sorcerer's options that fit a spell
   show on its card and under the map while aiming, with their cost in
   sorcery points; Careful Spell asks who it shields. An evoker unticks the

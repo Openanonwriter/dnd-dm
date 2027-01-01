@@ -18,7 +18,12 @@ pub struct Rng {
 struct Script {
     given: std::collections::VecDeque<u32>,
     asked: Option<Ask>,
+    /// The character whose player rolls them; `None`: the DM.
+    player: Option<String>,
 }
+
+/// See [`Rng::set_aside`].
+pub(crate) struct Held(Option<Script>);
 
 /// A roll the DM is asked to make by hand: `count` dice of `sides` sides
 /// (their total, when more than one), for `about`.
@@ -120,8 +125,48 @@ impl Rng {
 
     /// From now on, dice are the numbers given here, in order (Manual).
     pub fn script(&mut self, given: Vec<u32>) {
-        self.script = Some(Script { given: given.into(), asked: None });
+        self.script = Some(Script { given: given.into(), asked: None, player: None });
         self.about.clear();
+    }
+
+    /// The dice given are this character's player's: a monster's are still
+    /// rolled here.
+    pub(crate) fn script_is_players(&mut self, character: &str) {
+        if let Some(s) = self.script.as_mut() {
+            s.player = Some(character.to_string());
+        }
+    }
+
+    /// Whose player rolls the dice now, if a player does.
+    pub(crate) fn player(&self) -> Option<&str> {
+        self.script.as_ref()?.player.as_deref()
+    }
+
+    /// Where the app's own dice stand, to roll the same again.
+    pub(crate) fn state(&self) -> [u64; 4] {
+        self.s
+    }
+
+    pub(crate) fn back_to(&mut self, s: [u64; 4]) {
+        self.s = s;
+    }
+
+    /// Dice that aren't theirs to roll, in the middle of a player's own: the
+    /// app rolls them.
+    pub fn aside<R>(&mut self, roll: impl FnOnce(&mut Rng) -> R) -> R {
+        let held = self.set_aside();
+        let out = roll(self);
+        self.take_up(held);
+        out
+    }
+
+    /// The dice typed in, put down for a while ([`Rng::take_up`]).
+    pub(crate) fn set_aside(&mut self) -> Held {
+        Held(self.script.take())
+    }
+
+    pub(crate) fn take_up(&mut self, held: Held) {
+        self.script = held.0;
     }
 
     /// Back to rolling by itself. Returns the first roll there was no number

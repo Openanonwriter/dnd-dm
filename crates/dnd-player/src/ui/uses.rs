@@ -5,7 +5,7 @@
 use crate::app::PlayerApp;
 use crate::client::Cmd;
 use crate::theme;
-use dnd_core::features::{font_cost, pool_of, use_kind_on, UseKind};
+use dnd_core::features::{font_cost, pool_of, use_choices, use_kind_on, use_pool, UseKind};
 use dnd_core::sheet::Sheet;
 
 /// Who the chosen target is: its id and name; yourself without one.
@@ -33,16 +33,61 @@ pub fn use_row(app: &mut PlayerApp, ui: &mut egui::Ui, s: &Sheet, feature: &str)
     }
     let Some(kind) = use_kind_on(s, feature) else { return };
     let Some(ch) = app.character.as_ref() else { return };
-    let Some((pool, max)) = pool_of(s, feature) else { return };
-    let left = max.saturating_sub(ch.uses.get(&pool).copied().unwrap_or(0));
+    let Some((pool, max, cost)) = use_pool(s, feature) else { return };
+    // (nothing to run out: always there)
+    let left = if cost == 0 { u32::MAX } else { max.saturating_sub(ch.uses.get(&pool).copied().unwrap_or(0)) };
     let me = ch.name.clone();
     let chosen = target(app);
+    let like = dnd_core::passives::like(s, feature);
+    let all: Vec<(String, String)> = app.encounter.as_ref().map(|e| app.targets.iter().filter_map(|id| e.combatants.iter().find(|c| &c.id == id).map(|c| (c.id.clone(), c.name.clone()))).collect()).unwrap_or_default();
     let mut todo: Option<(String, u32, String)> = None;
     ui.horizontal_wrapped(|ui| {
-        let some = left > 0;
+        let some = left >= cost.max(1) || cost == 0;
         match kind {
             // its own row (wild_shape below)
             UseKind::Shape => {}
+            UseKind::Choice if use_choices(&like).len() > 6 => {
+                ui.add_enabled_ui(some, |ui| {
+                    ui.menu_button(format!("{feature}…"), |ui| {
+                        egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+                            for (choice, label) in use_choices(&like) {
+                                if ui.button(label).clicked() {
+                                    todo = Some((String::new(), 0, choice));
+                                    ui.close_menu();
+                                }
+                            }
+                        });
+                    });
+                });
+            }
+            UseKind::Choice => {
+                for (choice, label) in use_choices(&like) {
+                    // a slot they still have
+                    let free = like != "Primeval Awareness" || choice.parse::<usize>().is_ok_and(|l| s.spell_slots_used.get(l - 1).copied().unwrap_or(0) < s.spell_slots.get(l - 1).copied().unwrap_or(0));
+                    if free && ui.add_enabled(some, egui::Button::new(label)).on_disabled_hover_text("Not enough left").clicked() {
+                        todo = Some((String::new(), 0, choice));
+                    }
+                }
+            }
+            UseKind::Share => {
+                let most = 5 * ch.class_level("cleric");
+                let who: Vec<(String, String)> = if all.is_empty() { vec![(String::new(), "yourself".to_string())] } else { all.clone() };
+                let key = ui.id().with("share");
+                let mut points: Vec<u32> = ui.data_mut(|d| d.get_temp::<Vec<u32>>(key)).unwrap_or_default();
+                points.resize(who.len(), 0);
+                for (i, (_, name)) in who.iter().enumerate() {
+                    ui.label(name);
+                    ui.add(egui::DragValue::new(&mut points[i]).range(0..=most).suffix(" hp"));
+                }
+                let sum: u32 = points.iter().sum();
+                ui.label(theme::muted(format!("{sum} of {most} · no one above half their hit points · pick targets to share it")).small());
+                if ui.add_enabled(some && sum > 0 && sum <= most, theme::primary("Restore")).clicked() {
+                    let choice = who.iter().zip(&points).filter(|(_, n)| **n > 0).map(|((id, _), n)| format!("{id}={n}")).collect::<Vec<_>>().join(",");
+                    todo = Some((String::new(), 0, choice));
+                    points.clear();
+                }
+                ui.data_mut(|d| d.insert_temp(key, points));
+            }
             UseKind::Plain => {
                 if ui.add_enabled(some, theme::primary("Use")).on_disabled_hover_text("None left until you rest").clicked() {
                     todo = Some((String::new(), 0, String::new()));
@@ -51,7 +96,8 @@ pub fn use_row(app: &mut PlayerApp, ui: &mut egui::Ui, s: &Sheet, feature: &str)
             UseKind::Ally => {
                 let other = chosen.as_ref().filter(|(_, n)| *n != me);
                 let label = match other {
-                    Some((_, n)) => format!("Give to {n}"),
+                    Some((_, n)) if like == "Bardic Inspiration" => format!("Give to {n}"),
+                    Some((_, n)) => format!("Use on {n}"),
                     None => "Pick someone as the target".to_string(),
                 };
                 if ui.add_enabled(some && other.is_some(), theme::primary(&label)).clicked() {
@@ -273,6 +319,7 @@ fn effect_row(app: &mut PlayerApp, ui: &mut egui::Ui, s: &Sheet, feature: &str) 
     match (area && on_map, me, app.map.as_ref()) {
         (true, Some(me), Some(map)) => {
             app.cast_item.clear();
+            app.deed_aim = None;
             app.map_ui.aiming = Some(dnd_mapview::aim::Aiming::new(&sp, 0, &me, map, targets.first().map(String::as_str)));
             app.tab = crate::app::Tab::Party;
         }

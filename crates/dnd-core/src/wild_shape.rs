@@ -24,6 +24,15 @@ pub struct WildShape {
     pub own_hp: i32,
     /// Hours left in the shape; rests count them down.
     pub hours_left: u32,
+    /// The spell that gave the shape; empty for Wild Shape itself.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub spell: String,
+    /// Everything about them is the creature's: none of their own training.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub full: bool,
+    /// But the mind is their own (Intelligence, Wisdom, Charisma).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mind: bool,
 }
 
 /// What the sheet says about a beast shape the druid is in.
@@ -35,6 +44,9 @@ pub struct BeastForm {
     /// Beast Spells (18th level): spells can still be cast.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub can_cast: bool,
+    /// The spell that gave it; empty for Wild Shape.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub spell: String,
 }
 
 /// A beast the druid's Wild Shape can take.
@@ -98,6 +110,7 @@ fn beast_attacks(b: &Creature) -> Vec<AttackLine> {
                 damage_type: a.damage_type.clone(),
                 range: reach.describe(),
                 reach,
+                extra_damage: a.extra_dice().into_iter().map(|(dice, damage_type)| crate::sheet::ExtraDamage { dice, damage_type, source: b.name.clone(), on_20: false }).collect(),
                 notes: if a.extra.is_empty() { vec![format!("beast form: {}", b.name)] } else { vec![a.extra.clone()] },
                 ..Default::default()
             })
@@ -119,8 +132,8 @@ pub fn shape_sheet(s: &mut Sheet, ch: &Character, lib: &Library) {
     };
     let old = s.abilities;
     let delta = |k: &str| b.abilities.modifier(k) - old.modifier(k);
-    let body = ["str", "dex", "con"];
-    for k in body {
+    let body: &[&str] = if ws.full && !ws.mind { &["str", "dex", "con", "int", "wis", "cha"] } else { &["str", "dex", "con"] };
+    for &k in body {
         s.abilities.set(k, b.abilities.get(k).unwrap_or(10));
         s.ability_mods.insert(k.to_string(), b.abilities.modifier(k));
     }
@@ -151,6 +164,25 @@ pub fn shape_sheet(s: &mut Sheet, ch: &Character, lib: &Library) {
         }
     }
     s.initiative += delta("dex");
+    if ws.full {
+        // nothing of their own training: the creature's numbers alone
+        for line in s.saves.iter_mut() {
+            line.bonus = if body.contains(&line.key.as_str()) { b.save_bonus(&line.key) } else { old.modifier(&line.key).max(b.saves.get(&line.key).copied().unwrap_or(i32::MIN)) };
+        }
+        for line in s.skills.iter_mut() {
+            line.bonus = b.skills.get(&line.key).copied().unwrap_or_else(|| s.abilities.modifier(&line.ability));
+        }
+        for (k, v) in s.checks.iter_mut() {
+            *v = s.abilities.modifier(k);
+        }
+        s.initiative = b.abilities.modifier("dex");
+        let skill = |s: &Sheet, k: &str| 10 + s.skills.iter().find(|x| x.key == k).map_or(0, |x| x.bonus);
+        (s.passive_perception, s.passive_investigation, s.passive_insight) = (skill(s, "perception"), skill(s, "investigation"), skill(s, "insight"));
+        s.features.clear();
+        s.damage_resistances.clear();
+        s.damage_immunities.clear();
+        s.damage_vulnerabilities.clear();
+    }
     s.ac = b.ac;
     s.ac_breakdown = format!("{} in beast form{}", b.name, if b.ac_note.is_empty() { String::new() } else { format!(" ({})", b.ac_note) });
     s.hp_max = ws.hp_max.max(1);
@@ -173,7 +205,7 @@ pub fn shape_sheet(s: &mut Sheet, ch: &Character, lib: &Library) {
     for t in &b.traits {
         s.features.push(FeatureLine { name: t.name.clone(), source: format!("Beast form: {}", b.name), description: t.description.clone(), ..Default::default() });
     }
-    s.beast_form = Some(BeastForm { id: b.id.clone(), name: b.name.clone(), hours_left: ws.hours_left, can_cast: crate::passives::has(s, "Beast Spells") });
+    s.beast_form = Some(BeastForm { id: b.id.clone(), name: b.name.clone(), hours_left: ws.hours_left, can_cast: if ws.spell.is_empty() { crate::passives::has(s, "Beast Spells") } else { !ws.full }, spell: ws.spell.clone() });
 }
 
 impl World {
@@ -204,6 +236,9 @@ impl World {
         if !unlimited && self.uses_left(character, "Wild Shape") == 0 {
             return Err("no Wild Shape left: it comes back with a short or long rest".into());
         }
+        if ch.wild_shape.as_ref().is_some_and(|w| !w.spell.is_empty()) {
+            return Err("a spell has you in another shape".into());
+        }
         // a new shape from an old one: the druid's own hit points stay the ones to go back to
         let own_hp = ch.wild_shape.as_ref().map(|w| w.own_hp).unwrap_or(ch.hp.current);
         let hours = hours(druid);
@@ -211,7 +246,7 @@ impl World {
             self.spend_use(character, "Wild Shape", 1);
         }
         if let Some(c) = self.campaign.character_mut(character) {
-            c.wild_shape = Some(WildShape { beast: b.id.clone(), name: b.name.clone(), hp_max: b.hp, own_hp, hours_left: hours });
+            c.wild_shape = Some(WildShape { beast: b.id.clone(), name: b.name.clone(), hp_max: b.hp, own_hp, hours_left: hours, ..Default::default() });
             c.hp.current = b.hp;
         }
         self.sync_combatant_from_pc(character);
@@ -228,6 +263,10 @@ impl World {
         c.hp.current = ws.own_hp;
         let name = c.name.clone();
         self.sync_combatant_from_pc(character);
+        // a spell's shape takes the spell with it
+        if let Some(cid) = self.pc_combatant(character).filter(|_| !ws.spell.is_empty()) {
+            self.shape_effect_over(&cid);
+        }
         self.touch();
         let why = if why.is_empty() { String::new() } else { format!(" ({why})") };
         Some(format!("{name} changes back from a {}{why}", ws.name))
@@ -254,7 +293,7 @@ impl World {
     /// Out of the shape when the druid can't keep it: unconscious or dead.
     /// Runs with every change.
     pub(crate) fn settle_shapes(&mut self) {
-        let falling: Vec<String> = self.campaign.characters.iter().filter(|c| c.wild_shape.is_some() && (c.is_dead() || c.conditions.iter().any(|x| x == "unconscious"))).map(|c| c.id.clone()).collect();
+        let falling: Vec<String> = self.campaign.characters.iter().filter(|c| c.wild_shape.as_ref().is_some_and(|w| w.spell.is_empty()) && (c.is_dead() || c.conditions.iter().any(|x| x == "unconscious"))).map(|c| c.id.clone()).collect();
         for id in falling {
             if let Some(l) = self.revert_shape(&id, "unconscious") {
                 self.campaign.log(l);
@@ -266,7 +305,7 @@ impl World {
     /// eight. The line when the shape ended.
     pub(crate) fn rest_in_shape(&mut self, character: &str, long: bool) -> Option<String> {
         let c = self.campaign.character_mut(character)?;
-        let ws = c.wild_shape.as_mut()?;
+        let ws = c.wild_shape.as_mut().filter(|w| w.spell.is_empty())?;
         let pass = if long { 8 } else { 1 };
         if ws.hours_left > pass {
             ws.hours_left -= pass;

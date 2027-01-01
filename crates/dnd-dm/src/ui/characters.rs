@@ -553,10 +553,14 @@ fn build_tab(ui: &mut egui::Ui, ch: &mut Character, lib: &Library, off: &[String
         dnd_mapview::help::term(ui, "ability_method");
         egui::ComboBox::from_id_salt("abmethod").selected_text(if ch.ability_method.is_empty() { "manual" } else { &ch.ability_method }).show_ui(ui, |ui| {
             for m in ["point_buy", "standard_array", "rolled", "manual"] {
+                // a point-buy table comes from a book
+                if m == "point_buy" && lib.rules.point_buy.costs.is_empty() {
+                    continue;
+                }
                 ui.selectable_value(&mut ch.ability_method, m.to_string(), m);
             }
         });
-        if ui.button("Apply standard array").clicked() {
+        if !lib.rules.standard_array.is_empty() && ui.button("Apply standard array").clicked() {
             let a = &lib.rules.standard_array;
             let get = |i: usize| a.get(i).copied().unwrap_or(10);
             ch.base_abilities = Abilities { str: get(0), dex: get(1), con: get(2), int: get(3), wis: get(4), cha: get(5) };
@@ -1331,6 +1335,20 @@ fn inventory_tab(ui: &mut egui::Ui, ch: &mut Character, lib: &Library, st: &mut 
                     if inv.dawn {
                         ui.label("☀").on_hover_text(format!("A dawn has come: {} charges are owed. The player rolls them on their phone, or set them here.", x.regain));
                     }
+                }
+                // powers used until a dawn, and what is switched on
+                for c in x.casts.iter().filter(|c| c.used) {
+                    if ui.small_button(format!("{} used", c.name)).on_hover_text(format!("{}. Press to give it back now.", c.limit)).clicked() {
+                        inv.used.remove(&c.spell);
+                    }
+                }
+                if let Some(k) = inv.used.keys().find(|k| k.starts_with("hit:")).cloned() {
+                    if ui.small_button(format!("{} used", k.trim_start_matches("hit:"))).on_hover_text("Back at dawn. Press to give it back now.").clicked() {
+                        inv.used.remove(&k);
+                    }
+                }
+                if x.switch {
+                    ui.checkbox(&mut inv.lit, "on").on_hover_text("Switched on: its flames or its light. The light shows on the map.");
                 }
                 if let Some(n) = x.ammo {
                     ui.label(egui::RichText::new(format!("{n} left")).weak());

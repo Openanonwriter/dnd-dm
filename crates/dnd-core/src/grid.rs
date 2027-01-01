@@ -98,7 +98,32 @@ pub fn cells_in_sphere(center: Pos, radius_ft: u32, feet_per_square: u32, rule: 
     v
 }
 
+/// A sphere whose point of origin is a grid intersection: the top-left
+/// corner of `corner`. A 20-foot radius is 8 squares across (40 feet), not
+/// the 9 a sphere centred on a square would cover.
+pub fn cells_in_sphere_at_corner(corner: Pos, radius_ft: u32, feet_per_square: u32, rule: DistanceRule) -> Vec<Pos> {
+    let r = (radius_ft / feet_per_square.max(1)).max(1) as i32;
+    let mut v = Vec::new();
+    for y in (corner.y - r)..(corner.y + r) {
+        for x in (corner.x - r)..(corner.x + r) {
+            // how many squares out from the point, 1 for those touching it
+            let k = |at: i32, c: i32| if at >= c { at - c + 1 } else { c - at };
+            let (kx, ky) = (k(x, corner.x), k(y, corner.y));
+            let inside = match rule {
+                DistanceRule::Chebyshev => true,
+                DistanceRule::Alternating => distance_squares(Pos::new(0, 0), Pos::new(kx - 1, ky - 1), rule) + 1.0 <= r as f64 + 1e-9,
+                DistanceRule::Euclidean => ((kx as f64 - 0.5).powi(2) + (ky as f64 - 0.5).powi(2)).sqrt() <= r as f64 + 1e-9,
+            };
+            if inside {
+                v.push(Pos::new(x, y));
+            }
+        }
+    }
+    v
+}
+
 /// Squares of a cube whose top-left corner is `origin`.
+
 pub fn cells_in_cube(origin: Pos, size_ft: u32, feet_per_square: u32) -> Vec<Pos> {
     footprint(origin, (size_ft / feet_per_square.max(1)).max(1))
 }
@@ -141,7 +166,8 @@ pub fn cells_in_cone(origin: Pos, dir: (f64, f64), length_ft: u32, feet_per_squa
             let vy = (y - origin.y) as f64;
             let along = vx * ux + vy * uy;
             let across = (vx * uy - vy * ux).abs();
-            if along > 0.0 && along <= len + 1e-9 && across <= along / 2.0 + 0.5 {
+            // as wide at a point as that point is far: half of it to each side
+            if along > 0.0 && along <= len + 1e-9 && across <= along / 2.0 + 1e-9 {
                 v.push(Pos::new(x, y));
             }
         }

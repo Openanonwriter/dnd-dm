@@ -18,8 +18,19 @@ pub mod builder;
 pub mod action_economy;
 pub mod classic_sheet;
 pub mod export;
+pub mod creature_actions;
 pub mod creature_book;
+pub mod creature_lairs;
+pub mod creature_links;
+pub mod creature_ties;
+pub mod creature_list;
+pub mod creature_lore;
 pub mod creature_numbers;
+pub mod creature_slots;
+pub mod creature_summons;
+pub mod calling;
+pub mod companions;
+pub mod creature_templates;
 pub mod creature_traits;
 pub mod describe;
 pub mod difficulty;
@@ -30,7 +41,10 @@ pub mod grid;
 pub mod levelup;
 pub mod scenes;
 pub mod library;
+pub mod lingering;
+pub mod sight;
 pub mod wikilinks;
+pub mod works_with;
 pub mod mapgen;
 pub mod model;
 pub mod play;
@@ -49,13 +63,23 @@ pub mod feature_effects;
 pub mod feature_review;
 pub mod features;
 pub mod item_use;
+pub mod class_features;
+pub mod counter;
+pub mod scrolls;
+pub mod wilds;
 pub mod class_options;
+pub mod shapes;
 pub mod wild_shape;
 pub mod areas;
 pub mod components;
 pub mod conditions;
 pub mod grapple;
+pub mod creature_riders;
+pub mod swallow;
+pub mod rage;
+pub mod turn_budget;
 pub mod unseen;
+pub mod pacts;
 pub mod passives;
 pub mod table_map;
 pub mod tarot;
@@ -63,9 +87,16 @@ pub mod treasure;
 pub mod traps;
 pub mod weather;
 pub mod downtime;
+pub mod item_magic;
 pub mod item_power;
 pub mod higher_start;
 pub mod loyalty;
+pub mod sidekicks;
+pub mod xp_box;
+pub mod guide;
+pub mod own_guides;
+pub mod modules;
+pub mod sidekick_play;
 pub mod optional_rules;
 pub mod tools;
 pub mod triggers;
@@ -84,6 +115,7 @@ pub mod tokens;
 pub mod audio;
 pub mod soundboard;
 pub mod view;
+pub mod voices;
 pub mod vision;
 
 pub use library::Library;
@@ -91,14 +123,12 @@ pub use model::*;
 pub use rng::Rng;
 pub use sheet::{derive, Sheet};
 
-/// The attribution statements Wizards of the Coast asks for, word for word
-/// from the legal page of each SRD document. The base pack (`content/`) uses
-/// material from both, so anything that ships it shows both, and no other
+/// The attribution statement Wizards of the Coast asks for, word for word
+/// from the legal page of the SRD 5.1. The base pack (`content/`) uses
+/// material from it alone, so anything that ships it shows this, and no other
 /// attribution to Wizards. `content/pack.toml` carries the same text (a test
 /// keeps them equal).
-pub const SRD_ATTRIBUTION: &str = "This work includes material taken from the System Reference Document 5.1 (“SRD 5.1”) by Wizards of the Coast LLC and available at https://dnd.wizards.com/resources/systems-reference-document. The SRD 5.1 is licensed under the Creative Commons Attribution 4.0 International License available at https://creativecommons.org/licenses/by/4.0/legalcode.
-
-This work includes material from the System Reference Document 5.2.1 (“SRD 5.2.1”) by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode.";
+pub const SRD_ATTRIBUTION: &str = "This work includes material taken from the System Reference Document 5.1 (“SRD 5.1”) by Wizards of the Coast LLC and available at https://dnd.wizards.com/resources/systems-reference-document. The SRD 5.1 is licensed under the Creative Commons Attribution 4.0 International License available at https://creativecommons.org/licenses/by/4.0/legalcode.";
 
 /// Everything the DM app and the server share: loaded content plus the
 /// current campaign.
@@ -129,11 +159,34 @@ pub struct World {
     /// The folder the settings are in, when the app knows it (not saved):
     /// pictures shared with players come from it.
     pub settings_dir: Option<std::path::PathBuf>,
+    /// The DM's guides that belong to no campaign (each saved in a folder of
+    /// its own), and the folder they are in (see [`own_guides`]).
+    pub guides: Vec<own_guides::OwnGuide>,
+    pub guides_dir: Option<std::path::PathBuf>,
+    /// The folder of the guide in hand, while it isn't the campaign's.
+    pub guide_folder: Option<std::path::PathBuf>,
+    /// A setting other than the open one, read for a guide that is for it.
+    pub other_setting: Option<(String, Option<setting::Setting>)>,
     /// The spells that just went off, for the apps to animate (not saved;
     /// see [`spellfx`]).
     pub effects: Vec<spellfx::Shot>,
     /// The damage being dealt is a critical hit's (Undead Fortitude).
     pub crit_now: bool,
+    /// The weapon striking now is silvered or adamantine ("silvered", "adamantine"; empty: neither).
+    pub metal_now: String,
+    /// What is dealing damage now is a spell.
+    pub spell_now: bool,
+    /// The attack being made is an opportunity attack (Escape the Horde).
+    pub opportunity_now: bool,
+    /// Who is dealing damage now is of good alignment (a rakshasa's weakness).
+    pub good_now: bool,
+    /// A spell being cast that may still be countered (see [`counter`]).
+    pub held_cast: Option<counter::HeldCast>,
+    /// 0: a casting may be held; 1: it goes through; 2: it was countered.
+    pub cast_gate: u8,
+    /// The spell cast last and the slot it was cast with: what it leaves
+    /// on creatures remembers that level (Dispel Magic).
+    pub cast_level: (String, u32),
 }
 
 /// A picture the DM shows the table: an NPC's portrait, a handout.
@@ -279,7 +332,7 @@ pub const PRESENCE_WINDOW: std::time::Duration = std::time::Duration::from_secs(
 impl World {
     pub fn new(content_dirs: Vec<std::path::PathBuf>) -> Self {
         let library = Library::load_packs(&content_dirs);
-        Self { library, campaign: Campaign::new("New Campaign"), setting: None, content_dirs, rng: Rng::from_time(), revision: 1, presence: Default::default(), roster: Vec::new(), shown: None, save_dir: None, portraits_dir: None, settings_dir: None, effects: Vec::new(), crit_now: false }
+        Self { library, campaign: Campaign::new("New Campaign"), setting: None, content_dirs, rng: Rng::from_time(), revision: 1, metal_now: String::new(), spell_now: false, opportunity_now: false, good_now: false, presence: Default::default(), roster: Vec::new(), shown: None, save_dir: None, portraits_dir: None, settings_dir: None, guides: Vec::new(), guides_dir: None, guide_folder: None, other_setting: None, effects: Vec::new(), crit_now: false, held_cast: None, cast_gate: 0, cast_level: (String::new(), 0) }
     }
 
     /// Note that a player device is alive right now.
@@ -293,6 +346,8 @@ impl World {
 
     pub fn reload_content(&mut self) {
         self.library = Library::load_packs(&self.content_dirs);
+        self.know_called();
+        self.rebuild_sidekicks();
         self.touch();
     }
 
@@ -300,11 +355,14 @@ impl World {
         self.settle_death_saves();
         self.settle_shapes();
         self.settle_grapples();
+        self.settle_swallowed();
         self.settle_desk();
         self.settle_spells();
         self.settle_auras();
         self.settle_conditions();
         self.settle_effects();
+        self.settle_sidekicks();
+        self.settle_companions();
         self.revision += 1;
     }
 
@@ -426,6 +484,7 @@ impl World {
             size: c.size.clone(),
             initiative: 0,
             damage_threshold: c.damage_threshold(),
+            conditions: if creature_traits::always_invisible(c) { vec!["invisible".into()] } else { Vec::new() },
             ..Default::default()
         })
     }
@@ -532,20 +591,36 @@ impl World {
     /// instead of rolled here. When it needs a die there is no number for
     /// yet, everything it did is put back and that die is returned.
     pub fn with_dice<R>(&mut self, given: &[u32], act: impl FnOnce(&mut World) -> R) -> Result<R, rng::Ask> {
+        self.with_dice_of(None, given, act)
+    }
+
+    /// The same with the dice a character's player rolled: they are asked
+    /// for their own only, and the monsters' are rolled here.
+    pub fn with_player_dice<R>(&mut self, character: &str, given: &[u32], act: impl FnOnce(&mut World) -> R) -> Result<R, rng::Ask> {
+        self.with_dice_of(Some(character), given, act)
+    }
+
+    fn with_dice_of<R>(&mut self, player: Option<&str>, given: &[u32], act: impl FnOnce(&mut World) -> R) -> Result<R, rng::Ask> {
         let saved = (self.campaign.clone(), self.roster.clone(), self.revision, self.effects.clone());
+        let state = self.rng.state();
         self.rng.script(given.to_vec());
+        if let Some(p) = player {
+            self.rng.script_is_players(p);
+        }
         let out = act(self);
         match self.rng.end_script() {
             None => Ok(out),
             Some(ask) => {
                 (self.campaign, self.roster, self.revision, self.effects) = saved;
+                // what the app rolled in between comes up the same next time
+                self.rng.back_to(state);
                 Err(ask)
             }
         }
     }
 
-    /// How hard the fight being set up is (2014 rules): the player characters
-    /// in it against its creatures. The second number counts the creatures
+    /// How hard the fight being set up is: the player characters in it
+    /// against its creatures, rated when a book's table is loaded. The second number counts the creatures
     /// that couldn't be weighed (typed in by hand, or without XP or CR).
     pub fn encounter_difficulty(&self) -> (difficulty::Assessment, usize) {
         self.difficulty_of(&self.campaign.encounter, &[])
@@ -557,17 +632,24 @@ impl World {
         let mut levels = levels.to_vec();
         let mut xp = Vec::new();
         let mut unknown = 0;
-        for c in &encounter.combatants {
+        let at_home = |id: &str| encounter.combatants.iter().any(|c| c.lair_of() == Some(id));
+        // a sidekick counts as one of the characters, but takes no XP
+        let before = levels.len();
+        levels.extend(encounter.combatants.iter().filter_map(|c| self.sidekick(c.summoned.as_ref()?.kept.checked_sub(sidekicks::KEPT)?)).map(|s| s.level.max(1)));
+        let sidekicks = levels.len() - before;
+        for c in encounter.combatants.iter().filter(|c| c.lair_of().is_none() && (!c.with_party() || matches!(c.kind, CombatantKind::Pc { .. }))) {
             match &c.kind {
                 CombatantKind::Pc { id } => levels.push(self.campaign.character(id).map(|ch| ch.total_level()).unwrap_or(1).max(1)),
-                CombatantKind::Creature { template } => match self.library.creatures.get(template).map(|cr| if cr.xp > 0 { cr.xp } else { difficulty::xp_for_cr(&cr.cr) }) {
+                CombatantKind::Creature { template } => match self.creature_xp(template, at_home(&c.id)) {
                     Some(x) if x > 0 => xp.push(x),
                     _ => unknown += 1,
                 },
                 CombatantKind::Custom => unknown += 1,
             }
         }
-        (difficulty::assess(&levels, &xp), unknown)
+        let mut a = difficulty::assess(self.library.difficulty.as_ref(), &levels, &xp);
+        a.share = a.xp.checked_div((levels.len() - sidekicks) as u32).unwrap_or(0);
+        (a, unknown)
     }
 
     /// Roll a formula with the world RNG.
@@ -578,10 +660,27 @@ impl World {
 
     /// Roll initiative for every combatant that is at 0.
     pub fn roll_initiative(&mut self, only_zero: bool) {
+        self.roll_initiative_but(only_zero, None);
+    }
+
+    /// [`Self::roll_initiative`] for everyone but this one. In the middle of
+    /// a fight the turn stays with whoever has it.
+    pub(crate) fn roll_initiative_but(&mut self, only_zero: bool, but: Option<&str>) {
+        let now = self.campaign.encounter.current().filter(|_| self.campaign.encounter.active).map(|c| c.id.clone());
         let mut rolls = Vec::new();
+        let mut groups: Vec<(String, u64)> = Vec::new();
         for c in &self.campaign.encounter.combatants {
-            if only_zero && c.initiative != 0 {
+            // a trap and a lair have their own counts
+            if !c.trap.is_empty() || (only_zero && c.initiative != 0) || but == Some(c.id.as_str()) {
                 continue;
+            }
+            // called together, they share one roll; some go with their caller
+            if let Some(s) = c.summoned.as_ref().filter(|s| !s.pc.is_empty()) {
+                let g = (s.pc.clone(), s.group);
+                if s.same_turn || groups.contains(&g) {
+                    continue;
+                }
+                groups.push(g);
             }
             let bonus = match &c.kind {
                 CombatantKind::Pc { id } => self.sheet(id).map(|s| s.initiative).unwrap_or(0),
@@ -595,9 +694,7 @@ impl World {
         // the optional initiative score: no roll
         if let Some(s) = self.initiative_score().cloned() {
             for (id, name, bonus) in rolls {
-                if let Some(c) = self.campaign.encounter.find_mut(&id) {
-                    c.initiative = s.base + bonus;
-                }
+                self.called_initiative(&id, s.base + bonus);
                 self.campaign.log(format!("{name}: {} {} {} = {}", s.name.to_lowercase(), s.base, expr::fmt_bonus(bonus as i64), s.base + bonus));
             }
             self.campaign.encounter.sort_by_initiative();
@@ -605,6 +702,12 @@ impl World {
             return;
         }
         for (id, name, bonus) in rolls {
+            // so is that of what they called
+            if let Some(pc) = self.run_by(&id) {
+                self.ask_called_initiative(&pc, &id);
+                self.campaign.log(format!("{name}: initiative asked of its player"));
+                continue;
+            }
             // a character's initiative is their player's to roll
             if let Some(pc) = self.pc_of(&id).filter(|pc| self.campaign.character(pc).is_some()) {
                 self.campaign.asks.retain(|a| !(a.total.is_none() && a.effect.as_ref().is_some_and(|e| e.kind == "initiative" && e.combatant == id)));
@@ -617,12 +720,10 @@ impl World {
             let o = self.combatant_odds(&id, &crate::odds::Call { roll: "initiative", ..Default::default() });
             self.rng.about(format!("{name}: initiative"));
             let (d, _) = self.d20_mode(o.mode);
-            if let Some(c) = self.campaign.encounter.find_mut(&id) {
-                c.initiative = d + bonus;
-            }
+            self.called_initiative(&id, d + bonus);
             self.campaign.log(format!("{id} rolls initiative: {d} {} = {}", expr::fmt_bonus(bonus as i64), d + bonus));
         }
-        self.campaign.encounter.sort_by_initiative();
+        self.campaign.encounter.resort(now.as_deref());
         self.touch();
     }
 }
@@ -646,10 +747,11 @@ mod future_encounter_tests {
     #[test]
     fn a_prepared_encounter_becomes_the_current_one() {
         let mut w = world();
+        w.library.difficulty = Some(difficulty::test_table());
         assert_eq!(names(&w.campaign.future[0]), ["Goblin 1", "Goblin 2", "Goblin 3"]);
         assert!(w.campaign.encounter.combatants.is_empty());
         // weighed against a party that isn't in it
-        assert!(w.difficulty_of(&w.campaign.future[0], &[1, 1, 1, 1]).0.rating > difficulty::Rating::Trivial);
+        assert!(w.difficulty_of(&w.campaign.future[0], &[1, 1, 1, 1]).0.rating > Some(difficulty::Rating::Trivial));
         w.bring_encounter(0, Now::Clear);
         assert!(w.campaign.future.is_empty());
         assert_eq!((w.campaign.encounter.name.as_str(), w.campaign.encounter.combatants.len()), ("Ambush", 3));

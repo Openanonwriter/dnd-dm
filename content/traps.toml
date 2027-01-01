@@ -176,10 +176,11 @@ disarm = "Dexterity check with thieves' tools"
 disarm_dc = 15
 save = "con"
 save_dc = 15
-damage = "2d10+1"
+damage = "2d10"
 damage_type = "poison"
 always = true
 condition = "poisoned"
+plus = "1 piercing"
 area = "whoever opens it (1 piercing and 2d10 poison; a failed save: poisoned for 1 hour)"
 description = '''
 A poisoned needle is hidden within a treasure chest's lock, or in something else that a creature might open. Opening the chest without the proper key causes the needle to spring out, delivering a dose of poison.

@@ -4,15 +4,29 @@
 //! the party's property and its upkeep, and renown when the campaign uses it.
 //! The rules are `dnd_core::downtime`.
 
-use crate::ui::theme;
+use crate::ui::{dm_read, theme};
 use dnd_core::downtime::{self, coin_text, Activity, Plan, Property, Result as Outcome};
 use dnd_core::rng::Rng;
 use dnd_core::World;
 use eframe::egui;
 use std::collections::BTreeMap;
 
+/// What is picked in the list.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub enum Picked {
+    /// What each character does this period.
+    #[default]
+    Period,
+    Property,
+    Rivals,
+    /// To read, by id.
+    Activity(String),
+    Lifestyle(String),
+}
+
 #[derive(Default)]
 pub struct DowntimeState {
+    pub picked: Picked,
     pub days: u32,
     pub plans: BTreeMap<String, Plan>,
     /// A plan's dice (so it rolls the same when resolved again), its result,
@@ -64,7 +78,169 @@ pub fn page(ui: &mut egui::Ui, st: &mut DowntimeState, w: &mut World) -> bool {
         theme::section(ui, "Rivals");
         return rivals(ui, st, w, &d);
     }
-    own_options(ui, st, w, &d);
+    if st.picked == Picked::Period && std::env::var("DND_DM_SHOT").is_ok() {
+        if let Some(id) = std::env::var("DND_DM_SELECT").ok().filter(|id| d.activity(id).is_some()) {
+            st.picked = Picked::Activity(id);
+        }
+    }
+    let own: Vec<String> = w.campaign.downtime.activities.iter().map(|a| a.id.clone()).collect();
+    dm_read::columns(ui, "downtime", st, |ui, st| list(ui, st, &own, &d), |ui, st| {
+        changed = match st.picked.clone() {
+            Picked::Period => period(ui, st, w, &d),
+            Picked::Property => {
+                theme::section(ui, "Property");
+                properties(ui, st, w, &d)
+            }
+            Picked::Rivals => {
+                theme::section(ui, "Rivals");
+                rivals(ui, st, w, &d)
+            }
+            Picked::Activity(id) => {
+                match d.activity(&id) {
+                    Some(a) => read(ui, st, w, &d, a),
+                    None => st.picked = Picked::Period,
+                }
+                false
+            }
+            Picked::Lifestyle(id) => {
+                let Some(l) = d.lifestyle(&id) else { return };
+                ui.heading(&l.name);
+                dm_read::row(ui, "Costs", if l.per_day.is_empty() { "nothing" } else { &l.per_day });
+                ui.label(theme::muted("for each day, for each character who lives so"));
+                ui.add_space(4.0);
+                ui.label(l.description.trim());
+                false
+            }
+        };
+    });
+    changed
+}
+
+/// Everything to pick: the period and what the party has, then each activity
+/// and lifestyle to read.
+fn list(ui: &mut egui::Ui, st: &mut DowntimeState, own: &[String], d: &downtime::Downtime) {
+    let mut line = |ui: &mut egui::Ui, to: Picked, text: &str| {
+        if dm_read::pick(ui, st.picked == to, text) {
+            st.picked = to;
+        }
+    };
+    theme::section(ui, "This campaign");
+    line(ui, Picked::Period, "Who does what");
+    line(ui, Picked::Property, "Property");
+    line(ui, Picked::Rivals, "Rivals");
+    let (mine, books): (Vec<&Activity>, Vec<&Activity>) = d.activities.iter().partition(|a| own.contains(&a.id));
+    for (title, some) in [("Your own", mine), ("Activities", books)] {
+        if !some.is_empty() {
+            theme::section(ui, title);
+        }
+        for a in some {
+            line(ui, Picked::Activity(a.id.clone()), &a.name);
+        }
+    }
+    if !d.lifestyles.is_empty() {
+        theme::section(ui, "Lifestyles");
+    }
+    for l in &d.lifestyles {
+        line(ui, Picked::Lifestyle(l.id.clone()), &l.name);
+    }
+    ui.add_space(8.0);
+    own_options(ui, st);
+}
+
+/// The tables an activity is rolled on: their names here, and their ids.
+fn tables_of(a: &Activity) -> Vec<(String, String)> {
+    let main = match a.kind.as_str() {
+        "carouse" => "carousing",
+        "business" => "business",
+        "sell" => "selling",
+        _ => a.id.as_str(),
+    };
+    let mut v = vec![("What comes of it".to_string(), main.to_string()), ("Complications".into(), format!("{}_complications", a.id))];
+    for c in a.choices.iter().filter(|c| !c.complications.is_empty()) {
+        match v.iter_mut().find(|t| t.1 == c.complications) {
+            Some(_) => {}
+            None => v.push((format!("Complications: {}", c.name), c.complications.clone())),
+        }
+    }
+    v
+}
+
+/// An activity in full: what it takes, how it goes, and its tables.
+fn read(ui: &mut egui::Ui, st: &mut DowntimeState, w: &World, d: &downtime::Downtime, a: &Activity) {
+    ui.heading(&a.name);
+    if !a.summary.is_empty() {
+        ui.label(theme::muted(a.summary.trim()));
+    }
+    ui.add_space(4.0);
+    let life = |id: &str| d.lifestyle(id).map(|l| l.name.to_lowercase()).unwrap_or_else(|| id.to_string());
+    let roll = |r: &str| w.campaign.characters.first().and_then(|c| w.roll_line(&c.id, r)).map(|x| x.0).unwrap_or_else(|| r.rsplit(':').next().unwrap_or(r).replace('_', " "));
+    if a.days > 0 {
+        dm_read::row(ui, "Takes", &format!("{} days", a.days));
+    }
+    dm_read::row(ui, "Costs", &if a.cost_per_day.is_empty() { String::new() } else { format!("{} a day", a.cost_per_day) });
+    if !a.charges.is_empty() {
+        dm_read::row(ui, "Lifestyle", &format!("costs a {} one instead of their own", life(&a.charges)));
+    }
+    if !a.covers.is_empty() {
+        dm_read::row(ui, "Earns", &format!("a {} lifestyle", life(&a.covers)));
+    }
+    dm_read::row(ui, "Progress", &if a.progress.is_empty() { String::new() } else { format!("{} of its value a day", a.progress) });
+    if !a.check.is_empty() {
+        dm_read::row(ui, "Check", &format!("{}{}", roll(&a.check), if a.dc > 0 { format!(" DC {}", a.dc) } else { String::new() }));
+    }
+    let checks: Vec<String> = a.checks.iter().map(|c| if c.label.is_empty() { roll(&c.roll) } else { c.label.clone() }).collect();
+    dm_read::row(ui, "Checks", &checks.join(", "));
+    dm_read::row(ui, "Each DC", &a.dc_roll);
+    if a.stake.1 > 0 {
+        dm_read::row(ui, "Stake", &format!("{} to {} gp", a.stake.0, a.stake.1));
+    }
+    if a.complication > 0 {
+        dm_read::row(ui, "Complication", &format!("{}% chance for each {} days", a.complication, a.complication_days.max(1)));
+    }
+    ui.add_space(4.0);
+    ui.label(a.description.trim());
+    if !a.page.is_empty() {
+        ui.label(theme::muted(&a.page).small());
+    }
+    ui.add_space(6.0);
+    if !w.campaign.characters.is_empty() {
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Plan it for");
+            for c in &w.campaign.characters {
+                if ui.button(&c.name).on_hover_text("They do this in the period being planned").clicked() {
+                    let plan = st.plans.entry(c.id.clone()).or_insert_with(|| Plan { character: c.id.clone(), ..Default::default() });
+                    plan.activity = a.id.clone();
+                    st.results.remove(&c.id);
+                    st.seeds.remove(&c.id);
+                    st.picked = Picked::Period;
+                }
+            }
+        });
+    }
+    if w.campaign.downtime.activities.iter().any(|o| o.id == a.id) && ui.button("✏ Change").clicked() {
+        let table = d.outcomes.iter().filter(|o| o.table == a.id).cloned().collect();
+        st.making = Some(Making { a: a.clone(), table, new: false });
+    }
+    let choices: Vec<String> = a.choices.iter().map(|c| {
+        let facts = [if c.dc > 0 { format!("DC {}", c.dc) } else { String::new() }, if c.cost.is_empty() { String::new() } else { format!("costs {}", c.cost) }, if c.gold.is_empty() { String::new() } else { format!("worth {}", c.gold) }];
+        let facts = facts.into_iter().filter(|f| !f.is_empty()).collect::<Vec<_>>().join(", ");
+        if facts.is_empty() { c.name.clone() } else { format!("{}: {facts}", c.name) }
+    }).collect();
+    if !choices.is_empty() {
+        theme::section(ui, "To choose from");
+    }
+    for c in choices {
+        ui.label(format!("• {c}"));
+    }
+    for (title, id) in tables_of(a) {
+        let lines: Vec<_> = d.outcomes.iter().filter(|o| o.table == id).map(|o| (dm_read::totals(o.roll), o.text.clone())).collect();
+        dm_read::table(ui, &title, &lines);
+    }
+}
+
+/// The period being planned: its days, and what each character does in it.
+fn period(ui: &mut egui::Ui, st: &mut DowntimeState, w: &mut World, d: &downtime::Downtime) -> bool {
+    let mut changed = false;
     if d.activities.is_empty() {
         ui.label(theme::muted("No downtime activities: the app's content has the SRD's; a book's go in a downtime.toml in a pack."));
         return false;
@@ -117,12 +293,8 @@ pub fn page(ui: &mut egui::Ui, st: &mut DowntimeState, w: &mut World) -> bool {
         st.results.insert(first.clone(), (r, false));
     }
     for id in ids {
-        changed |= character_card(ui, st, w, &d, &id);
+        changed |= character_card(ui, st, w, d, &id);
     }
-    theme::section(ui, "Property");
-    changed |= properties(ui, st, w, &d);
-    theme::section(ui, "Rivals");
-    changed |= rivals(ui, st, w, &d);
     changed
 }
 
@@ -704,21 +876,10 @@ fn checks() -> Vec<(String, String)> {
 }
 
 /// The buttons to make a downtime option, or change one of the DM's own.
-fn own_options(ui: &mut egui::Ui, st: &mut DowntimeState, w: &World, d: &downtime::Downtime) {
+fn own_options(ui: &mut egui::Ui, st: &mut DowntimeState) {
     ui.horizontal_wrapped(|ui| {
         if ui.button("➕ Create a downtime option").on_hover_text("An activity of your own for this campaign").clicked() {
             st.making = Some(Making { a: Activity { kind: "other".into(), ..Default::default() }, table: Vec::new(), new: true });
-        }
-        let own = &w.campaign.downtime.activities;
-        if !own.is_empty() {
-            egui::ComboBox::from_id_salt("own_downtime").selected_text("✏ Your options").show_ui(ui, |ui| {
-                for a in own {
-                    if ui.selectable_label(false, &a.name).clicked() {
-                        let table = d.outcomes.iter().filter(|o| o.table == a.id).cloned().collect();
-                        st.making = Some(Making { a: a.clone(), table, new: false });
-                    }
-                }
-            });
         }
     });
 }
@@ -732,6 +893,7 @@ enum Done {
 /// The form for the DM's own downtime option. `Some(true)`: keep it.
 fn make(ui: &mut egui::Ui, m: &mut Making, w: &mut World) -> Option<bool> {
     let d = w.downtime().into_owned();
+    let book_kinds: Vec<String> = d.activities.iter().map(|x| x.kind.clone()).collect();
     let mut done = None;
     theme::edge_scroll(ui, egui::ScrollArea::vertical().auto_shrink([false, false]), |ui| {
         theme::section(ui, if m.new { "A new downtime option" } else { "Your downtime option" });
@@ -756,7 +918,10 @@ fn make(ui: &mut egui::Ui, m: &mut Making, w: &mut World) -> Option<bool> {
             ui.label("How it works");
             let shown = KIND_NAMES.iter().find(|k| k.0 == a.kind).map(|k| k.1).unwrap_or("");
             egui::ComboBox::from_id_salt("downtime_kind").selected_text(shown).width(360.0).show_ui(ui, |ui| {
-                for (k, text) in KIND_NAMES {
+                // the SRD's five, and whichever others a loaded book uses
+                let srd = ["other", "craft", "train", "profession", "recuperate", "research"];
+                let now = a.kind.clone();
+                for (k, text) in KIND_NAMES.into_iter().filter(|(k, _)| srd.contains(k) || *k == now || book_kinds.iter().any(|b| b == k)) {
                     ui.selectable_value(&mut a.kind, k.to_string(), text);
                 }
             });

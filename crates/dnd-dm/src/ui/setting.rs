@@ -12,7 +12,8 @@ use dnd_core::save;
 use dnd_core::sessions::{session_name, CampaignRecord, SessionRecord};
 use dnd_core::setting::{Calendar, Entity, EntityLink, Era, GameDate, Month, Setting, TimelineEvent, Visibility};
 use dnd_core::wikilinks::{Piece, Source};
-pub use dnd_mapview::links::{date_edit, link_edit, linked_text, type_label, Complete, LinkClick, FILE_TYPES};
+use crate::ui::creature_jump::{names_like, stat_block_row};
+pub use dnd_mapview::links::{date_edit, link_edit_with, linked_text, marked_text, type_label, Complete, LinkClick, FILE_TYPES};
 use dnd_mapview::web::Graph;
 use eframe::egui;
 use std::path::{Path, PathBuf};
@@ -314,6 +315,7 @@ fn files_tab(app: &mut DmApp, ui: &mut egui::Ui) {
         (app.paths.settings_dir.join(&w.campaign.setting), w.shown.as_ref().map(|s| s.title.clone()))
     };
     let mut show_req: Option<Option<(String, PathBuf)>> = None;
+    let mut speak_as: Option<String> = None;
     let form = &mut app.campaign.setting;
     if form.files_new_type.is_empty() {
         form.files_new_type = "npc".into();
@@ -374,8 +376,8 @@ fn files_tab(app: &mut DmApp, ui: &mut egui::Ui) {
             ui.label(theme::muted("Pick an entry, or make one."));
             return;
         };
-        let mut w = app.world.write().unwrap();
-        let creatures = w.library.list(dnd_core::Kind::Creature);
+        let mut guard = app.world.write().unwrap();
+        let w = &mut *guard;
         let today = w.campaign.date.clone();
         let file_here = w.campaign.file_on(&sel).map(|f| f.id.clone());
         // picture-taking: DND_DM_LOYALTY=1 turns loyalty on and the open NPC joins (shots never save)
@@ -390,6 +392,7 @@ fn files_tab(app: &mut DmApp, ui: &mut egui::Ui) {
         type LoyaltyView = (dnd_core::loyalty::LoyaltyRules, Option<(i32, i32, Option<dnd_core::loyalty::Band>)>, Option<i32>, Vec<String>);
         let loyalty_view: Option<LoyaltyView> = w.loyalty_rules().cloned().filter(|_| w.campaign.settings.loyalty).map(|r| (r, w.loyalty_of(&sel).map(|(s, m, b)| (s, m, b.cloned())), w.loyalty_max(), w.campaign.loyalty.get(&sel).map(|l| l.history.clone()).unwrap_or_default()));
         let mut loyalty_act: Option<(String, String)> = None;
+        let lib = &w.library;
         let Some(s) = w.setting.as_mut() else { return };
         let Some(i) = s.entities.iter().position(|e| e.id == sel) else {
             form.files_selected = None;
@@ -403,10 +406,12 @@ fn files_tab(app: &mut DmApp, ui: &mut egui::Ui) {
         let events: Vec<(String, String, String)> = s.events_of(&sel).iter().map(|ev| (ev.id.clone(), cal.format(&ev.date), ev.title.clone())).collect();
         // what its text links to, what links to it, and the dates it mentions
         let names: Vec<(String, String)> = s.link_names();
+        // creatures' names are links too
+        let beasts = |p: Vec<Piece>| dnd_core::creature_links::link(lib, p, &names);
         // what campaigns sent: whose, their colour, the text
-        let boxes: Vec<(String, String, egui::Color32, Vec<Piece>)> = s.entities[i].campaign_notes.iter().map(|n| (n.campaign.clone(), s.campaign_name(&n.campaign), campaign_color(s, &n.campaign), s.pieces(&n.text))).collect();
-        let desc_pieces = s.pieces(&s.entities[i].description);
-        let notes_pieces = s.pieces(&s.entities[i].dm_notes);
+        let boxes: Vec<(String, String, egui::Color32, Vec<Piece>)> = s.entities[i].campaign_notes.iter().map(|n| (n.campaign.clone(), s.campaign_name(&n.campaign), campaign_color(s, &n.campaign), beasts(s.pieces(&n.text)))).collect();
+        let desc_pieces = beasts(s.pieces(&s.entities[i].description));
+        let notes_pieces = beasts(s.pieces(&s.entities[i].dm_notes));
         let text_links: Vec<String> = s.text_links(&sel).into_iter().filter(|to| !s.entities[i].links.iter().any(|l| l.to == *to)).collect();
         let source_name = |s: &Setting, from: &Source| match from {
             Source::Entity(id) => s.entity(id).map(|e| e.name.clone()).unwrap_or_default(),
@@ -510,16 +515,11 @@ fn files_tab(app: &mut DmApp, ui: &mut egui::Ui) {
             });
             ui.end_row();
             if e.kind == "npc" || !e.statblock.is_empty() {
-                ui.label("Stat block");
-                let shown = creatures.iter().find(|(id, _)| *id == e.statblock).map(|(_, n)| n.clone()).unwrap_or_else(|| "none".into());
-                egui::ComboBox::from_id_salt("files_statblock").selected_text(shown).width(240.0).show_ui(ui, |ui| {
-                    ui.selectable_value(&mut e.statblock, String::new(), "none");
-                    for (id, n) in &creatures {
-                        ui.selectable_value(&mut e.statblock, id.clone(), n);
-                    }
-                })
-                .response
-                .on_hover_text("A creature from your content, so this NPC can join a fight");
+                ui.label("Stat block").on_hover_text("The creature whose numbers it uses. Only you see it");
+                if let Some(ids) = stat_block_row(ui, &sel, lib, &mut e.statblock) {
+                    app.jumps.stats = true;
+                    clicked = Some(LinkClick::Creature(ids));
+                }
                 ui.end_row();
             }
             if let (true, Some((rules, now, max, history))) = (e.kind == "npc", &loyalty_view) {
@@ -595,6 +595,9 @@ fn files_tab(app: &mut DmApp, ui: &mut egui::Ui) {
             ui.label("Sound");
             ui.vertical(|ui| {
                 crate::ui::sounds::track_list(ui, "entity_audio", &mut e.audio, Some(&setting_dir), &mut app.audio, " to this entry");
+                if crate::ui::voices::talks(e) && ui.button(if e.voice.is_some() { "🔊 Say a line in their voice" } else { "🔊 Give them a voice" }).on_hover_text("On the Soundboard's Voices: record what they say, changed to sound like them").clicked() {
+                    speak_as = Some(e.id.clone());
+                }
             });
             ui.end_row();
         });
@@ -607,14 +610,14 @@ fn files_tab(app: &mut DmApp, ui: &mut egui::Ui) {
                     form.complete = None;
                 }
                 if form.files_editing {
-                    ui.label(theme::muted("[[ links an entry or a date"));
+                    ui.label(theme::muted("[[ links an entry, a creature or a date"));
                 }
             });
         });
         if form.files_editing {
-            link_edit(ui, &mut e.description, &names, &mut form.complete, "files_desc", "What the players can learn: looks, history, what it's known for", 4);
+            link_edit_with(ui, &mut e.description, &names, &mut form.complete, "files_desc", "What the players can learn: looks, history, what it's known for", 4, Some(&|t| names_like(lib, t)));
             ui.label(egui::RichText::new("DM notes").strong());
-            link_edit(ui, &mut e.dm_notes, &names, &mut form.complete, "files_notes", "Secrets, plans, stats, reminders: never shown to players", 3);
+            link_edit_with(ui, &mut e.dm_notes, &names, &mut form.complete, "files_notes", "Secrets, plans, stats, reminders: never shown to players", 3, Some(&|t| names_like(lib, t)));
         } else {
             let read = |ui: &mut egui::Ui, pieces: &[Piece], empty: &str| {
                 let mut c = None;
@@ -628,7 +631,7 @@ fn files_tab(app: &mut DmApp, ui: &mut egui::Ui) {
                 });
                 c
             };
-            clicked = read(ui, &desc_pieces, "Nothing written yet. Edit to write it.");
+            clicked = clicked.take().or(read(ui, &desc_pieces, "Nothing written yet. Edit to write it."));
             ui.label(egui::RichText::new("DM notes").strong());
             clicked = clicked.or(read(ui, &notes_pieces, "No notes."));
         }
@@ -830,7 +833,8 @@ fn files_tab(app: &mut DmApp, ui: &mut egui::Ui) {
             }
             Some(LinkClick::Audio(name)) => app.audio.pending = Some(name),
             // the setting's own texts don't link to a campaign's files
-            Some(LinkClick::File(_)) | None => {}
+            Some(LinkClick::Creature(ids)) => app.jumps.go_to(ids),
+            Some(LinkClick::File(_) | LinkClick::Page(_)) | None => {}
         }
         if add_event {
             let date = form.event_date.take().unwrap_or_else(|| cal.first_day(1));
@@ -887,6 +891,10 @@ fn files_tab(app: &mut DmApp, ui: &mut egui::Ui) {
             crate::ui::campaign_files::open(app, file, new);
             return;
         }
+    }
+    if let Some(id) = speak_as {
+        app.board.speak_as(&id);
+        app.view = crate::app::View::Soundboard;
     }
     if let Some(req) = show_req {
         app.world.write().unwrap().show_picture(req);
@@ -1037,6 +1045,10 @@ pub fn timeline_tab(app: &mut DmApp, ui: &mut egui::Ui, own: bool) {
     ui.horizontal_wrapped(|ui| {
         theme::choice(ui, &mut form.timeline_drawn, false, "List");
         theme::choice(ui, &mut form.timeline_drawn, true, "Line").on_hover_text("The timeline drawn out, to zoom and move along");
+        // (the line has its own)
+        if !form.timeline_drawn && has_setting && !app.no_campaign && dnd_mapview::timeline::today_button(ui) {
+            form.timeline_scroll_to = Some(today.clone());
+        }
         ui.separator();
         ui.label("Show");
         if !own && !s.campaigns.is_empty() {
@@ -1230,7 +1242,9 @@ pub fn timeline_tab(app: &mut DmApp, ui: &mut egui::Ui, own: bool) {
                         // this campaign's own notes link its own files too
                         let files: &[_] = if *campaign == key { &w.campaign.files } else { &[] };
                         let setting = has_setting.then_some(&*s);
-                        match linked_text(ui, &dnd_core::campaign_files::pieces(setting, files, &rec.notes), &cal, &entries) {
+                        let notes = dnd_core::creature_links::link(&w.library, dnd_core::campaign_files::pieces(setting, files, &rec.notes), &entries);
+                        match linked_text(ui, &notes, &cal, &entries) {
+                            Some(LinkClick::Creature(ids)) => app.jumps.go_to(ids),
                             Some(LinkClick::File(id)) => open_file = Some(id),
                             Some(LinkClick::Entry(id)) if own => open_file = w.campaign.file_on(&id).map(|f| f.id.clone()).or_else(|| {
                                 open_entry = Some(id);
@@ -1240,7 +1254,7 @@ pub fn timeline_tab(app: &mut DmApp, ui: &mut egui::Ui, own: bool) {
                             Some(LinkClick::Date(d)) => form.timeline_scroll_to = Some(d),
                             Some(LinkClick::Make(name)) => make_entry = Some(name),
                             Some(LinkClick::Audio(name)) => app.audio.pending = Some(name),
-                            None => {}
+                            Some(LinkClick::Page(_)) | None => {}
                         }
                     }
                 });
@@ -1317,12 +1331,14 @@ pub fn timeline_tab(app: &mut DmApp, ui: &mut egui::Ui, own: bool) {
             }
             if !open {
                 if !ev.description.is_empty() {
-                    match linked_text(ui, &ev_pieces[i], &cal, &entries) {
+                    let said = dnd_core::creature_links::link(&w.library, ev_pieces[i].clone(), &entries);
+                    match linked_text(ui, &said, &cal, &entries) {
                         Some(LinkClick::Entry(id)) => open_entry = Some(id),
                         Some(LinkClick::Date(d)) => form.timeline_scroll_to = Some(d),
                         Some(LinkClick::Make(name)) => make_entry = Some(name),
                         Some(LinkClick::Audio(name)) => app.audio.pending = Some(name),
-                        Some(LinkClick::File(_)) | None => {}
+                        Some(LinkClick::Creature(ids)) => app.jumps.go_to(ids),
+                        Some(LinkClick::File(_) | LinkClick::Page(_)) | None => {}
                     }
                 }
                 return;
@@ -1355,7 +1371,7 @@ pub fn timeline_tab(app: &mut DmApp, ui: &mut egui::Ui, own: bool) {
                     }
                 });
             }
-            link_edit(ui, &mut ev.description, &entries, &mut form.complete, &format!("timeline_desc_{}", ev.id), "What happened: [[a name]] links an entry", 3);
+            link_edit_with(ui, &mut ev.description, &entries, &mut form.complete, &format!("timeline_desc_{}", ev.id), "What happened: [[a name]] links an entry", 3, Some(&|t| names_like(&w.library, t)));
             // sound for the event: dropped files go in the setting's audio folder
             if has_setting {
                 let sounds = crate::ui::sounds::dropped(ui.ctx());

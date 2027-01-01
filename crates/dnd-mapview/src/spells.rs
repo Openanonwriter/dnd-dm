@@ -577,7 +577,7 @@ pub fn preview(painter: &Painter, rect: Rect, spell: &Spell, time: f64) {
     let own = spellfx::starts_at_caster(&s);
     let caster = Pos::new(if own && !spellfx::turns(&s) { W / 2 } else { 1 }, H / 2);
     let stand = spellfx::Stand { pos: caster, side: 1 };
-    let aim = spellfx::Aim { x: 8, y: H / 2, angle: if own { 0.0 } else { std::f32::consts::FRAC_PI_2 } };
+    let aim = spellfx::Aim { x: 8, y: H / 2, angle: if own { 0.0 } else { std::f32::consts::FRAC_PI_2 }, way: 0 };
     let placed = spellfx::place(&s, stand, &aim, &MapState::new("", W as u32, H as u32), DistanceRule::Chebyshev).unwrap_or_default();
     let harmful = s.attack || !s.damage.is_empty() || !s.save.is_empty();
     let foe = (10.5, H as f32 / 2.0);

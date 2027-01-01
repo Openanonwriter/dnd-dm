@@ -260,7 +260,7 @@ pub fn draw(deck: &Deck, pile: Pile, n: usize, reversals: bool, skip: &[String],
 }
 
 /// The id of the setting feature a drawn card's curse would be (the
-/// Crooked Moon's chaotic curses: `curse_<card>_upright` / `_reverse`).
+/// book's curses: `curse_<card>_upright` / `_reverse`).
 pub fn curse_id(d: &Drawn) -> String {
     format!("curse_{}_{}", d.card, if d.reversed { "reverse" } else { "upright" })
 }

@@ -10,6 +10,9 @@ use std::time::{Duration, Instant};
 /// How long a fade out takes.
 pub const FADE: Duration = Duration::from_millis(2500);
 
+/// Where a tune not kept yet is said to be.
+pub const LISTENING: &str = "(the tune you recorded)";
+
 /// One track playing (or paused).
 pub struct Playing {
     pub title: String,
@@ -52,11 +55,13 @@ pub struct AudioPlayer {
     pub error: String,
     /// The soundboard's master volume, 0 to 2, over everything.
     master: f32,
+    /// The instruments played by hand.
+    pub band: crate::instruments::Band,
 }
 
 impl Default for AudioPlayer {
     fn default() -> Self {
-        Self { device: None, playing: Vec::new(), pending: None, error: String::new(), master: 1.0 }
+        Self { device: None, playing: Vec::new(), pending: None, error: String::new(), master: 1.0, band: Default::default() }
     }
 }
 
@@ -86,14 +91,52 @@ impl AudioPlayer {
         }
     }
 
+    /// Listen to a tune that isn't kept yet, or stop it.
+    pub fn toggle_tune(&mut self, tune: &crate::tunes::Tune, looped: bool) {
+        let at = Path::new(LISTENING);
+        if let Some(i) = self.playing.iter().position(|p| p.path == at) {
+            return self.stop(i);
+        }
+        self.error.clear();
+        let track = Track { name: "The tune you recorded".into(), looped, ..Track::new("") };
+        if let Err(e) = crate::decode::tune(tune, looped).and_then(|s| self.start(s, at, &track, None)) {
+            self.error = e;
+        }
+    }
+
+    /// Listen to a line that isn't kept yet, from its start.
+    pub fn listen_to(&mut self, t: &crate::voice::Take) {
+        self.stop_listening();
+        self.error.clear();
+        let track = Track { name: "The line you recorded".into(), ..Track::new("") };
+        if let Err(e) = crate::decode::take(t).and_then(|s| self.start(s, Path::new(LISTENING), &track, None)) {
+            self.error = e;
+        }
+    }
+
+    pub fn stop_listening(&mut self) {
+        self.stop_path(Path::new(LISTENING));
+    }
+
+    /// Stop what plays from the file at `path`, if it does.
+    pub fn stop_path(&mut self, path: &Path) {
+        if let Some(i) = self.playing.iter().position(|p| p.path == path) {
+            self.stop(i);
+        }
+    }
+
     fn play(&mut self, path: &Path, track: &Track, group: Option<&str>) -> Result<(), String> {
+        let sound = crate::decode::open(path, track.looped)?;
+        self.start(sound, path, track, group)
+    }
+
+    fn start(&mut self, (sound, length): (Box<dyn rodio::Source + Send>, Option<Duration>), path: &Path, track: &Track, group: Option<&str>) -> Result<(), String> {
         if self.device.is_none() {
             let mut d = rodio::DeviceSinkBuilder::open_default_sink().map_err(|e| format!("no sound device ({e})"))?;
             d.log_on_drop(false);
             self.device = Some(d);
         }
         let device = self.device.as_ref().unwrap();
-        let (sound, length) = crate::decode::open(path, track.looped)?;
         let player = rodio::Player::connect_new(device.mixer());
         player.append(sound);
         let volume = track.volume.min(200) as f32 / 100.0;
@@ -150,12 +193,14 @@ impl AudioPlayer {
     }
 
     pub fn fade_all(&mut self) {
+        self.band.let_all_go();
         for i in 0..self.playing.len() {
             self.fade_out(i);
         }
     }
 
     pub fn stop_all(&mut self) {
+        self.band.hush();
         for p in self.playing.drain(..) {
             p.player.stop();
         }
@@ -164,7 +209,7 @@ impl AudioPlayer {
     /// Turn fades down and forget tracks that ended. True while anything
     /// is fading, so the screen keeps redrawing.
     pub fn tick(&mut self) -> bool {
-        let mut fading = false;
+        let mut fading = self.band.tick();
         let master = self.master;
         self.playing.retain(|p| {
             if let Some(t) = p.fade {

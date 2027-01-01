@@ -228,6 +228,9 @@ pub struct MapState {
     /// 0 = daylight, 0.5 = dim, 1 = pitch black (only lights and darkvision help).
     #[serde(default, skip_serializing_if = "is_zero_f")]
     pub darkness: f32,
+    /// Under the open sky: the day's wind reaches it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub open_air: bool,
     /// Where the party appears when the DM moves the game to this map.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start: Option<Pos>,
@@ -296,6 +299,7 @@ impl Default for MapState {
             fog: FogMode::Off,
             explored: Vec::new(),
             darkness: 0.0,
+            open_air: false,
             start: None,
             parked: Vec::new(),
             audio: Vec::new(),

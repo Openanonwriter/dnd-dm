@@ -1,5 +1,5 @@
 //! Fateweaving: personal story arcs a book can weave into its adventure
-//! (The Crooked Moon's Threads of Fate). A content pack (a book) keeps them
+//! (threads of fate). A content pack (a book) keeps them
 //! in a `fateweaving/` folder: `.toml` files holding the stages every arc
 //! goes through (`[[stages]]`, with their rewards) and the threads
 //! (`[[threads]]`), each with its symbol picture beside the file.

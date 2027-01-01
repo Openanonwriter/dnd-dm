@@ -29,6 +29,9 @@ pub struct Session {
     /// What happened in it.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub notes: String,
+    /// The XP the party earned in it. Never leaves the campaign.
+    #[serde(default, skip_serializing_if = "crate::xp_box::XpBox::is_empty")]
+    pub xp: crate::xp_box::XpBox,
 }
 
 /// What a setting knows of a campaign played in it.

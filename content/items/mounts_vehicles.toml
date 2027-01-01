@@ -145,7 +145,7 @@ Barding is armor designed to protect an animal's head, neck, chest, and body. An
 id = "barding_ring_mail"
 name = "Barding: Ring mail"
 kind = "gear"
-cost = "12 gp"
+cost = "120 gp"
 weight = 80.0
 description = '''
 Barding is armor designed to protect an animal's head, neck, chest, and body. Any type of armor shown on the Armor table can be purchased as barding. The cost is four times the equivalent armor made for humanoids, and it weighs twice as much.'''

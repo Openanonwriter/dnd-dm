@@ -2,6 +2,7 @@
 
 use crate::look as theme;
 use dnd_core::setting::{Calendar, GameDate};
+use dnd_core::guide::Mark;
 use dnd_core::wikilinks::{Piece, Target};
 
 /// The types the Files tab offers; an entry may have any other type typed in.
@@ -26,6 +27,15 @@ pub struct Complete {
 /// whose names match what follows; picking one finishes the link. True when
 /// the text changed.
 pub fn link_edit(ui: &mut egui::Ui, text: &mut String, names: &[(String, String)], complete: &mut Option<Complete>, salt: &str, hint: &str, rows: usize) -> bool {
+    link_edit_with(ui, text, names, complete, salt, hint, rows, None)
+}
+
+/// Finds more names to offer for what is typed.
+pub type Offer<'a> = &'a dyn Fn(&str) -> Vec<String>;
+
+/// The same, offering the creatures `creatures` finds for what is typed too.
+#[allow(clippy::too_many_arguments)]
+pub fn link_edit_with(ui: &mut egui::Ui, text: &mut String, names: &[(String, String)], complete: &mut Option<Complete>, salt: &str, hint: &str, rows: usize, creatures: Option<Offer>) -> bool {
     let id = ui.make_persistent_id(("link_edit", salt));
     let out = egui::TextEdit::multiline(text).id(id).hint_text(hint).desired_rows(rows).desired_width(f32::INFINITY).show(ui);
     let mut changed = out.response.changed();
@@ -47,6 +57,10 @@ pub fn link_edit(ui: &mut egui::Ui, text: &mut String, names: &[(String, String)
         let typed = text[start..end].trim().to_lowercase();
         let mut found: Vec<&(String, String)> = names.iter().filter(|(_, n)| n.to_lowercase().contains(&typed)).collect();
         found.sort_by_key(|(_, n)| (!n.to_lowercase().starts_with(&typed), n.to_lowercase()));
+        // an entry of the same name is the one a link leads to
+        let mut beasts = creatures.map(|f| f(&typed)).unwrap_or_default();
+        beasts.retain(|b| !names.iter().any(|(_, n)| n.trim().eq_ignore_ascii_case(b.trim())));
+        beasts.dedup();
         let mut pick: Option<String> = None;
         theme::card().show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
@@ -56,10 +70,20 @@ pub fn link_edit(ui: &mut egui::Ui, text: &mut String, names: &[(String, String)
                         pick = Some(n.clone());
                     }
                 }
-                if found.is_empty() {
+                if found.is_empty() && beasts.is_empty() {
                     ui.label(theme::muted(if typed.is_empty() { "no entries yet" } else { "no entry by that name: close it with ]] to link it anyway, or write a date" }));
                 }
             });
+            if !beasts.is_empty() {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(theme::muted("Creatures"));
+                    for n in &beasts {
+                        if ui.button(n).clicked() {
+                            pick = Some(n.clone());
+                        }
+                    }
+                });
+            }
         });
         if let Some(n) = pick {
             let closed = text[end..].starts_with("]]");
@@ -88,19 +112,32 @@ pub enum LinkClick {
     Make(String),
     /// One of the campaign's own files, by id.
     File(String),
+    /// A page of the campaign's guide, by id.
+    Page(String),
     /// A sound track to play or stop, by name.
     Audio(String),
+    /// The creatures of a name, by id (only in the DM app's texts).
+    Creature(Vec<String>),
 }
 
 /// Text drawn with its `[[links]]` as links: entries to open, dates to find
 /// on the timeline, and names of entries not made yet.
 pub fn linked_text(ui: &mut egui::Ui, pieces: &[Piece], cal: &Calendar, names: &[(String, String)]) -> Option<LinkClick> {
+    draw(ui, pieces.iter().map(|p| (p, Mark::default())), cal, names)
+}
+
+/// The same with bold and italic words.
+pub fn marked_text(ui: &mut egui::Ui, pieces: &[(Piece, Mark)], cal: &Calendar, names: &[(String, String)]) -> Option<LinkClick> {
+    draw(ui, pieces.iter().map(|(p, m)| (p, *m)), cal, names)
+}
+
+fn draw<'a>(ui: &mut egui::Ui, pieces: impl Iterator<Item = (&'a Piece, Mark)>, cal: &Calendar, names: &[(String, String)]) -> Option<LinkClick> {
     enum Bit<'a> {
-        Words(&'a str),
+        Words(&'a str, Mark),
         Link(&'a Piece),
     }
     let mut paragraphs: Vec<Vec<Bit>> = vec![Vec::new()];
-    for p in pieces {
+    for (p, mark) in pieces {
         match p {
             Piece::Text(t) => {
                 for (n, line) in t.split('\n').enumerate() {
@@ -108,7 +145,7 @@ pub fn linked_text(ui: &mut egui::Ui, pieces: &[Piece], cal: &Calendar, names: &
                         paragraphs.push(Vec::new());
                     }
                     if !line.is_empty() {
-                        paragraphs.last_mut().unwrap().push(Bit::Words(line));
+                        paragraphs.last_mut().unwrap().push(Bit::Words(line, mark));
                     }
                 }
             }
@@ -125,9 +162,21 @@ pub fn linked_text(ui: &mut egui::Ui, pieces: &[Piece], cal: &Calendar, names: &
             ui.spacing_mut().item_spacing.x = 0.0;
             for bit in para {
                 match bit {
-                    Bit::Words(t) => {
+                    Bit::Words(t, mark) => {
                         for w in t.split_inclusive(' ') {
-                            ui.label(w);
+                            let mut words = egui::RichText::new(w);
+                            if mark.italic {
+                                words = words.italics();
+                            }
+                            // the font has no bold letters: drawn twice, a hair apart
+                            if mark.bold {
+                                let (at, galley, _) = egui::Label::new(words).layout_in_ui(ui);
+                                for x in [0.0, 0.7] {
+                                    ui.painter().galley(at + egui::vec2(x, 0.0), galley.clone(), theme::TEXT);
+                                }
+                            } else {
+                                ui.label(words);
+                            }
                         }
                     }
                     Bit::Link(Piece::Link { shown, target, raw }) => match target {
@@ -144,6 +193,12 @@ pub fn linked_text(ui: &mut egui::Ui, pieces: &[Piece], cal: &Calendar, names: &
                                 clicked = Some(LinkClick::Date(d.clone()));
                             }
                         }
+                        Target::Creature { ids, about } => {
+                            let r = ui.add(egui::Label::new(egui::RichText::new(shown).color(theme::ORANGE).underline()).sense(egui::Sense::click())).on_hover_cursor(egui::CursorIcon::PointingHand);
+                            if r.on_hover_text(about).clicked() {
+                                clicked = Some(LinkClick::Creature(ids.clone()));
+                            }
+                        }
                         Target::Audio(name) => {
                             let r = ui.add(egui::Button::new(egui::RichText::new(format!("▶ {name}")).color(theme::ORANGE)).small()).on_hover_text("Play or stop this sound (a track of the campaign, its map or the setting)");
                             if r.clicked() {
@@ -155,6 +210,12 @@ pub fn linked_text(ui: &mut egui::Ui, pieces: &[Piece], cal: &Calendar, names: &
                             let r = ui.add(egui::Label::new(egui::RichText::new(shown).color(theme::PC_BLUE).underline()).sense(egui::Sense::click())).on_hover_cursor(egui::CursorIcon::PointingHand);
                             if r.on_hover_text(format!("Open {name}")).clicked() {
                                 clicked = Some(LinkClick::File(id.clone()));
+                            }
+                        }
+                        Target::Page(id) => {
+                            let r = ui.add(egui::Label::new(egui::RichText::new(shown).color(theme::PC_BLUE).underline()).sense(egui::Sense::click())).on_hover_cursor(egui::CursorIcon::PointingHand);
+                            if r.on_hover_text("Open this page of the Campaign Guide").clicked() {
+                                clicked = Some(LinkClick::Page(id.clone()));
                             }
                         }
                         Target::Missing => {

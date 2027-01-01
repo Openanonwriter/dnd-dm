@@ -238,6 +238,16 @@ impl World {
         if let Some(s) = self.library.spells.get(id) {
             return Some(s.clone());
         }
+        if id.starts_with(crate::creature_lairs::PREFIX) {
+            return self.lair_spell(id);
+        }
+        if id.starts_with(crate::creature_actions::PREFIX) {
+            if let Some(s) = self.summon_of(combatant, id) {
+                return Some(s.spell(id, &self.library));
+            }
+            let crate::model::CombatantKind::Creature { template } = &self.campaign.encounter.find(combatant)?.kind else { return None };
+            return crate::creature_actions::act_spell(self.library.creatures.get(template)?, id);
+        }
         let name = feature_of(id)?;
         match &self.campaign.encounter.find(combatant)?.kind {
             crate::model::CombatantKind::Pc { id: pc } => {
@@ -257,9 +267,26 @@ impl World {
 
     /// A spell by its id: one of the library's, or a feature's (`feature:`)
     /// as the character who has it would use it.
+    /// What was laid on the map, a creature's own action included.
+    pub fn spell_laid(&self, l: &crate::spellfx::Lasting) -> Option<Spell> {
+        let sp = self.spell_of(&l.spell).or_else(|| self.spell_for(&l.by, &l.spell))?;
+        let mut sp = crate::spellfx::as_aimed(&sp, &l.aim, l.slot);
+        // one that changes by the round does only what this round's words say
+        if let Some(text) = crate::sight::this_round(&sp, l) {
+            sp.description = text;
+        }
+        Some(sp)
+    }
+
     pub fn spell_of(&self, id: &str) -> Option<Spell> {
         if let Some(s) = self.library.spells.get(id) {
             return Some(s.clone());
+        }
+        if id.starts_with(crate::creature_lairs::PREFIX) {
+            return self.lair_spell(id);
+        }
+        if let Some(c) = id.strip_prefix(crate::sight::DEATH) {
+            return crate::sight::death_cloud(self.library.creatures.get(c)?);
         }
         let name = feature_of(id)?;
         self.campaign.characters.iter().find_map(|ch| {
@@ -325,7 +352,7 @@ impl World {
 
 // ------------------------------------------------------------------ suggesting from the text
 
-const ABILITIES: [(&str, &str); 6] = [("str", "strength"), ("dex", "dexterity"), ("con", "constitution"), ("int", "intelligence"), ("wis", "wisdom"), ("cha", "charisma")];
+pub(crate) const ABILITIES: [(&str, &str); 6] = [("str", "strength"), ("dex", "dexterity"), ("con", "constitution"), ("int", "intelligence"), ("wis", "wisdom"), ("cha", "charisma")];
 
 const CONDITIONS: [&str; 14] = ["blinded", "charmed", "deafened", "frightened", "grappled", "incapacitated", "invisible", "paralyzed", "petrified", "poisoned", "prone", "restrained", "stunned", "unconscious"];
 

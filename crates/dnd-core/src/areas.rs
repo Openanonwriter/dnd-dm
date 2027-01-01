@@ -81,7 +81,7 @@ impl World {
             .lasting
             .iter()
             .filter_map(|l| {
-                let sp = self.spell_of(&l.spell).filter(hurts)?;
+                let sp = self.spell_laid(l).filter(hurts)?;
                 let cells = self.lasting_area(l)?.cells;
                 Some((l.clone(), sp, cells))
             })
@@ -136,8 +136,16 @@ impl World {
     /// player), then the save made.
     fn area_strike(&mut self, lasting: u64, target: &str, times: u32, why: &str) {
         let Some(l) = self.campaign.map.lasting.iter().find(|l| l.id == lasting).cloned() else { return };
-        let Some(sp) = self.spell_of(&l.spell) else { return };
+        let Some(sp) = self.spell_laid(&l) else { return };
         if l.spared.iter().any(|s| s == target) || (times == 1 && l.struck.iter().any(|s| s == target)) {
+            return;
+        }
+        // its own side is left alone, where it can choose; magic stops at an antimagic field
+        let side = |id: &str| self.campaign.encounter.find(id).map(crate::optional_rules::side);
+        if sp.act.as_ref().is_some_and(|a| a.walls.is_some() && a.choice) && side(target) == side(&l.by) {
+            return;
+        }
+        if sp.act.as_ref().is_none_or(|a| a.magic) && self.no_magic(target) {
             return;
         }
         if times == 1 {
@@ -151,11 +159,18 @@ impl World {
         if times > 1 && !dice.is_empty() {
             dice = (0..times).map(|_| dice.clone()).collect::<Vec<_>>().join(" + ");
         }
-        let mut hold = crate::spell_effects::hold_of(&sp, slot, l.dc);
+        // what comes later has no save of its own (a cloud's sting)
+        let sure = sp.act.as_ref().is_some_and(|a| a.sure_later);
+        let mut hold = crate::spell_effects::hold_of(&sp, slot, l.dc).filter(|_| !sure);
         if let Some(h) = hold.as_mut() {
             h.by = l.by.clone();
             h.by_pc = self.pc_of(&l.by).unwrap_or_default();
             h.by_name = self.who_is(&l.by);
+            h.clock = l.clock.clone();
+            // it lets go when the place does
+            if !l.clock.is_empty() && h.own_turns.is_none() {
+                h.rounds_left = l.rounds_left;
+            }
         }
         let effect = AskEffect {
             combatant: target.to_string(),
@@ -166,7 +181,7 @@ impl World {
             magical: true,
             spell_on: hold,
             dice: dice.clone(),
-            save: sp.save.trim().to_lowercase(),
+            save: if sure { String::new() } else { sp.save.trim().to_lowercase() },
             dc: l.dc,
             half: sp.save_half,
             ..Default::default()
@@ -228,12 +243,12 @@ impl World {
         if has(me, "blinded") {
             return Vec::new();
         }
-        let pc_side = matches!(me.kind, crate::model::CombatantKind::Pc { .. });
+        let pc_side = me.with_party();
         let walls = self.campaign.map.sight_blockers();
         let from = self.stand(caster).map(|s| s.centre());
         e.combatants
             .iter()
-            .filter(|c| c.id != caster && matches!(c.kind, crate::model::CombatantKind::Pc { .. }) == pc_side)
+            .filter(|c| c.id != caster && c.with_party() == pc_side)
             .filter(|c| !has(c, "invisible") || has(c, "outlined"))
             .filter(|c| match (from, self.stand(&c.id)) {
                 (Some(a), Some(b)) => crate::vision::los(a, b.centre(), &walls),

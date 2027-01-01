@@ -180,6 +180,8 @@ fn router(world: SharedWorld) -> Router {
         .route("/api/player/letters", get(player_letters).post(player_letter_answer))
         .route("/api/player/asks", get(player_asks).post(player_ask_roll))
         .route("/api/player/tactics", get(player_tactics))
+        .route("/api/player/calls", get(player_calls))
+        .route("/api/player/companions", get(player_companions).post(player_companion_do))
         .route("/api/player/use", post(player_use))
         .route("/api/player/messages", get(player_messages).post(player_message))
         .route("/api/player/whisper", post(player_whisper))
@@ -337,10 +339,23 @@ async fn content_list(State(st): State<AppState>, Path(kind): Path<String>, head
         .library
         .list(k)
         .into_iter()
-        .filter(|(id, _)| dm || w.library.get(k, id).map(|e| !e.hidden()).unwrap_or(false))
+        .filter(|(id, _)| dm || (w.library.get(k, id).map(|e| !e.hidden()).unwrap_or(false) && !w.library.kept_from_players(k, id, &w.campaign.settings) && !w.library.dm_only(k, id)))
         .map(|(id, name)| Listed { id, name })
         .collect();
     Json(list).into_response()
+}
+
+/// An entry as a player may read it: a creature without the DM's lore.
+fn for_players(mut e: dnd_core::Entry) -> dnd_core::Entry {
+    if let dnd_core::Entry::Creature(c) = &mut e {
+        c.lore.clear();
+        c.made_from.clear();
+        c.templates.clear();
+        c.lair = None;
+        c.traits.retain(|f| f.added_by.is_empty());
+        c.actions.retain(|f| f.added_by.is_empty());
+    }
+    e
 }
 
 async fn content_get(State(st): State<AppState>, Path((kind, id)): Path<(String, String)>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> Response {
@@ -348,7 +363,8 @@ async fn content_get(State(st): State<AppState>, Path((kind, id)): Path<(String,
     let w = st.world.read().unwrap();
     let dm = dm_authorized(&w, &headers, &q);
     match w.library.get(k, &id) {
-        Some(e) if dm || !e.hidden() => Json(e).into_response(),
+        Some(e) if dm => Json(e).into_response(),
+        Some(e) if !e.hidden() && !w.library.kept_from_players(k, &id, &w.campaign.settings) && !w.library.dm_only(k, &id) => Json(for_players(e)).into_response(),
         _ => err(StatusCode::NOT_FOUND, "no such entry"),
     }
 }
@@ -466,6 +482,8 @@ async fn encounter(State(st): State<AppState>, headers: HeaderMap, Query(q): Que
         .iter()
         .enumerate()
         .filter(|(_, c)| !w.unseen_by(c, &viewer))
+        // on a map, a creature out of the party's sight isn't listed
+        .filter(|(_, c)| matches!(c.kind, CombatantKind::Pc { .. }) || c.with_party() || c.pos.is_none() || in_view.contains(&c.id))
         .map(|(i, c)| {
             let is_pc = matches!(c.kind, CombatantKind::Pc { .. });
             PlayerCombatant {
@@ -473,8 +491,9 @@ async fn encounter(State(st): State<AppState>, headers: HeaderMap, Query(q): Que
                 name: c.name.clone(),
                 is_pc,
                 initiative: c.initiative,
-                hp: if is_pc || show_hp { Some(c.hp) } else { None },
-                hp_max: if is_pc || show_hp { Some(c.hp_max) } else { None },
+                // what one of the party called is one of theirs
+                hp: if c.with_party() || show_hp { Some(c.hp) } else { None },
+                hp_max: if c.with_party() || show_hp { Some(c.hp_max) } else { None },
                 ac: if is_pc { Some(c.ac) } else { None },
                 size: c.size.clone(),
                 pos: c.pos.filter(|_| in_view.contains(&c.id)),
@@ -516,7 +535,7 @@ async fn player_content_get(State(st): State<AppState>, Path((kind, id)): Path<(
     let Some(k) = parse_kind(&kind) else { return err(StatusCode::NOT_FOUND, "unknown kind") };
     let w = st.world.read().unwrap();
     match w.library.get(k, &id) {
-        Some(e) if !e.hidden() && !w.library.kept_from_players(k, &id, &w.campaign.settings) => Json(e).into_response(),
+        Some(e) if !e.hidden() && !w.library.kept_from_players(k, &id, &w.campaign.settings) && !w.library.dm_only(k, &id) => Json(for_players(e)).into_response(),
         _ => err(StatusCode::NOT_FOUND, "no such entry"),
     }
 }
@@ -1045,7 +1064,8 @@ async fn player_map_move(State(st): State<AppState>, headers: HeaderMap, Query(q
         Err(r) => return r,
     };
     w.seen(&req.device_id);
-    match w.player_walk(&token, dnd_core::grid::Pos::new(req.x, req.y)) {
+    let to = dnd_core::grid::Pos::new(req.x, req.y);
+    match if req.token.is_empty() || req.token == token { w.player_walk(&token, to) } else { w.companion_walk(&ch, &req.token, to) } {
         Ok(feet) => Json(MapMoved { feet, map: w.map_view(&Viewer::Character(ch)) }).into_response(),
         Err(e) => err(StatusCode::CONFLICT, e),
     }
@@ -1087,7 +1107,7 @@ fn seated(w: &mut World, headers: &HeaderMap, q: &HashMap<String, String>, devic
 
 /// A player's roll: made here, or with the dice the player rolled themself
 /// (`dice`), when the DM lets them. A die still to roll is asked for (428).
-fn rolled(w: &mut World, dice: &Option<Vec<u32>>, act: impl FnOnce(&mut World) -> Result<dnd_core::play::ActionResult, String>) -> Response {
+fn rolled(w: &mut World, id: &str, dice: &Option<Vec<u32>>, act: impl FnOnce(&mut World) -> Result<dnd_core::play::ActionResult, String>) -> Response {
     let Some(given) = dice else { return played(act(w)) };
     if !w.campaign.settings.players_roll_own_dice {
         return err(StatusCode::FORBIDDEN, "your DM rolls the dice at this table");
@@ -1095,7 +1115,7 @@ fn rolled(w: &mut World, dice: &Option<Vec<u32>>, act: impl FnOnce(&mut World) -
     if given.len() > 64 {
         return err(StatusCode::BAD_REQUEST, "too many dice");
     }
-    match w.with_dice(given, act) {
+    match w.with_player_dice(id, given, act) {
         Ok(r) => played(r),
         Err(ask) => (StatusCode::PRECONDITION_REQUIRED, Json(dnd_core::api::DiceAsk { error: "roll it yourself".into(), ask })).into_response(),
     }
@@ -1111,10 +1131,8 @@ fn played(r: Result<dnd_core::play::ActionResult, String>) -> Response {
 /// What has happened at the table lately (rolls, attacks, turns).
 async fn player_table(State(st): State<AppState>) -> Json<Vec<TableEntry>> {
     let w = st.world.read().unwrap();
-    let t = &w.campaign.table;
-    // lines without text for the table are the DM's
-    let t: Vec<TableEntry> = t.iter().rev().filter(|e| !e.text.is_empty()).take(60).map(|e| e.for_players()).collect();
-    Json(t.into_iter().rev().collect())
+    // lines without text for the table are the DM's; one the party can't see isn't named
+    Json(w.table_for_players(60))
 }
 
 /// What the DM sent this device's character alone: scenes, and offers of a
@@ -1141,7 +1159,7 @@ async fn player_use(State(st): State<AppState>, headers: HeaderMap, Query(q): Qu
         Ok(id) => id,
         Err(r) => return r,
     };
-    rolled(&mut w, &req.dice, |w| w.use_feature(&id, &req.feature, &req.target, req.amount, &req.choice))
+    rolled(&mut w, &id, &req.dice, |w| w.use_feature(&id, &req.feature, &req.target, req.amount, &req.choice))
 }
 
 /// Opportunity attacks they may take, their targets' cover, their reaction.
@@ -1151,6 +1169,38 @@ async fn player_tactics(State(st): State<AppState>, headers: HeaderMap, Query(q)
         return err(StatusCode::UNAUTHORIZED, "join code required");
     }
     Json(mine(&w, &headers).map(|c| w.tactics_for(&c)).unwrap_or_default()).into_response()
+}
+
+/// What a spell (`key`, `slot`) or an item's power would call, to pick from.
+async fn player_calls(State(st): State<AppState>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> Response {
+    let w = st.world.read().unwrap();
+    if !authorized(&w, &headers, &q) {
+        return err(StatusCode::UNAUTHORIZED, "join code required");
+    }
+    let slot = q.get("slot").and_then(|s| s.parse().ok()).unwrap_or(0);
+    let view = mine(&w, &headers).zip(q.get("key")).and_then(|(c, key)| {
+        let on: Vec<String> = q.get("targets").map(|t| t.split(',').filter(|x| !x.is_empty()).map(str::to_string).collect()).unwrap_or_default();
+        w.shape_view(&c, key, &on).or_else(|| w.call_view(&c, key, slot))
+    });
+    Json(view).into_response()
+}
+
+/// The creatures this device's character called.
+async fn player_companions(State(st): State<AppState>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> Response {
+    let w = st.world.read().unwrap();
+    if !authorized(&w, &headers, &q) {
+        return err(StatusCode::UNAUTHORIZED, "join code required");
+    }
+    Json(mine(&w, &headers).map(|c| w.companions_of(&c)).unwrap_or_default()).into_response()
+}
+
+async fn player_companion_do(State(st): State<AppState>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>, Json(req): Json<dnd_core::companions::CompanionReq>) -> Response {
+    let mut w = st.world.write().unwrap();
+    let id = match seated(&mut w, &headers, &q, &req.device_id) {
+        Ok(id) => id,
+        Err(r) => return r,
+    };
+    rolled(&mut w, &id, &req.dice, |w| w.companion_do(&id, &req))
 }
 
 /// The rolls the DM asked this device's player for.
@@ -1170,8 +1220,8 @@ async fn player_ask_roll(State(st): State<AppState>, headers: HeaderMap, Query(q
     };
     match &req.chance {
         // after a failed roll: Indomitable rolls again, Stroke of Luck makes it a 20
-        Some(f) => rolled(&mut w, &req.dice, |w| w.second_chance(&id, req.id, f)),
-        None => rolled(&mut w, &req.dice, |w| w.answer_ask_with(&id, req.id, req.mode, req.inspire)),
+        Some(f) => rolled(&mut w, &id, &req.dice, |w| w.second_chance(&id, req.id, f)),
+        None => rolled(&mut w, &id, &req.dice, |w| w.answer_ask_with(&id, req.id, req.mode, req.inspire)),
     }
 }
 
@@ -1302,7 +1352,11 @@ async fn player_table_roll(State(st): State<AppState>, headers: HeaderMap, Query
         return err(StatusCode::BAD_REQUEST, "that roll is too long");
     }
     let name = w.campaign.character(&id).map(|c| c.name.clone()).unwrap_or_default();
-    rolled(&mut w, &req.dice, |w| w.table_roll(&name, &req.formula, &req.label, req.mode))
+    let known = ["skill:", "save:", "check:"].iter().any(|k| req.key.starts_with(k)) || req.key == "initiative";
+    if known {
+        return rolled(&mut w, &id, &req.dice, |w| w.sheet_roll(&id, &req.key, &req.label, req.mode));
+    }
+    rolled(&mut w, &id, &req.dice, |w| w.table_roll(&name, &req.formula, &req.label, req.mode))
 }
 
 async fn player_attack(State(st): State<AppState>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>, Json(req): Json<AttackReq>) -> Response {
@@ -1311,7 +1365,7 @@ async fn player_attack(State(st): State<AppState>, headers: HeaderMap, Query(q):
         Ok(id) => id,
         Err(r) => return r,
     };
-    rolled(&mut w, &req.dice, |w| w.pc_attack_with(&id, req.attack, &req.target, req.mode, req.opts))
+    rolled(&mut w, &id, &req.dice, |w| w.pc_attack_with(&id, req.attack, &req.target, req.mode, req.opts))
 }
 
 async fn player_cast(State(st): State<AppState>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>, Json(req): Json<CastReq>) -> Response {
@@ -1321,9 +1375,9 @@ async fn player_cast(State(st): State<AppState>, headers: HeaderMap, Query(q): Q
         Err(r) => return r,
     };
     if !req.item.is_empty() {
-        return rolled(&mut w, &req.dice, |w| w.pc_item_cast(&id, &req.item, &req.spell, req.slot, &req.targets, req.aim.as_ref(), req.mode));
+        return rolled(&mut w, &id, &req.dice, |w| w.pc_item_cast_with(&id, &req.item, &req.spell, req.slot, &req.targets, req.aim.as_ref(), req.mode, req.opts.call.as_ref()));
     }
-    rolled(&mut w, &req.dice, |w| w.pc_cast_with(&id, &req.spell, req.slot, &req.targets, req.aim.as_ref(), req.mode, &req.opts))
+    rolled(&mut w, &id, &req.dice, |w| w.pc_cast_with(&id, &req.spell, req.slot, &req.targets, req.aim.as_ref(), req.mode, &req.opts))
 }
 
 /// End of turn, rests, hit dice, death saves.
@@ -1336,27 +1390,42 @@ async fn player_do(State(st): State<AppState>, headers: HeaderMap, Query(q): Que
     let down = w.hides_death_saves(&id) && w.campaign.character(&id).is_some_and(|c| c.hp.current <= 0);
     // the ones that roll may use the player's own dice
     match req.action.as_str() {
-        "hit_die" if !down => return rolled(&mut w, &req.dice, |w| w.spend_hit_die(&id, &req.arg)),
-        "death_save" => return rolled(&mut w, &req.dice, |w| w.death_save(&id)),
-        "luck" => return rolled(&mut w, &req.dice, |w| w.stroke_of_luck(&id)),
-        "lucky" => return rolled(&mut w, &req.dice, |w| w.lucky_attack(&id)),
-        "deflect" => return rolled(&mut w, &req.dice, |w| w.react_to_hit(&id, "Deflect Missiles")),
+        "hit_die" if !down => return rolled(&mut w, &id, &req.dice, |w| w.spend_hit_die(&id, &req.arg)),
+        "death_save" => return rolled(&mut w, &id, &req.dice, |w| w.death_save(&id)),
+        "luck" => return rolled(&mut w, &id, &req.dice, |w| w.stroke_of_luck(&id)),
+        "lucky" => return rolled(&mut w, &id, &req.dice, |w| w.lucky_attack(&id)),
+        "deflect" => return rolled(&mut w, &id, &req.dice, |w| w.react_to_hit(&id, "Deflect Missiles")),
         "uncanny" => return played(w.react_to_hit(&id, "Uncanny Dodge")),
-        "cutting_words" => return rolled(&mut w, &req.dice, |w| w.react_to_hit(&id, "Cutting Words")),
+        "cutting_words" => return rolled(&mut w, &id, &req.dice, |w| w.react_to_hit(&id, "Cutting Words")),
         "resilience" => return played(w.pc_fiendish_resilience(&id, req.arg.trim())),
         // Grapple and Shove on `arg` (a combatant id), and escaping: the checks are theirs
-        "grapple" => return rolled(&mut w, &req.dice, |w| w.pc_grapple(&id, req.arg.trim(), "grapple")),
-        "shove_prone" => return rolled(&mut w, &req.dice, |w| w.pc_grapple(&id, req.arg.trim(), "prone")),
-        "shove_push" => return rolled(&mut w, &req.dice, |w| w.pc_grapple(&id, req.arg.trim(), "push")),
-        "escape" => return rolled(&mut w, &req.dice, |w| w.pc_escape(&id)),
-        "hide" => return rolled(&mut w, &req.dice, |w| w.pc_hide(&id)),
+        "grapple" => return rolled(&mut w, &id, &req.dice, |w| w.pc_grapple(&id, req.arg.trim(), "grapple")),
+        "shove_prone" => return rolled(&mut w, &id, &req.dice, |w| w.pc_grapple(&id, req.arg.trim(), "prone")),
+        "shove_push" => return rolled(&mut w, &id, &req.dice, |w| w.pc_grapple(&id, req.arg.trim(), "push")),
+        "escape" => return rolled(&mut w, &id, &req.dice, |w| w.pc_escape(&id)),
+        "break_free" => return rolled(&mut w, &id, &req.dice, |w| w.pc_break_free(&id, req.arg.trim().parse().map_err(|_| "which one?")?)),
+        "hide" => return rolled(&mut w, &id, &req.dice, |w| w.pc_hide(&id)),
+        // Counterspell at the spell that is waiting, with a slot of level `arg`
+        "counterspell" => return rolled(&mut w, &id, &req.dice, |w| w.pc_counterspell(&id, req.arg.trim().parse().unwrap_or(3))),
+        "search" => return rolled(&mut w, &id, &req.dice, |w| w.pc_search(&id)),
+        // Use an Object: the action, with nothing rolled
+        "use_object" => return played(w.pc_use_object(&id)),
+        // Dispel Magic at a spell's area on the map: `<area id>,<slot level>`
+        "dispel_area" => {
+            let (area, slot) = req.arg.split_once(',').unwrap_or((req.arg.as_str(), "3"));
+            let (area, slot) = (area.trim().parse().unwrap_or(0), slot.trim().parse().unwrap_or(3));
+            return rolled(&mut w, &id, &req.dice, |w| w.pc_dispel_area(&id, area, slot));
+        }
+        "douse" => return rolled(&mut w, &id, &req.dice, |w| w.pc_douse(&id)),
         // an item used up, on themselves or `<item>,<target>`; its dice are theirs
         "use_item" => {
             let (item, target) = req.arg.split_once(',').unwrap_or((req.arg.as_str(), ""));
-            return rolled(&mut w, &req.dice, |w| w.pc_use_item(&id, item.trim(), target.trim()));
+            return rolled(&mut w, &id, &req.dice, |w| w.pc_use_item(&id, item.trim(), target.trim()));
         }
-        "recharge" => return rolled(&mut w, &req.dice, |w| w.pc_recharge(&id, req.arg.trim())),
-        "explode" => return rolled(&mut w, &req.dice, |w| w.pc_explode(&id, req.arg.trim())),
+        // a blade's flames, a torch: on or off
+        "item_switch" => return played(w.pc_item_switch(&id, req.arg.trim())),
+        "recharge" => return rolled(&mut w, &id, &req.dice, |w| w.pc_recharge(&id, req.arg.trim())),
+        "explode" => return rolled(&mut w, &id, &req.dice, |w| w.pc_explode(&id, req.arg.trim())),
         _ => {}
     }
     let done = |text: &str| Ok(dnd_core::play::ActionResult { text: text.to_string(), ..Default::default() });
@@ -1368,11 +1437,27 @@ async fn player_do(State(st): State<AppState>, headers: HeaderMap, Query(q): Que
         "long_rest" => w.rest(&id, true).and_then(|_| done("long rest")),
         "hit_die" => w.spend_hit_die(&id, &req.arg),
         "death_save" => w.death_save(&id),
+        // given back by hand on the sheet: hit points, a slot, a use
+        "heal" | "temp_hp" | "slot_back" | "use_back" => w.pc_mark(&id, &req.action, &req.arg),
+        "face" => w.pc_face(&id, &req.arg).and_then(|t| done(&t)),
         "dash" => w.dash(&id).and_then(|_| done("dash")),
         "dodge" => w.pc_dodge(&id).and_then(|t| done(&t)),
+        "ready" => w.pc_ready(&id).and_then(|t| done(&t)),
         "disengage" => w.pc_disengage(&id).and_then(|t| done(&t)),
         "stand_up" => w.pc_stand_up(&id).and_then(|t| done(&t)),
         "release" => w.pc_release(&id).and_then(|t| done(&t)),
+        "let_spell" => {
+            w.pc_pass_cast(&id);
+            done("let it go")
+        }
+        // walk, climb, swim, squeeze or fly
+        "move_mode" => w.pc_move_mode(&id, &req.arg).and_then(|t| done(&t)),
+        "avert" => w.pc_avert(&id, req.arg.trim() == "on").and_then(|t| done(&t)),
+        // onto `arg` (a combatant id), or off with none
+        "mount" => w.pc_mount(&id, &req.arg).and_then(|t| done(&t)),
+        "mount_dash" | "mount_disengage" | "mount_dodge" => w.pc_mount_acts(&id, req.action.trim_start_matches("mount_")).and_then(|t| done(&t)),
+        "hold_breath" => w.pc_breath(&id, true).and_then(|t| done(&t)),
+        "breathe" => w.pc_breath(&id, false).and_then(|t| done(&t)),
         "let_go" => {
             if let Some(o) = req.arg.parse::<u64>().ok().filter(|o| w.opportunities_for(&id).iter().any(|x| x.id == *o)) {
                 w.let_opportunity_go(o);
@@ -1540,6 +1625,9 @@ async fn player_character_create(
         }
     }
     let (id, name) = (ch.id.clone(), ch.name.clone());
+    // built ahead of the campaign, perhaps: a level above where it starts is the DM's to allow
+    let start = w.campaign.settings.player_start_level.clamp(1, 20);
+    let above = (ch.total_level() > start && !old.as_ref().is_some_and(|o| o.played)).then(|| format!("⚠ {name} ('{player}') is level {}: this campaign starts at level {start}", ch.total_level()));
     if let Some(old) = &replacing {
         w.campaign.characters.retain(|c| c.id != *old);
         // the app sends each pause in the builder: one log line for a run of updates
@@ -1550,6 +1638,11 @@ async fn player_character_create(
         w.campaign.log(text);
     } else {
         w.campaign.log(format!("'{player}' made the character {name}"));
+    }
+    if let Some(text) = above {
+        if !w.campaign.log.iter().rev().take(20).any(|l| l.text == text) {
+            w.campaign.log(text);
+        }
     }
     w.campaign.characters.push(ch);
     // an update under the same name: the device plays it already (and the log says so)

@@ -46,6 +46,10 @@ pub struct CampaignFile {
     /// The campaign's own entry; unused for a setting's, which has its own.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub description: String,
+    /// The creature whose numbers it uses, by id; unused for a setting's entry,
+    /// which has its own. Only the DM sees it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub statblock: String,
     /// What this campaign found out, and what the DM notes about it here.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub findings: String,
@@ -193,6 +197,10 @@ impl World {
                     // its own words join the findings: the entry has a description
                     f.findings = joined(&std::mem::take(&mut f.description), &f.findings);
                     if let Some(e) = s.entities.iter_mut().find(|e| e.id == there) {
+                        let block = std::mem::take(&mut f.statblock);
+                        if e.statblock.is_empty() {
+                            e.statblock = block;
+                        }
                         for a in std::mem::take(&mut f.aliases) {
                             let known = e.aliases.iter().find(|x| same(&x.name, &a.name)).map(|x| x.id.clone());
                             let new = known.clone().unwrap_or_else(|| new_alias_id(&e.aliases));
@@ -213,7 +221,7 @@ impl World {
                 None => {
                     let base = Character::slug(&format!("{} {}", f.kind, f.name));
                     let new = (1..).map(|n| if n == 1 { base.clone() } else { format!("{base}_{n}") }).find(|i| s.entity(i).is_none()).unwrap_or_default();
-                    s.entities.push(Entity { id: new.clone(), kind: f.kind.clone(), name: f.name.trim().to_string(), description: std::mem::take(&mut f.description), aliases: std::mem::take(&mut f.aliases), ..Default::default() });
+                    s.entities.push(Entity { id: new.clone(), kind: f.kind.clone(), name: f.name.trim().to_string(), description: std::mem::take(&mut f.description), statblock: std::mem::take(&mut f.statblock), aliases: std::mem::take(&mut f.aliases), ..Default::default() });
                     f.entry = new;
                 }
             }
@@ -285,9 +293,11 @@ mod tests {
         let id = w.campaign.new_file("npc", "Henning");
         let f = &mut w.campaign.files[0];
         (f.description, f.findings, f.aliases, f.knows) = ("A miller.".into(), "Lost the mill.".into(), vec![alias("a1", "The Miller")], Knows::Alias("a1".into()));
+        f.statblock = "mudling".into();
         w.send_file(&id);
         let s = w.setting.as_ref().unwrap();
         let e = s.entity("npc_henning").unwrap();
+        assert_eq!(e.statblock, "mudling", "its stat block goes along");
         assert_eq!((e.description.as_str(), e.campaign_notes[0].text.as_str(), e.aliases.len()), ("A miller.", "Lost the mill.", 1));
         let f = w.campaign.file(&id).unwrap();
         assert_eq!((f.entry.as_str(), f.description.as_str(), &f.knows), ("npc_henning", "", &Knows::Alias("a1".into())));
@@ -300,10 +310,13 @@ mod tests {
         let f = &mut w.campaign.files[0];
         (f.description, f.findings) = ("Lives in a mill.".into(), "Wants a name.".into());
         (f.aliases, f.knows) = (vec![alias("a1", "Granny"), alias("a2", "old marta")], Knows::Alias("a1".into()));
+        w.campaign.files[0].statblock = "mudling".into();
+        w.setting.as_mut().unwrap().entities[0].statblock = "witch".into();
         w.send_file(&id);
         let s = w.setting.as_ref().unwrap();
         assert_eq!(s.entities.len(), 1);
         let e = &s.entities[0];
+        assert_eq!(e.statblock, "witch", "it keeps its own");
         assert_eq!((e.name.as_str(), e.description.as_str(), e.dm_notes.as_str()), ("The Hag", "A hag.", "Weak to salt."));
         assert_eq!(e.campaign_notes[0].text, "Lives in a mill.\n\nWants a name.");
         assert_eq!(e.aliases.iter().map(|a| (a.id.as_str(), a.name.as_str())).collect::<Vec<_>>(), [("a1", "Old Marta"), ("a2", "Granny")]);

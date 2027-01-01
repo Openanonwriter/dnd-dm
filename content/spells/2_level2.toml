@@ -3,6 +3,7 @@
 [[spells]]
 id = "acid_arrow"
 name = "Acid Arrow"
+targets = "1"
 level = 2
 school = "evocation"
 casting_time = "1 action"
@@ -21,6 +22,7 @@ higher_levels = "When you cast this spell using a spell slot of 3rd level or hig
 id = "aid"
 name = "Aid"
 modifiers = [{ target = "hp.max", op = "add", value = "5 * (slot - 1)" }]
+targets = "3"
 level = 2
 school = "abjuration"
 casting_time = "1 action"
@@ -109,16 +111,17 @@ duration = "Instantaneous"
 ritual = true
 classes = ["cleric"]
 description = '''
-By casting gem-inlaid sticks, rolling dragon bones, laying out ornate cards, or employing some other divining tool, you receive an omen from an otherworldly entity about the results of a specific course of action that you plan to take within the next 30 minutes. The DM chooses from the following possible omens:
+By casting gem-inlaid sticks, rolling dragon bones, laying out ornate cards, or employing some other divining tool, you receive an omen from an otherworldly entity about the results of a specific course of action that you plan to take within the next 30 minutes. The GM chooses from the following possible omens:
 - Weal, for good results
 - Woe, for bad results
 - Weal and woe, for both good and bad results
-- Nothing, for results that aren't especially good or bad The spell doesn't take into account any possible circumstances that might change the outcome, such as the casting of additional spells or the loss or gain of a companion. If you cast the spell two or more times before completing your next long rest, there is a cumulative 25 percent chance for each casting after the first that you get a random reading. The DM makes this roll in secret.'''
+- Nothing, for results that aren't especially good or bad The spell doesn't take into account any possible circumstances that might change the outcome, such as the casting of additional spells or the loss or gain of a companion. If you cast the spell two or more times before completing your next long rest, there is a cumulative 25 percent chance for each casting after the first that you get a random reading. The GM makes this roll in secret.'''
 
 [[spells]]
 id = "barkskin"
 name = "Barkskin"
 modifiers = [{ target = "ac", op = "max", value = "16" }]
+targets = "1"
 level = 2
 school = "transmutation"
 casting_time = "1 action"
@@ -134,6 +137,7 @@ id = "blindness_deafness"
 name = "Blindness/Deafness"
 condition = "blinded"
 repeat_save = true
+targets = "1 + (slot - 2)"
 level = 2
 school = "necromancy"
 casting_time = "1 action"
@@ -188,7 +192,7 @@ concentration = true
 classes = ["bard", "cleric"]
 save = "cha"
 area = { shape = "sphere", size = 20 }
-description = "You attempt to suppress strong emotions in a group of people. Each humanoid in a 20-foot-radius sphere centered on a point you choose within range must make a Charisma saving throw; a creature can choose to fail this saving throw if it wishes. If a creature fails its saving throw, choose one of the following two effects. You can suppress any effect causing a target to be charmed or frightened. When this spell ends, any suppressed effect resumes, provided that its duration has not expired in the meantime. Alternatively, you can make a target indifferent about creatures of your choice that it is hostile toward. This indifference ends if the target is attacked or harmed by a spell or if it witnesses any of its friends being harmed. When the spell ends, the creature becomes hostile again, unless the DM rules otherwise."
+description = "You attempt to suppress strong emotions in a group of people. Each humanoid in a 20-foot-radius sphere centered on a point you choose within range must make a Charisma saving throw; a creature can choose to fail this saving throw if it wishes. If a creature fails its saving throw, choose one of the following two effects. You can suppress any effect causing a target to be charmed or frightened. When this spell ends, any suppressed effect resumes, provided that its duration has not expired in the meantime. Alternatively, you can make a target indifferent about creatures of your choice that it is hostile toward. This indifference ends if the target is attacked or harmed by a spell or if it witnesses any of its friends being harmed. When the spell ends, the creature becomes hostile again, unless the GM rules otherwise."
 
 [[spells]]
 id = "continual_flame"
@@ -231,6 +235,7 @@ description = "You touch a willing creature to grant it the ability to see in th
 [[spells]]
 id = "detect_thoughts"
 name = "Detect Thoughts"
+targets = "1"
 level = 2
 school = "divination"
 casting_time = "1 action"
@@ -240,7 +245,7 @@ duration = "Concentration, up to 1 minute"
 concentration = true
 classes = ["bard", "sorcerer", "wizard"]
 save = "wis"
-description = "For the duration, you can read the thoughts of certain creatures. When you cast the spell and as your action on each turn until the spell ends, you can focus your mind on any one creature that you can see within 30 feet of you. If the creature you choose has an Intelligence of 3 or lower or doesn't speak any language, the creature is unaffected. You initially learn the surface thoughts of the creature-what is most on its mind in that moment. As an action, you can either shift your attention to another creature's thoughts or attempt to probe deeper into the same creature's mind. If you probe deeper, the target must make a Wisdom saving throw. If it fails, you gain insight into its reasoning (if any), its emotional state, and something that looms large in its mind (such as something it worries over, loves, or hates). If it succeeds, the spell ends. Either way, the target knows that you are probing into its mind, and unless you shift your attention to another creature's thoughts, the creature can use its action on its turn to make an Intelligence check contested by your Intelligence check; if it succeeds, the spell ends. Questions verbally directed at the target creature naturally shape the course of its thoughts, so this spell is particularly effective as part of an interrogation. You can also use this spell to detect the presence of thinking creatures you can't see. When you cast the spell or as your action during the duration, you can search for thoughts within 30 feet of you. The spell can penetrate barriers, but 2 feet of rock, 2 inches of any metal other than lead, or a thin sheet of lead blocks you. You can't detect a creature with an Intelligence of 3 or lower or one that doesn't speak any language. Once you detect the presence of a creature in this way, you can read its thoughts for the rest of the duration as described above, even if you can't see it, but it must still be within range."
+description = "For the duration, you can read the thoughts of certain creatures. When you cast the spell and as your action on each turn until the spell ends, you can focus your mind on any one creature that you can see within 30 feet of you. If the creature you choose has an Intelligence of 3 or lower or doesn't speak any language, the creature is unaffected. You initially learn the surface thoughts of the creature—what is most on its mind in that moment. As an action, you can either shift your attention to another creature's thoughts or attempt to probe deeper into the same creature's mind. If you probe deeper, the target must make a Wisdom saving throw. If it fails, you gain insight into its reasoning (if any), its emotional state, and something that looms large in its mind (such as something it worries over, loves, or hates). If it succeeds, the spell ends. Either way, the target knows that you are probing into its mind, and unless you shift your attention to another creature's thoughts, the creature can use its action on its turn to make an Intelligence check contested by your Intelligence check; if it succeeds, the spell ends. Questions verbally directed at the target creature naturally shape the course of its thoughts, so this spell is particularly effective as part of an interrogation. You can also use this spell to detect the presence of thinking creatures you can't see. When you cast the spell or as your action during the duration, you can search for thoughts within 30 feet of you. The spell can penetrate barriers, but 2 feet of rock, 2 inches of any metal other than lead, or a thin sheet of lead blocks you. You can't detect a creature with an Intelligence of 3 or lower or one that doesn't speak any language. Once you detect the presence of a creature in this way, you can read its thoughts for the rest of the duration as described above, even if you can't see it, but it must still be within range."
 
 [[spells]]
 id = "enhance_ability"
@@ -262,7 +267,7 @@ Bull's Strength. The target has advantage on Strength checks, and his or her car
 
 Cat's Grace. The target has advantage on Dexterity checks. It also doesn't take damage from falling 20 feet or less if it isn't incapacitated.
 
-Eagle's Splendor. The target has advantage on Charisma checks
+Eagle's Splendor. The target has advantage on Charisma checks.
 
  Fox's Cunning. The target has advantage on Intelligence checks.
 
@@ -272,6 +277,7 @@ higher_levels = "When you cast this spell using a spell slot of 3rd level or hig
 [[spells]]
 id = "enlarge_reduce"
 name = "Enlarge/Reduce"
+targets = "1"
 level = 2
 school = "transmutation"
 casting_time = "1 action"
@@ -284,9 +290,9 @@ save = "con"
 description = '''
 You cause a creature or an object you can see within range to grow larger or smaller for the duration. Choose either a creature or an object that is neither worn nor carried. If the target is unwilling, it can make a Constitution saving throw. On a success, the spell has no effect. If the target is a creature, everything it is wearing and carrying changes size with it. Any item dropped by an affected creature returns to normal size at once.
 
-Enlarge. The target's size doubles in all dimensions, and its weight is multiplied by eight. This growth increases its size by one category-from Medium to Large, for example. If there isn't enough room for the target to double its size, the creature or object attains the maximum possible size in the space available. Until the spell ends, the target also has advantage on Strength checks and Strength saving throws. The target's weapons also grow to match its new size. While these weapons are enlarged, the target's attacks with them deal 1d4 extra damage.
+Enlarge. The target's size doubles in all dimensions, and its weight is multiplied by eight. This growth increases its size by one category—from Medium to Large, for example. If there isn't enough room for the target to double its size, the creature or object attains the maximum possible size in the space available. Until the spell ends, the target also has advantage on Strength checks and Strength saving throws. The target's weapons also grow to match its new size. While these weapons are enlarged, the target's attacks with them deal 1d4 extra damage.
 
-Reduce. The target's size is halved in all dimensions, and its weight is reduced to one-eighth of normal. This reduction decreases its size by one category-from Medium to Small, for example. Until the spell ends, the target also has disadvantage on Strength checks and Strength saving throws. The target's weapons also shrink to match its new size. While these weapons are reduced, the target's attacks with them deal 1d4 less damage (this can't reduce the damage below 1).'''
+Reduce. The target's size is halved in all dimensions, and its weight is reduced to one-eighth of normal. This reduction decreases its size by one category—from Medium to Small, for example. Until the spell ends, the target also has disadvantage on Strength checks and Strength saving throws. The target's weapons also shrink to match its new size. While these weapons are reduced, the target's attacks with them deal 1d4 less damage (this can't reduce the damage below 1).'''
 
 [[spells]]
 id = "enthrall"
@@ -311,7 +317,7 @@ range = "30 feet"
 components = "V, S"
 duration = "Instantaneous"
 classes = ["paladin"]
-description = "You summon a spirit that assumes the form of an unusually intelligent, strong, and loyal steed, creating a long-lasting bond with it. Appearing in an unoccupied space within range, the steed takes on a form that you choose, such as a warhorse, a pony, a camel, an elk, or a mastiff. (Your DM might allow other animals to be summoned as steeds.) The steed has the statistics of the chosen form, though it is a celestial, fey, or fiend (your choice) instead of its normal type. Additionally, if your steed has an Intelligence of 5 or less, its Intelligence becomes 6, and it gains the ability to understand one language of your choice that you speak. Your steed serves you as a mount, both in combat and out, and you have an instinctive bond with it that allows you to fight as a seamless unit. While mounted on your steed, you can make any spell you cast that targets only you also target your steed. When the steed drops to 0 hit points, it disappears, leaving behind no physical form. You can also dismiss your steed at any time as an action, causing it to disappear. In either case, casting this spell again summons the same steed, restored to its hit point maximum. While your steed is within 1 mile of you, you can communicate with it telepathically. You can't have more than one steed bonded by this spell at a time. As an action, you can release the steed from its bond at any time, causing it to disappear."
+description = "You summon a spirit that assumes the form of an unusually intelligent, strong, and loyal steed, creating a long-lasting bond with it. Appearing in an unoccupied space within range, the steed takes on a form that you choose: a warhorse, a pony, a camel, an elk, or a mastiff. (Your GM might allow other animals to be summoned as steeds.) The steed has the statistics of the chosen form, though it is a celestial, fey, or fiend (your choice) instead of its normal type. Additionally, if your steed has an Intelligence of 5 or less, its Intelligence becomes 6, and it gains the ability to understand one language of your choice that you speak. Your steed serves you as a mount, both in combat and out, and you have an instinctive bond with it that allows you to fight as a seamless unit. While mounted on your steed, you can make any spell you cast that targets only you also target your steed. When the steed drops to 0 hit points, it disappears, leaving behind no physical form. You can also dismiss your steed at any time as an action, causing it to disappear. In either case, casting this spell again summons the same steed, restored to its hit point maximum. While your steed is within 1 mile of you, you can communicate with it telepathically. You can't have more than one steed bonded by this spell at a time. As an action, you can release the steed from its bond at any time, causing it to disappear."
 
 [[spells]]
 id = "find_traps"
@@ -369,7 +375,7 @@ level = 2
 school = "necromancy"
 casting_time = "1 action"
 range = "Touch"
-components = "V, S, M (a pinch of salt and one copper piece placed on each of the corpse's eyes)"
+components = "V, S, M (a pinch of salt and one copper piece placed on each of the corpse's eyes, which must remain there for the duration)"
 duration = "10 days"
 ritual = true
 classes = ["cleric", "wizard"]
@@ -394,6 +400,8 @@ description = "A line of strong wind 60 feet long and 10 feet wide blasts from y
 [[spells]]
 id = "heat_metal"
 name = "Heat Metal"
+targets = "1"
+save_keeps_damage = true
 level = 2
 school = "transmutation"
 casting_time = "1 action"
@@ -414,6 +422,8 @@ id = "hold_person"
 name = "Hold Person"
 condition = "paralyzed"
 repeat_save = true
+targets = "1 + (slot - 2)"
+only = ["humanoid"]
 level = 2
 school = "enchantment"
 casting_time = "1 action"
@@ -430,6 +440,7 @@ higher_levels = "When you cast this spell using a spell slot of 3rd level or hig
 id = "invisibility"
 name = "Invisibility"
 condition = "invisible"
+targets = "1 + (slot - 2)"
 level = 2
 school = "illusion"
 casting_time = "1 action"
@@ -468,6 +479,7 @@ description = "You touch a creature and can end either one disease or one condit
 [[spells]]
 id = "levitate"
 name = "Levitate"
+targets = "1"
 level = 2
 school = "transmutation"
 casting_time = "1 action"
@@ -503,7 +515,7 @@ components = "V, S, M (a forked twig)"
 duration = "Concentration, up to 10 minutes"
 concentration = true
 classes = ["bard", "cleric", "druid", "paladin", "ranger", "wizard"]
-description = "Describe or name an object that is familiar to you. You sense the direction to the object's location, as long as that object is within 1,000 feet of you. If the object is in motion, you know the direction of its movement. The spell can locate a specific object known to you, as long as you have seen it up close-within 30 feet-at least once. Alternatively, the spell can locate the nearest object of a particular kind, such as a certain kind of apparel, jewelry, furniture, tool, or weapon. This spell can't locate an object if any thickness of lead, even a thin sheet, blocks a direct path between you and the object."
+description = "Describe or name an object that is familiar to you. You sense the direction to the object's location, as long as that object is within 1,000 feet of you. If the object is in motion, you know the direction of its movement. The spell can locate a specific object known to you, as long as you have seen it up close—within 30 feet—at least once. Alternatively, the spell can locate the nearest object of a particular kind, such as a certain kind of apparel, jewelry, furniture, tool, or weapon. This spell can't locate an object if any thickness of lead, even a thin sheet, blocks a direct path between you and the object."
 
 [[spells]]
 id = "magic_mouth"
@@ -542,7 +554,7 @@ range = "Self"
 components = "V, S"
 duration = "1 minute"
 classes = ["sorcerer", "warlock", "wizard"]
-description = "Three illusionary duplicates of yourself appear in your space. Until the end of the spell, duplicates move with you and imitate your actions, swapping their position so that it is impossible to determine which image is real. You can use your action to dispel the illusory duplicates. Whenever a creature is targeting you with an attack during the duration of the spell, roll 1d20 to determine if the attack does not target rather one of your duplicates. If you have three duplicates, you need 6 or more on your throw to lead the target of the attack to a duplicate. With two duplicates, you need 8 or more. With one duplicate, you need 11 or more. The CA of a duplicate is 10 + your Dexterity modifier. If an attack hits a duplicate, it is destroyed. A duplicate may be destroyed not just an attack on key. It ignores other damage and effects. The spell ends if the three duplicates are destroyed. A creature is unaffected by this fate if she can not see if it relies on a different meaning as vision, such as blind vision, or if it can perceive illusions as false, as with clear vision."
+description = "Three illusory duplicates of yourself appear in your space. Until the spell ends, the duplicates move with you and mimic your actions, shifting position so it's impossible to track which image is real. You can use your action to dismiss the illusory duplicates. Each time a creature targets you with an attack during the spell's duration, roll a d20 to determine whether the attack instead targets one of your duplicates. If you have three duplicates, you must roll a 6 or higher to change the attack's target to a duplicate. With two duplicates, you must roll an 8 or higher. With one duplicate, you must roll an 11 or higher. A duplicate's AC equals 10 + your Dexterity modifier. If an attack hits a duplicate, the duplicate is destroyed. A duplicate can be destroyed only by an attack that hits it. It ignores all other damage and effects. The spell ends when all three duplicates are destroyed. A creature is unaffected by this spell if it can't see, if it relies on senses other than sight, such as blindsight, or if it can perceive illusions as false, as with truesight."
 
 [[spells]]
 id = "misty_step"
@@ -592,6 +604,8 @@ description = "A veil of shadows and silence radiates from you, masking you and 
 [[spells]]
 id = "prayer_of_healing"
 name = "Prayer of Healing"
+targets = "6"
+except = ["undead", "construct"]
 level = 2
 school = "evocation"
 casting_time = "10 minutes"
@@ -619,6 +633,7 @@ description = "You touch a creature. If it is poisoned, you neutralize the poiso
 [[spells]]
 id = "ray_of_enfeeblement"
 name = "Ray of Enfeeblement"
+targets = "1"
 level = 2
 school = "necromancy"
 casting_time = "1 action"
@@ -645,6 +660,7 @@ description = "You touch a length of rope that is up to 60 feet long. One end of
 [[spells]]
 id = "scorching_ray"
 name = "Scorching Ray"
+darts = "3 + (slot - 2)"
 level = 2
 school = "evocation"
 casting_time = "1 action"
@@ -668,7 +684,7 @@ range = "Self"
 components = "V, S, M (a pinch of talc and a small sprinkling of powdered silver)"
 duration = "1 hour"
 classes = ["bard", "sorcerer", "wizard"]
-description = "For the duration of the spell, you see invisible creatures and objects as if they were visible, and you can see through Ethereal. The ethereal objects and creatures appear ghostly translucent."
+description = "For the duration, you see invisible creatures and objects as if they were visible, and you can see into the Ethereal Plane. Ethereal creatures and objects appear ghostly and translucent."
 
 [[spells]]
 id = "shatter"
@@ -686,7 +702,7 @@ damage = "3d8"
 damage_type = "thunder"
 upcast = "1d8"
 area = { shape = "sphere", size = 10 }
-description = "A sudden loud ringing noise, painfully intense, erupts from a point of your choice within range. Each creature in a 10-foot-radius sphere centered on that point must make a Constitution saving throw. A creature takes 3d8 thunder damage on a failed save, or half as much damage on a successful one. A creature made of inorganic material such as stone,crystal, or metal has disadvantage on this saving throw. A nonmagical object that isn't being worn or carried also takes the damage if it's in the spell's area."
+description = "A sudden loud ringing noise, painfully intense, erupts from a point of your choice within range. Each creature in a 10-foot-radius sphere centered on that point must make a Constitution saving throw. A creature takes 3d8 thunder damage on a failed save, or half as much damage on a successful one. A creature made of inorganic material such as stone, crystal, or metal has disadvantage on this saving throw. A nonmagical object that isn't being worn or carried also takes the damage if it's in the spell's area."
 higher_levels = "When you cast this spell using a spell slot of 3rd level or higher, the damage increases by 1d8 for each slot level above 2nd."
 
 [[spells]]
@@ -731,7 +747,7 @@ classes = ["druid", "ranger"]
 damage = "2d4"
 damage_type = "piercing"
 area = { shape = "sphere", size = 20 }
-description = "The ground in a 20-foot radius centered on a point within range twists and sprouts hard spikes and thorns. The area becomes difficult terrain for the duration. When a creature moves into or within the area, it takes 2d4 piercing damage for every 5 feet it travels. The development of land is camouflaged to look natural. Any creature that does not see the area when the spell is spell casts must make a Wisdom (Perception) check against your spell save DC to recognize the terrain as hazardous before entering it."
+description = "The ground in a 20-foot radius centered on a point within range twists and sprouts hard spikes and thorns. The area becomes difficult terrain for the duration. When a creature moves into or within the area, it takes 2d4 piercing damage for every 5 feet it travels. The transformation of the ground is camouflaged to look natural. Any creature that can't see the area at the time the spell is cast must make a Wisdom (Perception) check against your spell save DC to recognize the terrain as hazardous before entering it."
 
 [[spells]]
 id = "spiritual_weapon"
@@ -747,11 +763,12 @@ attack = true
 damage = "1d8 + mod"
 damage_type = "force"
 description = "You create a floating, spectral weapon within range that lasts for the duration or until you cast this spell again. When you cast the spell, you can make a melee spell attack against a creature within 5 feet of the weapon. On a hit, the target takes force damage equal to 1d8 + your spellcasting ability modifier. As a bonus action on your turn, you can move the weapon up to 20 feet and repeat the attack against a creature within 5 feet of it. The weapon can take whatever form you choose. Clerics of deities who are associated with a particular weapon (as St. Cuthbert is known for his mace and Thor for his hammer) make this spell's effect resemble that weapon."
-higher_levels = "When you cast this spell using a spell slot of 3rd level or higher, the damage increases by 1d8 for every two slot levels above the 2nd."
+higher_levels = "When you cast this spell using a spell slot of 3rd level or higher, the damage increases by 1d8 for every two slot levels above 2nd."
 
 [[spells]]
 id = "suggestion"
 name = "Suggestion"
+targets = "1"
 level = 2
 school = "enchantment"
 casting_time = "1 action"
@@ -770,7 +787,7 @@ level = 2
 school = "abjuration"
 casting_time = "1 action"
 range = "Touch"
-components = "V, S, M (a pair of platinum rings worth at least 50 gp each, which you and the target must wear)"
+components = "V, S, M (a pair of platinum rings worth at least 50 gp each, which you and the target must wear for the duration)"
 duration = "1 hour"
 classes = ["cleric"]
 description = "This spell wards a willing creature you touch and creates a mystic connection between you and the target until the spell ends. While the target is within 60 feet of you, it gains a +1 bonus to AC and saving throws, and it has resistance to all damage. Also, each time it takes damage, you take the same amount of damage. The spell ends if you drop to 0 hit points or if you and the target become separated by more than 60 feet. It also ends if the spell is cast again on either of the connected creatures. You can also dismiss the spell as an action."
@@ -803,4 +820,4 @@ duration = "10 minutes"
 classes = ["bard", "cleric", "paladin"]
 save = "cha"
 area = { shape = "sphere", size = 15 }
-description = "You create a magical zone that guards against deception in a 15-foot-radius sphere centered on a point of your choice within range. Until the spell ends, a creature that enters the spell's area for the first time on a turn or starts its turn there must make a Charisma saving throw. On a failed save, a creature can't speak a deliberate lie while in the radius. You know whether each creature succeeds or fails on its saving throw. An affected creature is aware of the fate and can avoid answering questions she would normally have responded with a lie. Such a creature can remain evasive in his answers as they remain within the limits of truth."
+description = "You create a magical zone that guards against deception in a 15-foot-radius sphere centered on a point of your choice within range. Until the spell ends, a creature that enters the spell's area for the first time on a turn or starts its turn there must make a Charisma saving throw. On a failed save, a creature can't speak a deliberate lie while in the radius. You know whether each creature succeeds or fails on its saving throw. An affected creature is aware of the spell and can thus avoid answering questions to which it would normally respond with a lie. Such a creature can be evasive in its answers as long as it remains within the boundaries of the truth."

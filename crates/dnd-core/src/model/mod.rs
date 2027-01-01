@@ -335,8 +335,32 @@ pub struct Attack {
     pub damage: String,
     #[serde(default)]
     pub damage_type: String,
+    /// More damage on every hit, of a type of its own: "plus 2d6 fire". It is
+    /// rolled with the hit; anything else written here is only a note.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub extra: String,
+}
+
+impl Attack {
+    /// The dice and type of each part of [`Attack::extra`] that says just
+    /// that ("plus 2d6 fire", "7 (2d6) fire damage"). One with words of its
+    /// own ("plus 2d6 poison if it is asleep") is left to the DM.
+    pub fn extra_dice(&self) -> Vec<(String, String)> {
+        let text = self.extra.trim().trim_end_matches('.').to_lowercase();
+        let text = text.strip_prefix("plus ").unwrap_or(&text);
+        let part = |p: &str| {
+            let p = p.trim().trim_end_matches(',').trim_end_matches(" damage").trim();
+            let (dice, kind) = p.rsplit_once(' ')?;
+            let dice = match dice.split_once('(') {
+                Some((avg, d)) if avg.trim().chars().all(|c| c.is_ascii_digit()) => d.trim().strip_suffix(')')?,
+                Some(_) => return None,
+                None => dice.trim(),
+            };
+            let formula = dice.starts_with(|c: char| c.is_ascii_digit()) && dice.chars().all(|c| c.is_ascii_digit() || matches!(c, 'd' | '+' | '-' | ' '));
+            (formula && crate::class_options::DAMAGE_TYPES.contains(&kind)).then(|| (dice.to_string(), kind.to_string()))
+        };
+        text.split(" plus ").flat_map(|p| p.split(" and ")).filter_map(part).collect()
+    }
 }
 
 /// What a feature does when used, in a spell's own words (see

@@ -30,6 +30,13 @@ pub struct EncounterState {
     pub target: String,
     pub mode: usize,
     pub last_result: String,
+    /// What rides on a player's character's next attack (Sneak Attack, a smite...).
+    pub pc_opts: dnd_core::play::AttackOpts,
+    /// The selected creature's other actions, and one waiting for its
+    /// targets (one put on the map goes to the Map screen instead).
+    pub deeds: crate::ui::deeds::DeedState,
+    pub act: Option<crate::ui::casting::Casting>,
+    pub to_map: Option<crate::ui::casting::Casting>,
     /// The Future tab is open, not the Current one.
     pub future: bool,
     pub later: crate::ui::future_encounters::FutureState,
@@ -69,6 +76,13 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
     let world = app.world.clone();
     let mut w = world.write().unwrap();
     let w = &mut *w;
+    if let Some(c) = app.encounter.to_map.take() {
+        app.map.tool = crate::ui::map::Tool::Select;
+        app.map.cast_note = None;
+        app.map.casting = Some(c);
+        app.view = crate::app::View::Map;
+        ui.ctx().request_repaint();
+    }
     let st = &mut app.encounter;
     // an attack rolled by hand (Manual) is done once its numbers are in
     if let Some(out) = crate::manual::finished("attack") {
@@ -167,7 +181,8 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
                         if let Some(ws) = w.campaign.character(id).and_then(|ch| ch.wild_shape.clone()) {
                             let mut back = false;
                             ui.horizontal_wrapped(|ui| {
-                                ui.label(format!("🐾 Wild Shape: a {}, {} hour{} left (their own {} hit points wait)", ws.name, ws.hours_left, if ws.hours_left == 1 { "" } else { "s" }, ws.own_hp));
+                                let (how, left) = if ws.spell.is_empty() { ("Wild Shape", format!(", {} hour{} left", ws.hours_left, if ws.hours_left == 1 { "" } else { "s" })) } else { (ws.spell.as_str(), String::new()) };
+                                ui.label(format!("🐾 {how}: a {}{left} (their own {} hit points wait)", ws.name, ws.own_hp));
                                 back = ui.small_button("Change back").on_hover_text("Back to their own shape and hit points").clicked();
                             });
                             if back {
@@ -213,13 +228,32 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
                         if ui.checkbox(&mut surprised, "Surprised").on_hover_text("No move, action or reaction until its first turn ends").changed() {
                             w.set_surprised(&c.id, surprised);
                         }
+                        // a creature with more than one speed: how it moves now
+                        if let CombatantKind::Creature { template } = &c.kind {
+                            let speeds: Vec<(String, u32)> = w.library.creatures.get(template).map(|cr| cr.speed.iter().filter(|(_, v)| **v > 0).map(|(k, v)| (k.clone(), *v)).collect()).unwrap_or_default();
+                            if speeds.len() > 1 {
+                                let mut mode = if c.move_mode.is_empty() { "walk".to_string() } else { c.move_mode.clone() };
+                                let was = mode.clone();
+                                egui::ComboBox::from_id_salt(("move_mode", &c.id)).selected_text(format!("Moves: {mode}")).show_ui(ui, |ui| {
+                                    for (k, v) in &speeds {
+                                        ui.selectable_value(&mut mode, k.clone(), format!("{k} {v} ft"));
+                                    }
+                                });
+                                if mode != was {
+                                    if let Some(cm) = w.campaign.encounter.find_mut(&c.id) {
+                                        cm.move_mode = if mode == "walk" { String::new() } else { mode };
+                                    }
+                                }
+                            }
+                        }
                         let mut used = c.reaction_used;
-                        if ui.checkbox(&mut used, "Reaction used").on_hover_text("One a round (an opportunity attack, Shield); back at the start of its turn").changed() {
+                        if ui.checkbox(&mut used, "Reaction used").on_hover_text("One a round (an opportunity attack, Shield, a readied action); back at the start of its turn").changed() {
                             if let Some(cm) = w.campaign.encounter.find_mut(&c.id) {
                                 cm.reaction_used = used;
                             }
                         }
                     });
+                    super::rules_more::combatant_row(ui, w, &c.id);
                     let done = match act {
                         Some("dash") => {
                             if let Some(cm) = w.campaign.encounter.find_mut(&c.id) {
@@ -248,10 +282,11 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
                     // Grapple and Shove on someone within reach; escaping, letting go, standing up
                     let key = egui::Id::new(("grapple_on", c.id.clone()));
                     let mut on: String = ui.data_mut(|d| d.get_temp::<String>(key)).unwrap_or_default();
-                    let near: Vec<(String, String)> = w.campaign.encounter.combatants.iter().filter(|o| o.id != c.id && !o.is_down()).map(|o| (o.id.clone(), o.name.clone())).collect();
+                    let near: Vec<(String, String)> = w.campaign.encounter.combatants.iter().filter(|o| o.id != c.id && o.lair_of().is_none() && !o.is_down()).map(|o| (o.id.clone(), o.name.clone())).collect();
                     let has = |k: &str| c.conditions.iter().any(|x| x == k);
                     let holding = w.holding(&c.id);
                     let mut move_act: Option<&str> = None;
+                    let mut face: Option<&str> = None;
                     ui.horizontal_wrapped(|ui| {
                         let shown = near.iter().find(|(id, _)| *id == on).map(|(_, n)| n.clone()).unwrap_or_else(|| "pick a target".into());
                         egui::ComboBox::from_id_salt(("grapple_target", c.id.clone())).selected_text(shown).show_ui(ui, |ui| {
@@ -275,14 +310,34 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
                         if !holding.is_empty() && ui.button("Let go").clicked() {
                             move_act = Some("release");
                         }
+                        if !w.swallowed_by(&c.id).is_empty() && ui.button("Spit out").on_hover_text("Everyone it swallowed comes out, prone beside it").clicked() {
+                            move_act = Some("spit");
+                        }
                         if has("prone") && ui.button("Stand up").on_hover_text("Half its speed").clicked() {
                             move_act = Some("stand");
                         }
+                        // a bullseye lantern: which way it points
+                        if w.shines_one_way(&c.id) {
+                            ui.menu_button("Point lantern", |ui| {
+                                for (key, label) in [("n", "↑ up"), ("ne", "↗"), ("e", "→ right"), ("se", "↘"), ("s", "↓ down"), ("sw", "↙"), ("w", "← left"), ("nw", "↖")] {
+                                    if ui.button(label).clicked() {
+                                        face = Some(key);
+                                        ui.close_menu();
+                                    }
+                                }
+                            })
+                            .response
+                            .on_hover_text("Its bullseye lantern shines this way on the map. It also turns when they step or attack");
+                        }
                     });
+                    if let Some(way) = face {
+                        let _ = w.face(&c.id, way);
+                    }
                     ui.data_mut(|d| d.insert_temp(key, on.clone()));
                     let done = match move_act {
                         Some("escape") => w.escape_grapple(&c.id).map(|r| r.text),
                         Some("release") => w.release_grapple(&c.id),
+                        Some("spit") => w.spit_out(&c.id),
                         Some("stand") => w.stand_up(&c.id),
                         Some(how) => w.grapple(&c.id, &on, how).map(|r| r.text),
                         None => Ok(String::new()),
@@ -294,40 +349,23 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
                         ui.label("Amount");
                         ui.add(egui::DragValue::new(&mut st.amount).range(0..=999));
                         if ui.button("💥 Damage").clicked() {
+                            // the number is what it takes: resistances are the DM's to work out.
+                            // The engine does the rest: down at 0, death save failures, a shape
+                            // ending, concentration and the massive damage rule
                             let amt = st.amount;
-                            let mut over = None;
-                            if let Some(cm) = w.campaign.encounter.find_mut(&c.id) {
-                                let under = if cm.superficial(amt) { format!(", under its damage threshold {}", cm.damage_threshold) } else { String::new() };
-                                let left = amt - amt.min(cm.temp_hp) - cm.hp.max(0);
-                                let lost = cm.damage(amt);
-                                let hp = cm.hp;
-                                if hp <= 0 && lost > 0 {
-                                    over = Some(left);
-                                }
-                                w.campaign.log(format!("{} takes {amt} damage ({lost} to HP{}), now {hp}", c.name, under));
-                            }
-                            // a druid in Wild Shape: out of it, and the rest carries over
-                            if let (Some(left), CombatantKind::Pc { id }) = (over, &c.kind) {
-                                if w.campaign.character(id).is_some_and(|ch| ch.wild_shape.is_some()) {
-                                    w.sync_pc_from_combatant(&c.id);
-                                    let line = w.shape_breaks(id, &c.id, left);
-                                    w.sync_pc_from_combatant(&c.id);
-                                    w.campaign.log(format!("{}{line}", c.name));
-                                }
-                            }
-                            // the optional massive damage rule
-                            w.check_massive_damage(&c.id, amt);
-                            // a concentration save for the hit
-                            if let Some(n) = w.check_concentration(&c.id, amt) {
-                                w.campaign.log(format!("{}{n}", c.name));
-                            }
+                            let (lost, after) = w.settled_damage(&c.id, amt, "");
+                            let hp = w.campaign.encounter.find(&c.id).map_or(0, |x| x.hp);
+                            w.campaign.log(format!("{} takes {amt} damage ({lost} to HP), now {hp}{after}", c.name));
                         }
                         if ui.button("💚 Heal").clicked() {
                             let amt = st.amount;
-                            if let Some(cm) = w.campaign.encounter.find_mut(&c.id) {
-                                cm.heal(amt);
-                                let hp = cm.hp;
-                                w.campaign.log(format!("{} heals {amt}, now {hp}", c.name));
+                            if let Some(why) = w.cant_heal(&c.id, true) {
+                                w.campaign.log(format!("{} can't regain hit points ({why}): end that on it first", c.name));
+                            } else {
+                                // through the engine: healed from 0, a character wakes
+                                let got = w.heal(&c.id, amt);
+                                let hp = w.campaign.encounter.find(&c.id).map_or(0, |x| x.hp);
+                                w.campaign.log(format!("{} heals {got}, now {hp}", c.name));
                             }
                         }
                         if ui.button("Temp").clicked() {
@@ -347,6 +385,8 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
                     let due: Vec<String> = w.waiting_rolls().into_iter().filter(|(a, _)| a.effect.as_ref().is_some_and(|e| e.kind == "concentration" && e.combatant == c.id)).map(|(a, name)| format!("◎ waiting for {name}'s DC {} concentration save", a.dc.unwrap_or(10))).collect();
                     let spells_on = w.effects_on(&c.id);
                     let mut end_spell = None;
+                    let mut free = None;
+                    let mut hurts = None;
                     let mut lose = false;
                     if let Some(cm) = w.campaign.encounter.find_mut(&c.id) {
                         ui.horizontal_wrapped(|ui| {
@@ -366,6 +406,12 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
                                         tip.push("ends with its caster's concentration".into());
                                     }
                                     ui.label(format!("✨ {}", e.describe())).on_hover_text(tip.join("\n"));
+                                    if !e.free_by.is_empty() && ui.small_button("Break free").on_hover_text(format!("Its action: {}, DC {}", e.free_words(), e.free_dc)).clicked() {
+                                        free = Some(e.id);
+                                    }
+                                    if e.has_rule(dnd_core::lingering::ILLUSION) && ui.small_button("It hurts").on_hover_text("What it believes in harms it: 1d6 psychic").clicked() {
+                                        hurts = Some(e.id);
+                                    }
                                     if ui.small_button("End").on_hover_text("End this spell on it").clicked() {
                                         end_spell = Some(e.id);
                                     }
@@ -394,6 +440,17 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
                         ui.label("Notes");
                         ui.add(egui::TextEdit::multiline(&mut cm.notes).desired_rows(2).desired_width(f32::INFINITY));
                     }
+                    if let Some(id) = free {
+                        let who = c.id.clone();
+                        crate::manual::start(w, "free", format!("{} breaks free", c.name), move |w| w.break_free(&who, id).map(|r| r.text));
+                    }
+                    if let Some(id) = hurts {
+                        let who = c.id.clone();
+                        crate::manual::start(w, "free", format!("Damage to {}", c.name), move |w| w.illusion_hurts(&who, id));
+                    }
+                    if let Some(Err(e)) = crate::manual::finished("free") {
+                        w.campaign.log(e);
+                    }
                     if lose {
                         let _ = w.end_concentration(&c.id);
                     }
@@ -401,13 +458,13 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
                         w.end_effect(id, "ended by the DM");
                     }
                     // ---- attack someone: rolled against their armor class, damage applied
-                    let targets: Vec<(String, String)> = w.campaign.encounter.combatants.iter().filter(|x| x.id != c.id).map(|x| (x.id.clone(), x.name.clone())).collect();
+                    let targets: Vec<(String, String)> = w.campaign.encounter.combatants.iter().filter(|x| x.id != c.id && x.lair_of().is_none()).map(|x| (x.id.clone(), x.name.clone())).collect();
                     let attacks: Vec<(usize, String)> = match &c.kind {
                         CombatantKind::Creature { template } => w
                             .library
                             .creatures
                             .get(template)
-                            .map(|cr| cr.actions.iter().enumerate().filter_map(|(i, a)| a.attack.as_ref().map(|k| (i, format!("{} {} · {}", a.name, bonus(k.to_hit), k.damage)))).collect())
+                            .map(|cr| cr.actions.iter().enumerate().filter_map(|(i, a)| a.attack.as_ref().map(|k| (i, format!("{} {} · {} {}", a.name, bonus(k.to_hit), k.damage, k.extra).trim_end().to_string()))).collect())
                             .unwrap_or_default(),
                         CombatantKind::Pc { id } => w.sheet(id).map(|s| s.attacks.iter().enumerate().map(|(i, a)| (i, format!("{} {} · {}", a.name, bonus(a.bonus), a.damage))).collect()).unwrap_or_default(),
                         CombatantKind::Custom => Vec::new(),
@@ -423,6 +480,11 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
                                 }
                             });
                         });
+                        if let CombatantKind::Pc { id } = &c.kind {
+                            if let Some(s) = w.sheet(id) {
+                                crate::ui::pc_play::attack_options(ui, w, st, id, &s);
+                            }
+                        }
                         ui.horizontal_wrapped(|ui| {
                             for (i, label) in &attacks {
                                 if ui.add_enabled(!st.target.is_empty(), egui::Button::new(format!("⚔ {label}"))).on_disabled_hover_text("Pick a target first").clicked() {
@@ -433,9 +495,11 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
                                     };
                                     let (by, target, i) = (c.id.clone(), st.target.clone(), *i);
                                     let what = format!("{}: {label}", c.name);
+                                    let name = pc.as_ref().and_then(|id| w.sheet(id)).and_then(|s| s.attacks.get(i).map(|a| a.name.clone())).unwrap_or_default();
+                                    let opts = pc.as_ref().map(|id| crate::ui::pc_play::opts_for(ui.ctx(), st, id, &name)).unwrap_or_default();
                                     crate::manual::start(w, "attack", what, move |w| {
                                         match &pc {
-                                            Some(id) => w.pc_attack(id, i, &target, mode),
+                                            Some(id) => w.pc_attack_with(id, i, &target, mode, opts),
                                             None => w.creature_attack(&by, i, &target, mode),
                                         }
                                         .map(|r| r.text)
@@ -448,6 +512,12 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
                         });
                         if !st.last_result.is_empty() {
                             ui.label(egui::RichText::new(&st.last_result).color(crate::ui::theme::ORANGE));
+                        }
+                    }
+                    actions(ui, w, st, &c.id);
+                    if let CombatantKind::Pc { id } = &c.kind {
+                        if st.act.is_none() {
+                            crate::ui::pc_play::rows(ui, w, st, id, &c.id);
                         }
                     }
                     match &c.kind {
@@ -607,7 +677,7 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
                     w.prev_turn();
                 }
                 if ui.button("Next ▶").clicked() {
-                    w.next_turn();
+                    next_turn(w);
                 }
                 ui.label(egui::RichText::new(format!("Round {} · {}", w.campaign.encounter.round, w.campaign.encounter.current().map(|c| c.name.clone()).unwrap_or_default())).strong());
                 if ui.button("⏹ End").clicked() {
@@ -638,9 +708,14 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
                 }
             });
         });
+        super::rules_more::encounter_row(ui, w);
         ui.separator();
         opportunity_rows(ui, w);
+        super::rules_more::held_rows(ui, w);
         legendary_rows(ui, w);
+        if let Some((by, d, way)) = crate::ui::deeds::lair_turn(ui, w, &mut st.deeds) {
+            begin_act(w, st, &by, &d, way);
+        }
         let turn = w.campaign.encounter.turn;
         let active = w.campaign.encounter.active;
         let mut remove: Option<String> = None;
@@ -760,6 +835,13 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
 
 /// How a player character at 0 hit points stands, for the DM.
 pub fn death_saves(w: &World, c: &Combatant) -> Option<String> {
+    if let Some(sk) = w.sidekick_at(&c.id).filter(|_| c.hp <= 0) {
+        if w.sidekick_dead(sk.id) {
+            return Some("died".into());
+        }
+        let stable = c.conditions.iter().any(|x| x == "stable");
+        return (!stable).then(|| format!("death saves: {} passed, {} failed", sk.deaths.successes, sk.deaths.failures));
+    }
     let CombatantKind::Pc { id } = &c.kind else { return None };
     let ch = w.campaign.character(id).filter(|_| c.hp <= 0)?;
     if ch.is_dead() {
@@ -793,32 +875,37 @@ pub fn sync_pcs(w: &mut World) {
     }
 }
 
-/// How hard the fight is, by the 2014 rules: the characters in it against
-/// its creatures, updated as either side changes. `levels` are characters
+/// How hard the fight is: the characters in it against its creatures, updated
+/// as either side changes. The rating needs a book's
+/// `encounter_difficulty.toml`; without one only the XP shows. `levels` are characters
 /// beside the ones in it: the campaign's, for one prepared ahead.
 pub fn difficulty(ui: &mut egui::Ui, w: &World, e: &Encounter, levels: &[u32]) {
     use dnd_core::difficulty::Rating;
-    heading(ui, "Difficulty");
     let (a, unknown) = w.difficulty_of(e, levels);
-    let party = levels.len() + e.combatants.iter().filter(|c| matches!(c.kind, CombatantKind::Pc { .. })).count();
-    let monsters = e.combatants.iter().filter(|c| matches!(c.kind, CombatantKind::Creature { .. })).count();
+    let rated = w.library.difficulty.is_some();
+    heading(ui, if rated { "Difficulty" } else { "Experience" });
+    let party = levels.len() + e.combatants.iter().filter(|c| matches!(c.kind, CombatantKind::Pc { .. }) || c.summoned.as_ref().is_some_and(|s| s.kept > dnd_core::sidekicks::KEPT)).count();
+    let monsters = e.combatants.iter().filter(|c| matches!(c.kind, CombatantKind::Creature { .. }) && !c.with_party()).count();
     if party == 0 || monsters == 0 {
-        ui.label(theme::muted(if party == 0 { "Add the party and the creatures to see how hard the fight is." } else { "Add creatures to see how hard the fight is." }));
+        let what = if rated { "how hard the fight is" } else { "what the fight is worth" };
+        ui.label(theme::muted(if party == 0 { format!("Add the party and the creatures to see {what}.") } else { format!("Add creatures to see {what}.") }));
         return;
     }
-    let colour = match a.rating {
-        Rating::Trivial | Rating::Easy => theme::GOOD,
-        Rating::Medium => theme::ORANGE,
-        Rating::Hard | Rating::Deadly => theme::BAD,
-    };
-    ui.horizontal_wrapped(|ui| {
-        ui.label(egui::RichText::new(a.rating.label()).strong().size(20.0).color(colour));
-        ui.label(theme::muted(format!("{} XP adjusted (×{} for {monsters} creature{})", a.adjusted, a.multiplier, if monsters == 1 { "" } else { "s" })));
-    });
-    ui.add(egui::Label::new(a.rating.meaning()).wrap());
-    let names = ["Easy", "Medium", "Hard", "Deadly"];
-    let line: Vec<String> = names.iter().zip(a.thresholds).map(|(n, t)| format!("{n} {t}")).collect();
-    ui.label(theme::muted(format!("This party ({party}): {}", line.join(" · "))).small());
+    if let (Some(rating), Some(table)) = (a.rating, w.library.difficulty.as_ref()) {
+        let colour = match rating {
+            Rating::Trivial | Rating::Easy => theme::GOOD,
+            Rating::Medium => theme::ORANGE,
+            Rating::Hard | Rating::Deadly => theme::BAD,
+        };
+        ui.horizontal_wrapped(|ui| {
+            ui.label(egui::RichText::new(rating.label()).strong().size(20.0).color(colour));
+            ui.label(theme::muted(format!("{} XP adjusted (×{} for {monsters} creature{})", a.adjusted, a.multiplier, if monsters == 1 { "" } else { "s" })));
+        });
+        ui.add(egui::Label::new(table.meaning(rating)).wrap());
+        let names = ["Easy", "Medium", "Hard", "Deadly"];
+        let line: Vec<String> = names.iter().zip(a.thresholds).map(|(n, t)| format!("{n} {t}")).collect();
+        ui.label(theme::muted(format!("This party ({party}): {}", line.join(" · "))).small());
+    }
     ui.label(format!("Worth {} XP: {} each", a.xp, a.share));
     if unknown > 0 {
         ui.label(theme::muted(format!("{unknown} combatant{} not counted (typed in, or without XP)", if unknown == 1 { "" } else { "s" })).small());
@@ -830,13 +917,14 @@ pub fn difficulty(ui: &mut egui::Ui, w: &World, e: &Encounter, levels: &[u32]) {
 /// Opportunity attacks that may be taken now: a creature's with its
 /// melee attacks, a character's waiting on their player.
 pub fn opportunity_rows(ui: &mut egui::Ui, w: &mut dnd_core::World) {
+    super::calls::rows(ui, w);
     let offers = w.campaign.encounter.opportunities.clone();
     for o in offers {
         let attacks: Vec<(usize, String)> = match w.campaign.encounter.find(&o.by).map(|c| c.kind.clone()) {
             Some(CombatantKind::Creature { template }) => w.library.creatures.get(&template).map(|cr| cr.actions.iter().enumerate().filter(|(_, a)| a.attack.as_ref().is_some_and(|x| dnd_core::range::Reach::parse(&x.reach).melee > 0)).map(|(i, a)| (i, a.name.clone())).collect()).unwrap_or_default(),
             _ => Vec::new(),
         };
-        let pc = matches!(w.campaign.encounter.find(&o.by).map(|c| &c.kind), Some(CombatantKind::Pc { .. }));
+        let pc = w.campaign.encounter.find(&o.by).is_some_and(|c| matches!(c.kind, CombatantKind::Pc { .. }) || w.run_by(&c.id).is_some());
         let (mut take, mut pass) = (None, false);
         ui.horizontal_wrapped(|ui| {
             ui.label(egui::RichText::new(format!("⚔ {} may attack {} as it leaves its reach", o.by_name, o.against_name)).color(crate::ui::theme::ORANGE));
@@ -905,11 +993,94 @@ fn aura_text(w: &dnd_core::World, character: &str) -> Option<String> {
     Some(format!("{}{from}", parts.join(", ")))
 }
 
+/// Breath weapons, legendary actions and the like, and picking who for.
+fn actions(ui: &mut egui::Ui, w: &mut World, st: &mut EncounterState, by: &str) {
+    use crate::ui::casting::{panel, Ask};
+    if let Some(out) = crate::manual::finished("act") {
+        st.last_result = out.unwrap_or_else(|e| e);
+        st.act = None;
+    }
+    if st.act.as_ref().is_some_and(|a| a.by != by) {
+        st.act = None;
+    }
+    if let Some(c) = &mut st.act {
+        match crate::ui::theme::card().show(ui, |ui| panel(c, w, &Default::default(), ui)).inner {
+            Ask::Nothing => {}
+            Ask::Close => st.act = None,
+            Ask::Cast => {
+                let mut c = c.clone();
+                let what = c.spell(w).map(|s| s.name).unwrap_or_default();
+                crate::manual::start(w, "act", what, move |w| c.cast(w, &Default::default()));
+            }
+        }
+        return;
+    }
+    sidekick_row(ui, w, st, by);
+    if let Some((d, way)) = crate::ui::deeds::rows(ui, w, &mut st.deeds, by) {
+        begin_act(w, st, by, &d, way);
+    }
+}
+
+/// What a sidekick can do besides its attacks: its class's features, Help,
+/// a death save.
+fn sidekick_row(ui: &mut egui::Ui, w: &mut World, st: &mut EncounterState, by: &str) {
+    if let Some(out) = crate::manual::finished("sidekick_fight") {
+        st.last_result = out.unwrap_or_else(|e| e);
+    }
+    let Some(sk) = w.sidekick_at(by).cloned() else { return };
+    ui.horizontal_wrapped(|ui| {
+        ui.label(theme::muted("Sidekick:").small());
+        for m in w.sidekick_moves(sk.id) {
+            let aimed = !m.target || !st.target.is_empty();
+            let why = if m.not_now.is_empty() { "Pick a target first" } else { &m.not_now };
+            if ui.add_enabled(m.not_now.is_empty() && aimed, egui::Button::new(&m.label)).on_hover_text(&m.text).on_disabled_hover_text(why).clicked() {
+                let target = m.target.then(|| st.target.clone());
+                crate::ui::dm_sidekicks::roll(w, "sidekick_fight", sk.id, &sk.name, &m.label, &m.action, target);
+            }
+        }
+    });
+}
+
+/// On to the next one (with Manual dice, what recharges is rolled at the
+/// start of a turn).
+pub fn next_turn(w: &mut World) {
+    crate::manual::start(w, "next_turn", "The next turn".to_string(), |w| {
+        w.next_turn();
+        Ok(String::new())
+    });
+    let _ = crate::manual::finished("next_turn");
+}
+
+/// Aim it on the map, or tick who it is used on when it has no place there.
+fn begin_act(w: &World, st: &mut EncounterState, by: &str, d: &dnd_core::creature_actions::Deed, way: dnd_core::creature_actions::Way) {
+    let c = crate::ui::casting::Casting::for_act(w, &w.map_view(&dnd_core::view::Viewer::Dm), by, d, way);
+    st.selected = Some(by.to_string());
+    if c.from_list {
+        st.act = Some(c);
+    } else {
+        st.to_map = Some(c);
+    }
+}
+
 /// Legendary Resistance: each creature that just failed a save and could
 /// succeed instead, with the DM's choice.
 pub fn legendary_rows(ui: &mut egui::Ui, w: &mut dnd_core::World) {
     let offers: Vec<(String, String, String)> = w.campaign.encounter.combatants.iter().filter_map(|c| c.legendary_offer.as_ref().map(|o| (c.id.clone(), c.name.clone(), o.source.clone()))).collect();
     for (id, name, source) in offers {
+        // a sidekick's: the save is rolled again
+        if let Some(sk) = w.sidekick_at(&id).map(|s| s.name.clone()) {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(egui::RichText::new(format!("{sk} failed its save against {source}")).color(crate::ui::theme::ORANGE));
+                if ui.button("Roll it again").on_hover_text("Its class's feature; the new roll stands").clicked() {
+                    let who = id.clone();
+                    crate::manual::start(w, "sidekick_fight", format!("{sk}: the save again"), move |w| w.reroll_save(&who));
+                }
+                if ui.button("Let it fail").clicked() {
+                    w.legendary_pass(&id);
+                }
+            });
+            continue;
+        }
         let Some((left, max)) = w.legendary_left(&id) else { continue };
         ui.horizontal_wrapped(|ui| {
             ui.label(egui::RichText::new(format!("{name} failed its save against {source}: Legendary Resistance, {left} of {max} left")).color(crate::ui::theme::ORANGE));

@@ -1,0 +1,49 @@
+# The SRD's creature templates (see docs/CONTENT_FORMAT.md, "Creature templates").
+
+[[template]]
+id = "half_dragon"
+name = "Half-Dragon"
+text = '''
+A beast, humanoid, giant, or monstrosity can become a half-dragon. It keeps its statistics, except as follows.
+**Challenge.** To avoid recalculating the creature's challenge rating, apply the template only to a creature that meets the optional prerequisite in the Breath Weapon table below. Otherwise, recalculate the rating after you apply the template.
+**Senses.** The half-dragon gains blindsight with a radius of 10 feet and darkvision with a radius of 60 feet.
+**Resistances.** The half-dragon gains resistance to a type of damage based on its color.
+- Color | Damage Resistance
+- Black or copper | Acid
+- Blue or bronze | Lightning
+- Brass, gold, or red | Fire
+- Green | Poison
+- Silver or white | Cold
+**Languages.** The half-dragon speaks Draconic in addition to any other languages it knows.
+New Action: Breath Weapon. The half-dragon has the breath weapon of its dragon half. The half-dragon's size determines how this action functions.
+- Size | Breath Weapon | Optional Prerequisite
+- Large or smaller | As a wyrmling | Challenge 2 or higher
+- Huge | As a young dragon | Challenge 7 or higher
+- Gargantuan | As an adult dragon | Challenge 8 or higher
+'''
+called = "Half-{Color} Dragon {name}"
+lore_of = "half_red_dragon_veteran"
+fits = { kinds = ["beast", "humanoid", "giant", "monstrosity"], not_names = ["swarm of *", "half-* dragon *"] }
+[[template.picks]]
+label = "Color"
+options = [
+    { name = "Black", words = { Color = "Black", color = "black", damage = "acid" } },
+    { name = "Blue", words = { Color = "Blue", color = "blue", damage = "lightning" } },
+    { name = "Brass", words = { Color = "Brass", color = "brass", damage = "fire" } },
+    { name = "Bronze", words = { Color = "Bronze", color = "bronze", damage = "lightning" } },
+    { name = "Copper", words = { Color = "Copper", color = "copper", damage = "acid" } },
+    { name = "Gold", words = { Color = "Gold", color = "gold", damage = "fire" } },
+    { name = "Green", words = { Color = "Green", color = "green", damage = "poison" } },
+    { name = "Red", words = { Color = "Red", color = "red", damage = "fire" } },
+    { name = "Silver", words = { Color = "Silver", color = "silver", damage = "cold" } },
+    { name = "White", words = { Color = "White", color = "white", damage = "cold" } },
+]
+[template.change]
+damage_resistances = ["{damage}"]
+senses = ["blindsight 10 ft.", "darkvision 60 ft."]
+languages = ["Draconic"]
+borrow = [
+    { sizes = ["Tiny", "Small", "Medium", "Large"], from = "{color}_dragon_wyrmling", action = "*breath*", least_cr = "2" },
+    { sizes = ["Huge"], from = "young_{color}_dragon", action = "*breath*", least_cr = "7" },
+    { sizes = ["Gargantuan"], from = "adult_{color}_dragon", action = "*breath*", least_cr = "8" },
+]

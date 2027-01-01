@@ -24,6 +24,8 @@ pub struct MapUi {
     /// Map we last centred on our own token for (None = not yet).
     pub centred: Option<String>,
     pub last_walk: String,
+    /// The creature we called that a tap walks, out of a fight.
+    pub leads: Option<String>,
     /// Squares our character can still walk to this turn, and what they
     /// were worked out for.
     pub reach_cells: Vec<(i32, i32)>,
@@ -48,16 +50,21 @@ fn reachable(view: &MapView, me: &dnd_core::view::TokenView, feet: u32) -> Vec<(
     m.cells = view.cells.clone();
     m.walls = view.walls.clone();
     m.feet_per_square = view.feet_per_square;
+    // webs, mud and thorns slow them
+    let walk = dnd_core::vision::Walk { slow: view.slow.iter().copied().collect(), blocked: view.blocked.iter().copied().collect(), crowded: view.crowded.iter().copied().collect(), rule: view.distance_rule };
+    let mine = |x: i32, y: i32| dnd_core::grid::footprint(Pos::new(x, y), me.size.max(1));
     let mut out = Vec::new();
     for y in me.y - n..=me.y + n {
         for x in me.x - n..=me.x + n {
             if (x, y) == (me.x, me.y) || view.seen_at(x, y) == 0 || matches!(view.tile(x, y), tile::ROCK | tile::UNKNOWN) {
                 continue;
             }
-            if view.tokens.iter().any(|t| t.id != me.id && (t.x, t.y) == (x, y)) {
+            // no stopping in another creature's space
+            let here = mine(x, y);
+            if view.tokens.iter().any(|t| t.id != me.id && !t.down && dnd_core::grid::footprint(Pos::new(t.x, t.y), t.size.max(1)).iter().any(|p| here.contains(p))) {
                 continue;
             }
-            if dnd_core::vision::find_path(&m, Pos::new(me.x, me.y), Pos::new(x, y), me.size.max(1), n as u32).is_some() {
+            if dnd_core::vision::find_path_walk(&m, Pos::new(me.x, me.y), Pos::new(x, y), me.size.max(1), n as u32, &walk).is_some() {
                 out.push((x, y));
             }
         }
@@ -108,9 +115,16 @@ fn spell_pictures(app: &mut PlayerApp, ctx: &egui::Context) -> std::collections:
     out
 }
 
+/// The spell a sidekick is aiming, when it isn't an action of a creature's.
+fn spell_of(deed: &str) -> Option<&str> {
+    deed.strip_prefix(crate::ui::calls::CAST)
+}
+
 /// Under the map while a spell is being aimed: who it catches, and Cast.
 fn aim_bar(app: &mut PlayerApp, ui: &mut egui::Ui, view: &MapView, spell: &dnd_core::Spell, mut aiming: Aiming) {
     use dnd_core::spellfx;
+    let ways = spellfx::ways(spell);
+    let spell = &aiming.cast(spell);
     let sculpts = spell.school.eq_ignore_ascii_case("evocation") && app.sheet.as_ref().is_some_and(|s| s.features.iter().any(|f| f.name == "Sculpt Spells"));
     let picks = sculpts || spellfx::picks_targets(spell);
     // Sculpt Spells spares 1 + the spell's level
@@ -121,7 +135,7 @@ fn aim_bar(app: &mut PlayerApp, ui: &mut egui::Ui, view: &MapView, spell: &dnd_c
     let (mut cast, mut cancel) = (false, false);
     ui.horizontal(|ui| {
         ui.spacing_mut().button_padding = egui::vec2(12.0, 8.0);
-        let feature = dnd_core::feature_effects::feature_of(&spell.id).is_some();
+        let feature = dnd_core::feature_effects::feature_of(&spell.id).is_some() || spell.id.starts_with(dnd_core::item_magic::PREFIX) || app.deed_aim.as_ref().is_some_and(|d| spell_of(&d.1).is_none());
         if ui.add_enabled(!aiming.sent, theme::primary(if feature { "Use" } else { "Cast" })).clicked() {
             cast = true;
         }
@@ -134,6 +148,11 @@ fn aim_bar(app: &mut PlayerApp, ui: &mut egui::Ui, view: &MapView, spell: &dnd_c
             }
             if ui.button("⟳").on_hover_text("Turn it right").clicked() {
                 aiming.turn(15.0);
+            }
+        }
+        for (i, (name, _)) in ways.iter().enumerate() {
+            if ui.selectable_label(aiming.aim.way as usize == i, name).clicked() {
+                aiming.aim.way = i as u8;
             }
         }
         ui.label(theme::accent(&spell.name));
@@ -178,16 +197,24 @@ fn aim_bar(app: &mut PlayerApp, ui: &mut egui::Ui, view: &MapView, spell: &dnd_c
     if let Some(m) = sculpt_most.filter(|_| !caught.is_empty()) {
         ui.label(theme::muted(format!("Sculpt Spells: untick up to {m} to spare them")).small());
     }
-    if let Some(s) = app.sheet.clone().filter(|_| dnd_core::feature_effects::feature_of(&spell.id).is_none()) {
+    if let Some(s) = app.sheet.clone().filter(|_| app.deed_aim.is_none() && dnd_core::feature_effects::feature_of(&spell.id).is_none() && !spell.id.starts_with(dnd_core::item_magic::PREFIX)) {
         crate::ui::spells::metamagic_row(app, ui, &s, spell, Some(&caught));
     }
     if cast {
-        let opts = crate::ui::spells::take_opts(app, &spell.id);
-        let cmd = Cmd::Cast { spell: spell.id.clone(), slot: aiming.slot, targets: aiming.targets(view, spell), mode: app.mode, aim: Some(aiming.aim), item: app.cast_item.clone(), opts };
+        let targets = aiming.targets(view, spell);
+        let cmd = if let Some((id, deed, index)) = app.deed_aim.clone() {
+            Cmd::Companion(Box::new(dnd_core::companions::CompanionReq { id, action: if spell_of(&deed).is_some() { "cast" } else { "act" }.into(), deed: spell_of(&deed).map(String::from).unwrap_or(deed), index, targets, mode: app.mode, aim: Some(aiming.aim), ..Default::default() }))
+        } else {
+            let opts = crate::ui::spells::take_opts(app, &spell.id);
+            Cmd::Cast { spell: spell.id.clone(), slot: aiming.slot, targets, mode: app.mode, aim: Some(aiming.aim), item: app.cast_item.clone(), opts }
+        };
         aiming.sent = app.online;
         app.act(cmd);
     }
     app.map_ui.aiming = (!cancel).then_some(aiming);
+    if cancel {
+        app.deed_aim = None;
+    }
 }
 
 /// The spell we concentrate on, when it isn't one that is on the map.
@@ -220,6 +247,20 @@ fn lasting_bar(app: &mut PlayerApp, ui: &mut egui::Ui, view: &MapView) {
                 }
                 if l.mine && ui.button("End").clicked() {
                     todo = Some(Cmd::Do { action: "end_spell".into(), arg: l.id.to_string() });
+                }
+                // someone else's: Dispel Magic, with a slot
+                if !l.mine && !app.tactics.dispel.is_empty() {
+                    let slots = app.tactics.dispel.clone();
+                    ui.menu_button("Dispel", |ui| {
+                        for slot in slots {
+                            if ui.button(format!("Level {slot} slot")).clicked() {
+                                todo = Some(Cmd::Do { action: "dispel_area".into(), arg: format!("{},{slot}", l.id) });
+                                ui.close_menu();
+                            }
+                        }
+                    })
+                    .response
+                    .on_hover_text("Dispel Magic, your action: a slot as high as the one it was cast with ends it. A lower one takes a spellcasting ability check against DC 10 + that level");
                 }
             }
             // one that isn't on the map, like bless
@@ -292,9 +333,17 @@ pub fn show(app: &mut PlayerApp, ui: &mut egui::Ui) {
         }
         _ => 0.0,
     };
+    // a creature we called: on its turn it acts, and out of a fight a tap on it leads it
+    let beast = crate::ui::calls::on_turn(app);
+    let spotting = app.calls.as_ref().is_some_and(|c| c.spot);
+    let mut spot_at: Option<(i32, i32)> = None;
     let st = &mut app.map_ui;
+    st.leads = match &beast {
+        Some(b) => Some(b.id.clone()),
+        None => st.leads.take().filter(|id| !view.encounter_active && view.tokens.iter().any(|t| t.runs && t.id == *id)),
+    };
     let bar = aiming.is_none() && (!view.lasting.is_empty() || held_elsewhere(&view).is_some());
-    let hint_h = if aiming.is_some() { 104.0 + aim_extra } else if my_turn || target.is_some() { 48.0 } else { 22.0 } + if bar { 60.0 } else { 0.0 };
+    let hint_h = if aiming.is_some() { 104.0 + aim_extra } else if spotting { 48.0 } else if beast.is_some() { 160.0 } else if my_turn || target.is_some() { 48.0 } else { 22.0 } + if bar { 60.0 } else { 0.0 };
     st.moving_spell = st.moving_spell.filter(|id| bar && view.lasting.iter().any(|l| l.id == *id && l.moves));
     let mut put: Option<Cmd> = None;
     let size = egui::vec2(ui.available_width(), (ui.available_height() - hint_h).max(120.0));
@@ -336,7 +385,7 @@ pub fn show(app: &mut PlayerApp, ui: &mut egui::Ui) {
         }
     } else if resp.drag_started() && !two_fingers {
         if let Some((fx, fy)) = at {
-            let hit = view.tokens.iter().find(|t| t.mine && fx >= t.x as f32 && fy >= t.y as f32 && fx < (t.x + t.size as i32) as f32 && fy < (t.y + t.size as i32) as f32);
+            let hit = view.tokens.iter().find(|t| (t.mine || t.runs) && fx >= t.x as f32 && fy >= t.y as f32 && fx < (t.x + t.size as i32) as f32 && fy < (t.y + t.size as i32) as f32);
             st.held = hit.map(|t| (t.id.clone(), (t.x as f32, t.y as f32)));
         }
     }
@@ -353,18 +402,25 @@ pub fn show(app: &mut PlayerApp, ui: &mut egui::Ui) {
         if let Some((id, held)) = st.held.take() {
             let (x, y) = (held.0.round() as i32, held.1.round() as i32);
             if view.tokens.iter().any(|t| t.id == id && (t.x, t.y) != (x, y)) {
-                let _ = app.client.tx.send(Cmd::MapMove { x, y });
+                let token = if view.tokens.iter().any(|t| t.id == id && t.runs) { id } else { String::new() };
+                let _ = app.client.tx.send(Cmd::MapMove { x, y, token });
             }
         }
     }
-    if let (Some(id), true, Some((fx, fy))) = (st.moving_spell, resp.clicked(), at) {
+    if let (Some((fx, fy)), true) = (at, spotting && resp.clicked()) {
+        spot_at = Some((fx.floor() as i32, fy.floor() as i32));
+    } else if let (Some(id), true, Some((fx, fy))) = (st.moving_spell, resp.clicked(), at) {
         st.moving_spell = None;
         put = Some(Cmd::Do { action: "move_spell".into(), arg: format!("{id},{fx:.2},{fy:.2}") });
     } else if aiming.is_none() && resp.clicked() {
         if let Some((fx, fy)) = at {
             let door = view.walls.iter().any(|w| w.is_door() && dnd_core::model::point_seg_distance((fx, fy), (w.x1, w.y1), (w.x2, w.y2)) < 0.45);
             let token = view.tokens.iter().find(|t| !t.mine && fx >= t.x as f32 && fy >= t.y as f32 && fx < (t.x + t.size as i32) as f32 && fy < (t.y + t.size as i32) as f32);
-            if let Some(t) = token {
+            let lead = st.leads.clone();
+            if let Some(t) = token.filter(|t| t.runs && !view.encounter_active) {
+                // out of a fight: tap one of ours, then where it goes
+                st.leads = if lead.as_deref() == Some(&t.id) { None } else { Some(t.id.clone()) };
+            } else if let Some(t) = token {
                 // tap a creature (or a friend) to aim at it; tap again to let go
                 if app.targets.first() == Some(&t.id) {
                     app.targets.clear();
@@ -373,25 +429,28 @@ pub fn show(app: &mut PlayerApp, ui: &mut egui::Ui) {
                 }
             } else if door {
                 let _ = app.client.tx.send(Cmd::MapDoor { x: fx, y: fy });
-            } else if let Some(t) = me.filter(|t| t.mine) {
+            } else if let Some(t) = view.tokens.iter().find(|t| t.runs && lead.as_deref() == Some(&t.id)).or(me.filter(|t| t.mine)) {
                 // tap a square to walk there
                 let (x, y) = (fx.floor() as i32, fy.floor() as i32);
                 if (t.x, t.y) != (x, y) && view.seen_at(x, y) > 0 && view.tile(x, y) != dnd_core::model::tile::ROCK {
-                    let _ = app.client.tx.send(Cmd::MapMove { x, y });
+                    let token = if t.runs { t.id.clone() } else { String::new() };
+                    let _ = app.client.tx.send(Cmd::MapMove { x, y, token });
                 }
             }
         }
     }
 
     // in a fight, on our turn: tint the squares we can still walk to
-    let key = format!("{:?}|{:?}|{}|{}", view.move_left, me.map(|t| (t.x, t.y)), view.walls.iter().filter(|w| w.open).count(), view.tokens.len());
+    let walker = match &beast {
+        Some(b) => view.tokens.iter().find(|t| t.id == b.id).zip(b.move_left),
+        None => me.filter(|t| t.mine).zip(view.move_left),
+    };
+    let key = format!("{:?}|{:?}|{}|{}", view.slow, walker.map(|(t, left)| (t.id.as_str(), t.x, t.y, left)), view.walls.iter().filter(|w| w.open).count(), view.tokens.len());
     if st.reach_key != key {
-        st.reach_cells = match (me.filter(|t| t.mine), view.move_left) {
-            (Some(t), Some(left)) => reachable(&view, t, left),
-            _ => Vec::new(),
-        };
+        st.reach_cells = walker.map(|(t, left)| reachable(&view, t, left)).unwrap_or_default();
         st.reach_key = key;
     }
+    let leads = st.leads.clone();
     let held = st.held.as_ref().map(|(id, at)| (id.as_str(), *at));
     if let Some((name, bytes)) = st.picture_bytes.take() {
         if let Ok(img) = image::load_from_memory(&bytes) {
@@ -402,7 +461,7 @@ pub fn show(app: &mut PlayerApp, ui: &mut egui::Ui) {
         }
     }
     let picture = st.picture.as_ref().filter(|(name, _)| !view.picture.is_empty() && *name == view.picture).map(|(_, t)| t.id());
-    let opts = DrawOpts { grid: view.grid, selected: target.as_deref(), held, highlight: &st.reach_cells, highlight_color: Some(egui::Color32::from_rgba_unmultiplied(255, 150, 20, 16)), solid_fog: true, picture, token_pictures: Some(&token_pictures), token_models: Some(&token_models), spell_pictures: Some(&spell_pictures) };
+    let opts = DrawOpts { grid: view.grid, selected: target.as_deref().or(leads.as_deref()), held, highlight: &st.reach_cells, highlight_color: Some(egui::Color32::from_rgba_unmultiplied(255, 150, 20, 16)), solid_fog: true, picture, token_pictures: Some(&token_pictures), token_models: Some(&token_models), spell_pictures: Some(&spell_pictures) };
     dnd_mapview::draw(&painter, rect, &cam, &view, &mut st.anim, time, &opts);
     if let (Some(a), Some(sp)) = (&mut aiming, &aim_spell) {
         let ok = a.out_of_reach(&view, sp, range_pct).is_none();
@@ -429,12 +488,25 @@ pub fn show(app: &mut PlayerApp, ui: &mut egui::Ui) {
     if let Some(cmd) = put {
         app.act(cmd);
     }
+    if spotting {
+        match spot_at {
+            Some(at) => crate::ui::calls::send(app, Some(at)),
+            None => crate::ui::calls::spot_bar(app, ui),
+        }
+        return;
+    }
     if bar {
         lasting_bar(app, ui, &view);
     }
 
+    if let Some(b) = &beast {
+        crate::ui::calls::turn_bar(app, ui, b);
+        return;
+    }
     let can_walk = me.map(|t| t.mine).unwrap_or(false);
-    let hint = if me.is_none() {
+    let hint = if let Some(t) = view.tokens.iter().find(|t| t.runs && leads.as_deref() == Some(&t.id)) {
+        format!("Tap where {} goes; tap it again to walk yourself.", t.name)
+    } else if me.is_none() {
         "You are not on the map yet.".to_string()
     } else if !app.map_ui.last_walk.is_empty() {
         app.map_ui.last_walk.clone()
@@ -479,15 +551,16 @@ pub fn show(app: &mut PlayerApp, ui: &mut egui::Ui) {
                         let long = dist.map(|d| reach.judge(d) == Some(dnd_core::range::InRange::Long)).unwrap_or(false);
                         let label = if long { format!("⚔ {a} (far)") } else { format!("⚔ {a}") };
                         if ui.add_enabled(ok, egui::Button::new(label)).on_disabled_hover_text(format!("Out of range: reaches {}", reach.describe())).clicked() {
-                            todo = Some(Cmd::Attack { attack: *i, target: t.clone(), mode: app.mode, opts: app.attack_opts });
+                            todo = Some(Cmd::Attack { attack: *i, target: t.clone(), mode: app.mode, opts: crate::ui::sheet::with_strike(ui.ctx(), app.attack_opts, a, true) });
                             app.attack_opts.smite = 0;
                             app.attack_opts.reckless = false;
                             app.attack_opts.stun = false;
                             app.attack_opts.inspire = false;
                             app.attack_opts.open_hand = dnd_core::play::OpenHand::No;
+                            app.attack_opts.riders_spent();
                         }
                     }
-                    if app.sheet.as_ref().map(|s| !s.spellcasting.is_empty()).unwrap_or(false) && ui.button("✨ Spell").clicked() {
+                    if app.sheet.as_ref().map(|s| !s.spellcasting.is_empty() || !s.spells_granted.is_empty()).unwrap_or(false) && ui.button("✨ Spell").clicked() {
                         app.tab = crate::app::Tab::Spells;
                     }
                     if ui.button("✖").clicked() {
@@ -545,7 +618,7 @@ mod tests {
         draw(&mut app, vec![]);
         draw(&mut app, vec![]);
         let aimed = |app: &PlayerApp| app.map_ui.aiming.as_ref().map(|a| (a.aim.x, a.aim.y));
-        assert_eq!(aimed(&app), Some((12, 5)), "it starts on the nearest foe");
+        assert_eq!(aimed(&app), Some((13, 6)), "it starts on the nearest foe (a corner of its square)");
         let at = |shown: &[(String, egui::Pos2)], l: &str| shown.iter().find(|(n, _)| n == l).unwrap_or_else(|| panic!("no {l}: {shown:?}")).1;
         let mut tap = |app: &mut PlayerApp, p: egui::Pos2| {
             let b = |pressed| egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
@@ -555,7 +628,7 @@ mod tests {
         };
         let shown = tap(&mut app, egui::pos2(300.0, 250.0));
         let moved = aimed(&app).unwrap();
-        assert_ne!(moved, (12, 5), "a tap moves it");
+        assert_ne!(moved, (13, 6), "a tap moves it");
         assert!(at(&shown, "Cast").y > 500.0);
         // on the friend: it is caught, and can be let off
         app.map_ui.aiming.as_mut().unwrap().point(&view, 9.5, 5.5);

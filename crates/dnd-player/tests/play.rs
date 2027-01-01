@@ -33,6 +33,8 @@ fn action(c: &Client) -> Result<ActionResult, String> {
 fn a_wizard_plays_a_session() {
     let content = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../content"));
     let mut w = World::new(vec![content]);
+    // the session below acts whoever's turn it is (dnd-core's tests/srd_spells.rs covers the counting)
+    w.campaign.settings.count_actions = false;
     assert!(w.library.spells.len() > 60, "spell list loaded: {}", w.library.spells.len());
     w.rng = dnd_core::Rng::seeded(11);
     let world = Arc::new(RwLock::new(w));
@@ -111,7 +113,7 @@ fn a_wizard_plays_a_session() {
     assert!(action(&mira).unwrap().text.contains("spell attack"));
 
     // ---- a roll the whole table sees
-    mira.tx.send(Cmd::Roll { formula: "1d20 + 5".into(), label: "Arcana".into(), mode: RollMode::Normal }).unwrap();
+    mira.tx.send(Cmd::Roll { formula: "1d20 + 5".into(), label: "Arcana".into(), mode: RollMode::Normal, key: String::new() }).unwrap();
     let r = action(&mira).unwrap();
     assert!((6..=25).contains(&r.total), "{r:?}");
     let table = wait_for(&mira, "table", |e| match e {
@@ -193,7 +195,7 @@ fn a_wizard_plays_a_session() {
         w.sync_combatant_from_pc(&id);
         w.campaign.encounter.find_mut("goblin").unwrap().hp = 7;
         w.touch();
-        let at = |x| Some(dnd_core::spellfx::Aim { x, y: 5, angle: 0.0 });
+        let at = |x| Some(dnd_core::spellfx::Aim { x, y: 5, angle: 0.0, way: 0 });
         (at(10), at(50))
     };
     let used = || world.read().unwrap().campaign.character(&id).unwrap().spells.slots_used.first().copied().unwrap_or(0);
@@ -299,7 +301,7 @@ fn a_player_rolls_their_own_dice() {
         _ => None,
     });
     assert!(!seat.own_dice, "off unless the DM allows it");
-    let roll = || Cmd::Roll { formula: "1d20 + 3".into(), label: "Athletics".into(), mode: RollMode::Advantage };
+    let roll = || Cmd::Roll { formula: "1d20 + 3".into(), label: "Athletics".into(), mode: RollMode::Advantage, key: String::new() };
     kas.tx.send(Cmd::Own { cmd: Box::new(roll()), dice: vec![] }).unwrap();
     assert!(action(&kas).unwrap_err().contains("your DM rolls"), "refused while the DM rolls");
 

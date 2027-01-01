@@ -37,13 +37,13 @@ impl World {
     }
 
     fn is_pc(&self, cid: &str) -> bool {
-        self.campaign.encounter.find(cid).is_some_and(|c| matches!(c.kind, CombatantKind::Pc { .. }))
+        self.campaign.encounter.find(cid).is_some_and(|c| c.with_party())
     }
 
-    /// The other side: characters against everyone else.
+    /// The other side: characters and what they called against everyone else.
     fn enemies_of(&self, cid: &str) -> Vec<String> {
         let mine = self.is_pc(cid);
-        self.campaign.encounter.combatants.iter().filter(|o| o.id != cid && matches!(o.kind, CombatantKind::Pc { .. }) != mine && !o.is_down()).map(|o| o.id.clone()).collect()
+        self.campaign.encounter.combatants.iter().filter(|o| o.id != cid && o.with_party() != mine && !o.is_down()).map(|o| o.id.clone()).collect()
     }
 
     /// The Hide action: only out of every enemy's clear sight (invisible,
@@ -57,8 +57,11 @@ impl World {
         if !invisible {
             for e in self.enemies_of(cid) {
                 let cover = self.cover_between(&e, cid);
-                if cover < crate::tactics::Cover::ThreeQuarters && self.sees_clearly(&e, cid) {
-                    return Err(format!("{} can see you clearly: hide behind good cover, in darkness, or while invisible", self.who_is(&e)));
+                if cover < crate::tactics::Cover::ThreeQuarters && self.sees_clearly(&e, cid) && !self.naturally_hidden(cid, &e) {
+                    // one they can't see themselves isn't named to them
+                    let unseen = self.pc_of(cid).is_some_and(|pc| self.campaign.encounter.find(&e).is_some_and(|o| self.unseen_by(o, &crate::view::Viewer::Character(pc))));
+                    let who = if unseen { "Someone you can't see".to_string() } else { self.who_is(&e) };
+                    return Err(format!("{who} can see you clearly: hide behind good cover, in darkness, or while invisible"));
                 }
             }
         }
@@ -70,10 +73,24 @@ impl World {
         Ok(ActionResult { text, total, ..Default::default() })
     }
 
+    /// Naturally Stealthy: a creature at least one size larger, right beside
+    /// them, is enough to hide behind.
+    fn naturally_hidden(&self, cid: &str, from: &str) -> bool {
+        let Some(me) = self.campaign.encounter.find(cid) else { return false };
+        let rank = |s: &str| crate::grapple::size_rank(s);
+        self.pc_of(cid).is_some_and(|pc| self.pc_has(&pc, "Naturally Stealthy")) && self.campaign.encounter.combatants.iter().any(|o| o.id != cid && o.id != from && o.hp > 0 && rank(&o.size) > rank(&me.size) && self.within(cid, &o.id, 5))
+    }
+
+    /// Blindsense: one who can hear knows where a hidden creature within 10 feet is.
+    fn blindsense_near(&self, watcher: &str, cid: &str) -> bool {
+        let deaf = self.campaign.encounter.find(watcher).is_some_and(|c| c.conditions.iter().any(|x| x == "deafened"));
+        !deaf && self.pc_of(watcher).is_some_and(|pc| self.pc_has(&pc, "Blindsense")) && self.within(watcher, cid, 10)
+    }
+
     /// A Stealth total is in: hidden from the enemies whose passive
     /// Perception is under it. A line for the table.
     fn hide_lands(&mut self, cid: &str, total: i64) -> String {
-        let (missed, saw): (Vec<String>, Vec<String>) = self.enemies_of(cid).into_iter().partition(|e| i64::from(self.passive_against_stealth(e)) < total);
+        let (missed, saw): (Vec<String>, Vec<String>) = self.enemies_of(cid).into_iter().partition(|e| i64::from(self.passive_against_stealth(e) - self.haze_on(e, cid)) < total && !self.blindsense_near(e, cid));
         let saw_names: Vec<String> = saw.iter().map(|e| self.who_is(e)).collect();
         let n = missed.len();
         if let Some(c) = self.campaign.encounter.find_mut(cid) {
@@ -111,7 +128,7 @@ impl World {
         if self.campaign.encounter.active {
             return Err("surprise is settled before the fight starts".into());
         }
-        let sneakers: Vec<String> = self.campaign.encounter.combatants.iter().filter(|c| matches!(c.kind, CombatantKind::Pc { .. }) == party && !c.is_down()).map(|c| c.id.clone()).collect();
+        let sneakers: Vec<String> = self.campaign.encounter.combatants.iter().filter(|c| c.with_party() == party && !c.is_down()).map(|c| c.id.clone()).collect();
         if sneakers.is_empty() {
             return Err("no one on that side to sneak".into());
         }
@@ -121,7 +138,7 @@ impl World {
         }
         let mut waiting = vec![];
         for s in &sneakers {
-            if let Some(pc) = self.pc_of(s) {
+            if let Some(pc) = self.roller(s) {
                 let call = crate::odds::Call { roll: "skill:stealth", known: true, ..Default::default() };
                 let effect = AskEffect { combatant: s.clone(), source: "sneaking up".into(), kind: "sneak".into(), ..Default::default() };
                 if self.ask_for(&pc, "skill:stealth", None, &call, effect).is_some() {
@@ -159,11 +176,11 @@ impl World {
         let sneakers: Vec<(String, i64)> = self.campaign.encounter.combatants.iter().filter(|c| c.sneak > 0).map(|c| (c.id.clone(), c.sneak)).collect();
         let Some((first, _)) = sneakers.first().cloned() else { return String::new() };
         let party = self.is_pc(&first);
-        let others: Vec<String> = self.campaign.encounter.combatants.iter().filter(|c| matches!(c.kind, CombatantKind::Pc { .. }) != party && !c.is_down()).map(|c| c.id.clone()).collect();
+        let others: Vec<String> = self.campaign.encounter.combatants.iter().filter(|c| c.with_party() != party && !c.is_down()).map(|c| c.id.clone()).collect();
         let mut caught = vec![];
         for o in others {
             let pp = i64::from(self.passive_against_stealth(&o));
-            let surprised = sneakers.iter().all(|(_, s)| pp < *s);
+            let surprised = sneakers.iter().all(|(who, s)| pp - i64::from(self.haze_on(&o, who)) < *s);
             if surprised {
                 caught.push(self.who_is(&o));
             }
@@ -202,7 +219,8 @@ impl World {
     /// A player hides, on their turn in a fight.
     pub fn pc_hide(&mut self, character: &str) -> Result<ActionResult, String> {
         let cid = self.my_turn_if_fighting(character)?.filter(|_| self.campaign.encounter.active).ok_or("hiding is for your turn in a fight")?;
-        self.hide(&cid)
+        let cost = self.budget_hide(&cid, character)?;
+        self.costing(&cid.clone(), cost, |w| w.hide(&cid))
     }
 }
 

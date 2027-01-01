@@ -51,8 +51,9 @@ pub fn campaign_dir(app: &DmApp) -> Option<std::path::PathBuf> {
 pub fn save_quiet(app: &mut DmApp) -> anyhow::Result<std::path::PathBuf> {
     if app.no_campaign && !app.no_save {
         // no campaign to save: only the characters (edited on the Characters
-        // page) and the setting open on the Setting page
+        // page), the guides and the setting open on the Setting page
         save::save_roster(&app.world.read().unwrap().roster, &app.paths.characters_dir)?;
+        save::save_guides(&app.world.read().unwrap().guides)?;
         crate::ui::setting::save_if_changed(app)?;
         return Ok(app.paths.characters_dir.clone());
     }
@@ -71,6 +72,7 @@ pub fn save_quiet(app: &mut DmApp) -> anyhow::Result<std::path::PathBuf> {
     save::save_campaign_with_roster(&mut w.campaign, &dir, &app.paths.characters_dir)?;
     // characters out of the campaign are saved too: the DM edits them on the Characters tab
     save::save_roster(&w.roster, &app.paths.characters_dir)?;
+    save::save_guides(&w.guides)?;
     drop(w);
     crate::ui::setting::save_if_changed(app)?;
     Ok(dir)
@@ -246,12 +248,18 @@ fn player_rules(app: &mut DmApp, ui: &mut egui::Ui) {
     };
     changed |= rule(ui, &mut st.players_choose_character, "Players may pick their own character", "Off: a player's app waits until you give them a character on the Dashboard, and can only open that one.");
     changed |= rule(ui, &mut st.players_move_tokens, "Players move their own token", "On their turn in a fight, freely while exploring. Walls and doors are checked by the DM app.");
+    changed |= rule(ui, &mut st.count_actions, "Count actions", "On: in a fight a character has one action and one bonus action a turn, on their own turn (the Attack action gives its attacks; Action Surge another action). An action on someone else's turn is a readied one and uses their reaction. Off: nothing is counted and you referee it. Creatures you run are never counted.");
     changed |= rule(ui, &mut st.players_apply_damage, "Players' attacks change hit points", "On: an attack or spell from a player's app is rolled by the DM app against the target and the damage or healing is applied. Off: it is only rolled and you apply it.");
     changed |= rule(ui, &mut st.enforce_range, "Enforce reach, range and movement", "On: an attack or spell must be within its reach or range with no wall in the way (long range and an enemy next to an archer give disadvantage), and a turn's walking is limited by speed. Off: you referee distances yourself.");
     changed |= rule(ui, &mut st.opportunity_attacks, "Opportunity attacks", "On: when a creature leaves an enemy's reach on its turn (without Disengage), the enemy is offered an opportunity attack: a player gets a card on their phone, a monster a row on the Encounters screen. Taking it spends the reaction. Off: you call them yourself.");
+    changed |= rule(ui, &mut st.push_collisions, "Pushed into things (house rule)", "On: a creature shoved or pushed into a wall or into another creature takes bludgeoning damage as from a fall: 1d6 for each 10 feet it could not go, 1d6 at least. The creature it is pushed into takes the same. Off: it just stops.");
     changed |= rule(ui, &mut st.spell_areas_hurt, "Spell areas hurt", "On: a spell area left on the map (Moonbeam, Spirit Guardians, Wall of Fire, Spike Growth) does what it says to a creature that starts or ends its turn there or walks in, once a turn. The caster's player rolls the damage of their spell; a character's player rolls their save. Off: you run them yourself.");
     changed |= rule(ui, &mut st.hide_invisible, "Invisible creatures are hidden", "On: an invisible creature (the condition ticked) isn't on any player's map or list, except its own player's. Off: invisible creatures show as usual, and you untick Visible to hide one.");
+    changed |= rule(ui, &mut st.sight_matters, "Fog and darkness hide", "On: thick fog and magical darkness hide what is in them and behind them on the players' maps. Attacking someone you can't see has disadvantage, attacking someone who can't see you has advantage, and a spell that needs a creature you can see is refused. Blindsight, tremorsense, truesight and eyes made for the dark count. Off: fog is only drawn, and you judge who sees whom.");
     changed |= rule(ui, &mut st.costly_components, "Costly components are checked", "On: a spell with a priced material component (Revivify's diamond worth 300 gp) needs that much of it in the caster's inventory, found by name, with its value in the name or notes (\"Diamond (300 gp)\") or its price in the book. One the spell consumes is used up. A component pouch or focus doesn't stand in for it. Off: you keep track.");
+    changed |= rule(ui, &mut st.spell_components, "Spell components are checked", "On: a spell with a somatic or material component needs a free hand (a weapon in one hand and a shield or a second weapon in the other leaves none, unless a focus is already in hand: a staff, or a holy symbol on the shield), and a material component without a price needs a component pouch or a spellcasting focus in the caster's inventory. A verbal component can never be spoken inside a Silence, whatever this is set to.");
+    changed |= rule(ui, &mut st.counter_names_spell, "Counterspell: players see which spell", "On: the card that offers a player Counterspell names the spell being cast. Off: it says only that a spell is being cast, and by whom.");
+    changed |= rule(ui, &mut st.dm_picks_called, "You pick the creatures players call", "Off: a player whose spell or item calls creatures (Conjure Animals, Find Familiar) picks them from what it allows. On: you do, in a row above the turn order.");
     changed |= rule(ui, &mut st.crit_max_dice, "Critical hits: the extra dice count as maximum", "A house rule. On: on a critical hit the damage is rolled as normal, then the extra dice are added at their highest (a longsword's 1d8 + 3 is rolled, plus 8). Off: the 2014 rule, all the damage dice are rolled twice.");
     changed |= rule(ui, &mut st.variant_encumbrance, "Variant encumbrance", "The SRD's optional rule. On: carrying more than 5 times Strength in pounds is 10 feet slower; more than 10 times, 20 feet slower and disadvantage on Strength, Dexterity and Constitution checks, saves and attacks. Off: only more than the carrying capacity (15 times Strength) slows a character, to 5 feet.");
     changed |= rule(ui, &mut st.show_monster_hp_to_players, "Players see monster HP", "On: players' apps show creatures' hit points. Off: they only see that a creature is hurt or down.");

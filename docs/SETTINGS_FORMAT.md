@@ -93,7 +93,7 @@ visibility = "lore"     # "lore": every campaign's players may know of it
 description = "Commands the Cinderholm watch."
 dm_notes = "Owes the Pale Abbot a debt."
 tags = ["cinderholm", "watch"]
-statblock = "veteran"   # a creature id from the content packs
+statblock = "veteran"   # a creature id from the content packs: its name in the app opens it
 image = "pictures/npc-varra.png"   # relative to the setting folder; the DM can show it to the players. Dropping a picture on the window while the entry is open copies it into pictures/ and sets this
 
 [[entities]]

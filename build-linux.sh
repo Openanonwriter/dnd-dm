@@ -84,12 +84,27 @@ mkdir -p "$out"
 cp target/release/dnd-dm "$out/dnd-dm"
 cp target/release/dnd-player-desktop "$out/dnd-player"
 cp -r content "$out/content"
-[ -d homebrew ] && cp -r homebrew "$out/homebrew"
+if [ -d homebrew ]; then
+    cp -r homebrew "$out/homebrew"
+    # a pack marked `private = true` is the owner's own copy: never packed
+    grep -rlE --include=pack.toml "^private[[:space:]]*=[[:space:]]*true" "$out/homebrew" | while read -r p; do
+        rm -rf "$(dirname "$p")"
+    done || true
+fi
 [ -f dnd-dm.toml ] && cp dnd-dm.toml "$out/dnd-dm.toml"
 mkdir -p "$out/saves" "$out/exports" "$out/docs"
 cp docs/PLAYING.md docs/MAPS.md docs/LINUX.md "$out/docs/" 2>/dev/null || true
 cp LICENSE "$out/" 2>/dev/null || true
-tar -C dist -czf "dist/dnd-dm-linux-$arch.tar.gz" "dnd-dm-linux-$arch"
+# The archive is the one to hand on, so it has the SRD pack only: of homebrew/
+# just the empty pack (pack.toml), never the books in it.
+(
+    cd dist
+    {
+        find "dnd-dm-linux-$arch" -path "dnd-dm-linux-$arch/homebrew" -prune -o -print
+        echo "dnd-dm-linux-$arch/homebrew"
+        if [ -f "dnd-dm-linux-$arch/homebrew/pack.toml" ]; then echo "dnd-dm-linux-$arch/homebrew/pack.toml"; fi
+    } | tar -czf "dnd-dm-linux-$arch.tar.gz" --no-recursion -T -
+)
 if [ -n "$keep" ]; then
     for d in saves exports; do
         if [ -d "$keep/$d" ]; then rm -rf "${out:?}/$d"; mv "$keep/$d" "$out/$d"; fi

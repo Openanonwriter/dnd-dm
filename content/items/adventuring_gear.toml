@@ -762,12 +762,12 @@ A creature subjected to this poison must succeed on a DC 13 Constitution saving 
 Inhaled. These poisons are powders or gases that take effect when inhaled. Blowing the powder or releasing the gas subjects creatures in a 5-foot cube to its effect. The resulting cloud dissipates immediately afterward. Holding one's breath is ineffective against inhaled poisons, as they affect nasal membranes, tear ducts, and other parts of the body.'''
 
 [[items]]
-id = "carrion_crawler_mucus"
-name = "Carrion crawler mucus (contact poison)"
+id = "crawler_mucus"
+name = "Crawler mucus (contact poison)"
 kind = "consumable"
 cost = "200 gp"
 hidden = true
-description = "Harvested from a dead or helpless carrion crawler. DC 13 Constitution save or poisoned for 1 minute, and paralyzed while poisoned this way; it repeats the save at the end of each turn."
+description = "This poison must be harvested from a dead or incapacitated crawler. A creature subjected to this poison must succeed on a DC 13 Constitution saving throw or be poisoned for 1 minute. The poisoned creature is paralyzed. The creature can repeat the saving throw at the end of each of its turns, ending the effect on itself on a success."
 
 [[items]]
 id = "drow_poison"

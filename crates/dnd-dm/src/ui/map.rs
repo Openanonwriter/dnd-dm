@@ -364,11 +364,49 @@ fn save_to_book(map: &MapState, picture: Option<&std::path::Path>, book_dir: &st
     Ok(file)
 }
 
+/// The ☰ that folds the list of maps away and brings it back.
+fn menu_button(ui: &mut egui::Ui, tip: &str) -> bool {
+    let (rect, r) = ui.allocate_exact_size(egui::vec2(32.0, 28.0), egui::Sense::click());
+    ui.painter().rect_filled(rect, theme::R_CTRL, if r.hovered() { theme::CARD_HI } else { theme::CARD });
+    for dy in [-5.0, 0.0, 5.0] {
+        let c = rect.center() + egui::vec2(0.0, dy);
+        ui.painter().line_segment([c - egui::vec2(8.0, 0.0), c + egui::vec2(8.0, 0.0)], egui::Stroke::new(2.0_f32, theme::TEXT));
+    }
+    r.on_hover_text(tip).clicked()
+}
+
+/// How wide the list of maps must be for every name in it to be read, within
+/// what the window has room for.
+fn shelf_width(ui: &egui::Ui, w: &World) -> f32 {
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let wide = |t: String| ui.fonts(|f| f.layout_no_wrap(t, font.clone(), theme::TEXT).size().x);
+    // beside each: its button's edges and ▶, or how far in its heading is
+    let own = std::iter::once(&w.campaign.map).chain(&w.campaign.maps).map(|m| wide(format!("▶ {}", m.name)) + 64.0);
+    let maps = &w.library.maps;
+    let books = maps.iter().map(|m| wide(m.map.name.clone()).max(wide(m.map.chapter.clone())) + 66.0);
+    let heads = maps.iter().enumerate().filter(|(i, m)| *i == 0 || maps[i - 1].book != m.book).map(|(_, m)| wide(format!("{} (000)", m.book)) + 24.0);
+    let most = (ui.available_width() * 0.36).clamp(214.0, 460.0);
+    (own.chain(books).chain(heads).fold(0.0, f32::max) + 30.0).clamp(214.0, most)
+}
+
 /// Left: every map of the campaign, grouped by chapter.
 fn shelf_panel(app: &mut DmApp, w: &mut World, ui: &mut egui::Ui, status: &mut Option<(String, bool)>) {
     let st = &mut app.map;
-    egui::SidePanel::left("map_shelf").resizable(false).exact_width(if ui.available_width() < 900.0 { 170.0 } else { 214.0 }).show_inside(ui, |ui| {
+    let mut fold = false;
+    if app.prefs.hide_map_list {
+        egui::SidePanel::left("map_shelf_folded").resizable(false).exact_width(44.0).frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(4, 6))).show_inside(ui, |ui| {
+            fold = menu_button(ui, "Show the list of maps");
+        });
+        if fold {
+            app.prefs.hide_map_list = false;
+            app.prefs.save(&app.paths.root);
+        }
+        return;
+    }
+    let wide = shelf_width(ui, w);
+    egui::SidePanel::left("map_shelf").resizable(false).exact_width(wide).show_inside(ui, |ui| {
         theme::edge_scroll(ui, egui::ScrollArea::vertical(), |ui| {
+            fold = menu_button(ui, "Hide the list of maps");
             theme::section(ui, "Maps");
             let mut rows: Vec<(String, String, String, bool)> = vec![(w.campaign.map.chapter.clone(), w.campaign.map.id.clone(), w.campaign.map.name.clone(), true)];
             rows.extend(w.campaign.maps.iter().map(|m| (m.chapter.clone(), m.id.clone(), m.name.clone(), false)));
@@ -386,7 +424,7 @@ fn shelf_panel(app: &mut DmApp, w: &mut World, ui: &mut egui::Ui, status: &mut O
                     let label = if *live { format!("▶ {name}") } else { name.clone() };
                     let text = egui::RichText::new(label).color(if open { egui::Color32::BLACK } else if *live { theme::ORANGE } else { theme::TEXT });
                     let room = ui.available_width() - 34.0;
-                    let b = egui::Button::new(text).fill(if open { theme::ORANGE } else { egui::Color32::TRANSPARENT }).min_size(egui::vec2(room, 24.0)).truncate();
+                    let b = egui::Button::new(text).fill(if open { theme::ORANGE } else { egui::Color32::TRANSPARENT }).min_size(egui::vec2(room, 24.0)).wrap();
                     let r = ui.scope(|ui| {
                         ui.set_max_width(room);
                         ui.add(b)
@@ -477,7 +515,7 @@ fn shelf_panel(app: &mut DmApp, w: &mut World, ui: &mut egui::Ui, status: &mut O
                             egui::CollapsingHeader::new(if ch.is_empty() { "No chapter" } else { ch }).id_salt(("book_chapter", book, ch)).show(ui, |ui| {
                                 for m in maps.iter().filter(|m| m.map.chapter == ch) {
                                     let hover = format!("Put a copy on this campaign's shelf ({} × {} squares)", m.map.width, m.map.height);
-                                    if ui.add(egui::Button::new(&m.map.name).min_size(egui::vec2(ui.available_width(), 20.0)).truncate()).on_hover_text(format!("{}\n{hover}", m.map.name)).clicked() {
+                                    if ui.add(egui::Button::new(&m.map.name).min_size(egui::vec2(ui.available_width(), 20.0)).wrap()).on_hover_text(format!("{}\n{hover}", m.map.name)).clicked() {
                                         take = Some(m.map.clone());
                                     }
                                 }
@@ -522,6 +560,10 @@ fn shelf_panel(app: &mut DmApp, w: &mut World, ui: &mut egui::Ui, status: &mut O
             ui.label(theme::muted("Each map is a text file in the campaign's maps folder; they save with the campaign.").small());
         });
     });
+    if fold {
+        app.prefs.hide_map_list = true;
+        app.prefs.save(&app.paths.root);
+    }
 }
 
 /// Chapters in book order: "9. …" before "10. …", then by name.
@@ -667,6 +709,15 @@ fn tool_options(st: &mut MapViewState, map: &mut MapState, ui: &mut egui::Ui) {
 }
 
 /// Name, size, fog and darkness of the map on the canvas.
+impl MapViewState {
+    /// Show the map in play, after the party was moved by another screen.
+    pub fn show_live(&mut self) {
+        self.editing = None;
+        self.undo.clear();
+        self.cache = None;
+    }
+}
+
 fn map_settings(st: &mut MapViewState, map: &mut MapState, picture: Option<&std::path::Path>, ui: &mut egui::Ui) {
     theme::section(ui, "Map");
     ui.add(crate::ui::theme::line_edit(&mut map.name).desired_width(f32::INFINITY).hint_text("map name"));
@@ -731,6 +782,7 @@ fn map_settings(st: &mut MapViewState, map: &mut MapState, picture: Option<&std:
             }
         });
     }
+    ui.checkbox(&mut map.open_air, "Open air").on_hover_text("Under the open sky: a strong wind in today's weather clears fog and gas here.");
     ui.horizontal(|ui| {
         ui.label("Darkness");
         ui.add(egui::Slider::new(&mut map.darkness, 0.0..=1.0).show_value(false)).on_hover_text("Left: daylight. Middle: dim. Right: pitch black, only lights and darkvision help.");
@@ -892,6 +944,16 @@ fn side_panel(app: &mut DmApp, w: &mut World, ui: &mut egui::Ui, preparing: bool
             }
 
             if !preparing {
+                crate::ui::calls::rows(ui, w);
+                if st.casting.is_none() {
+                    if let Some((by, d, way)) = crate::ui::deeds::lair_turn(ui, w, &mut est.deeds) {
+                        let view = st.cache.as_ref().map(|c| c.3.clone()).unwrap_or_default();
+                        st.casting = Some(crate::ui::casting::Casting::for_act(w, &view, &by, &d, way));
+                        est.selected = Some(by);
+                        st.tool = Tool::Select;
+                        st.cast_note = None;
+                    }
+                }
                 lasting_section(st, w, ui);
                 if crate::ui::table_map::controls(ui, &mut app.table, &mut app.prefs.table_map, w.campaign.settings.players_move_tokens) {
                     app.prefs.save(&app.paths.root);
@@ -903,11 +965,13 @@ fn side_panel(app: &mut DmApp, w: &mut World, ui: &mut egui::Ui, preparing: bool
                 ui.label(theme::muted("Creatures you put here wait until the party arrives.").small());
             }
             let mut remove: Option<String> = None;
-            for c in &w.campaign.encounter.combatants {
+            // (a lair has a turn, not a token)
+            for c in w.campaign.encounter.combatants.iter().filter(|c| c.lair_of().is_none()) {
                 let sel = est.selected.as_deref() == Some(c.id.as_str());
                 ui.horizontal(|ui| {
                     let col = match c.kind {
                         CombatantKind::Pc { .. } => theme::PC_BLUE,
+                        CombatantKind::Creature { .. } if c.with_party() => theme::GOOD,
                         CombatantKind::Creature { .. } => theme::BAD,
                         CombatantKind::Custom => theme::MUTED,
                     };
@@ -939,7 +1003,7 @@ fn side_panel(app: &mut DmApp, w: &mut World, ui: &mut egui::Ui, preparing: bool
                 ui.label(theme::muted("Nobody yet. Add player characters on the Encounter tab; add creatures below."));
             }
             ui.add_space(4.0);
-            let creatures: Vec<(String, String)> = w.library.creatures.iter().map(|(id, c)| (id.clone(), c.name.clone())).collect();
+            let creatures: Vec<(String, String)> = w.library.creatures.iter().filter(|(id, _)| !dnd_core::calling::made(id)).map(|(id, c)| (id.clone(), c.name.clone())).collect();
             ui.horizontal(|ui| {
                 crate::ui::id_combo(ui, "map_creature", &mut st.creature_pick, &creatures, "— creature —");
             });
@@ -982,6 +1046,12 @@ fn side_panel(app: &mut DmApp, w: &mut World, ui: &mut egui::Ui, preparing: bool
                     // what its last spell did
                     if let Some((_, text, error)) = st.cast_note.as_ref().filter(|(by, ..)| *by == id) {
                         ui.label(egui::RichText::new(text).small().color(if *error { theme::BAD } else { theme::GOOD }));
+                    }
+                    if let Some((d, way)) = crate::ui::deeds::rows(ui, w, &mut est.deeds, &id) {
+                        let view = st.cache.as_ref().map(|c| c.3.clone()).unwrap_or_default();
+                        st.casting = Some(crate::ui::casting::Casting::for_act(w, &view, &id, &d, way));
+                        st.tool = Tool::Select;
+                        st.cast_note = None;
                     }
                 }
                 if let Some(s) = w.campaign.encounter.find(&id).filter(|c| !c.is_dead()).and_then(|c| crate::ui::encounter::death_saves(w, c)) {
@@ -1194,7 +1264,7 @@ fn cast_section(st: &mut MapViewState, w: &mut World, ui: &mut egui::Ui) {
     }
     let Some(casting) = &mut st.casting else { return };
     let by = casting.by.clone();
-    theme::section(ui, &format!("{} casts", w.campaign.encounter.find(&by).map(|c| c.name.as_str()).unwrap_or_default()));
+    theme::section(ui, &format!("{} {}", w.campaign.encounter.find(&by).map(|c| c.name.as_str()).unwrap_or_default(), casting.verb()));
     let view = st.cache.as_ref().map(|c| c.3.clone()).unwrap_or_default();
     let ask = theme::card().show(ui, |ui| panel(casting, w, &view, ui)).inner;
     if let Some((_, text, true)) = &st.cast_note {
@@ -1205,9 +1275,9 @@ fn cast_section(st: &mut MapViewState, w: &mut World, ui: &mut egui::Ui) {
         Ask::Close => st.casting = None,
         Ask::Cast => {
             let caster = w.campaign.encounter.find(&by).map(|c| c.name.clone()).unwrap_or_default();
-            let spell = w.spell_for(&casting.by, &casting.spell).map(|s| s.name).unwrap_or_default();
+            let spell = casting.spell(w).map(|s| s.name).unwrap_or_default();
             let (mut c, v) = (casting.clone(), view.clone());
-            crate::manual::start(w, "cast", format!("{caster} casts {spell}"), move |w| c.cast(w, &v));
+            crate::manual::start(w, "cast", format!("{caster} {} {spell}", casting.verb()), move |w| c.cast(w, &v));
             if let Some(out) = crate::manual::finished("cast") {
                 match out {
                     Ok(text) => {
@@ -1277,7 +1347,7 @@ fn canvas(app: &mut DmApp, w: &mut World, ui: &mut egui::Ui, status: &mut Option
     }
 
     // a spell being cast takes the clicks: where it goes, or at whom
-    let cast_spell = st.casting.as_ref().filter(|_| st.tool == Tool::Select && st.editing.is_none()).and_then(|c| w.spell_for(&c.by, &c.spell));
+    let cast_spell = st.casting.as_ref().filter(|_| st.tool == Tool::Select && st.editing.is_none()).and_then(|c| c.spell(w));
     if let (Some(c), Some(_), Some((fx, fy))) = (&mut st.casting, &cast_spell, at) {
         if let Some(a) = &mut c.aiming {
             if resp.clicked() || primary_drag {
@@ -1538,6 +1608,28 @@ fn canvas(app: &mut DmApp, w: &mut World, ui: &mut egui::Ui, status: &mut Option
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_maps_settings_fit_the_sidebar() {
+        let ctx = egui::Context::default();
+        theme::apply(&ctx);
+        let (mut st, mut map) = (MapViewState::default(), MapState::new("Old Cellar".to_string(), 120, 100));
+        (map.fog, map.image, map.feet_per_square) = (FogMode::Vision, "pictures/cellar.jpg".into(), 100);
+        let mut wide = 0.0;
+        for _ in 0..3 {
+            let _ = ctx.run(Default::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    ui.scope(|ui| {
+                        // 236 less the panel's own edges
+                        ui.set_max_width(220.0);
+                        map_settings(&mut st, &mut map, None, ui);
+                        wide = ui.min_rect().width();
+                    });
+                });
+            });
+        }
+        assert!(wide <= 220.5, "{wide}");
+    }
 
     #[test]
     fn a_map_saved_to_a_book_is_a_book_map_with_its_picture() {

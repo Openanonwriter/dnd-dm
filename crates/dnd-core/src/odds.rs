@@ -171,11 +171,14 @@ impl World {
     pub fn combatant_odds(&self, combatant: &str, call: &Call) -> Odds {
         let Some(c) = self.campaign.encounter.find(combatant) else { return Odds::default() };
         let mut conditions = c.conditions.clone();
+        // frightened: only while what frightens it is in its sight
+        let calm = !self.fear_in_sight(combatant);
+        conditions.retain(|x| !(calm && x == "frightened"));
         let mut o = match &c.kind {
             CombatantKind::Pc { id } => {
                 let ch = self.character_anywhere(id);
                 if let Some(ch) = ch {
-                    conditions.extend(ch.conditions.iter().filter(|x| !c.conditions.contains(x)).cloned());
+                    conditions.extend(ch.conditions.iter().filter(|x| !c.conditions.contains(x) && !(calm && *x == "frightened")).cloned());
                 }
                 let mut o = odds(&conditions, ch.map(|c| c.exhaustion).unwrap_or(0), self.sheet(id).as_ref(), false, call);
                 // another paladin's Aura of Protection on a save
@@ -205,6 +208,38 @@ impl World {
             }
             CombatantKind::Custom => odds(&conditions, 0, None, false, call),
         };
+        // someone's Help on a check, and a sidekick that is always ready
+        if let Some((who, _)) = self.help_on_check(combatant, call.roll) {
+            o = o.with(RollMode::Advantage);
+            o.why.push(format!("advantage: help from {who}"));
+        }
+        if let Some(p) = Some(()).filter(|_| call.roll == "initiative").and_then(|_| self.power_at(combatant, "ready")) {
+            o = o.with(RollMode::Advantage);
+            o.why.push(format!("advantage: {}", p.name));
+        }
+        // looking about in the dark or the fog
+        if call.roll == "skill:perception" {
+            o.maybe.extend(self.haze_words(combatant));
+        }
+        // Countercharm: a bard's performance, against being frightened or charmed
+        if call.roll.starts_with("save:") && self.countercharmed(combatant, call.text) {
+            o = o.with(RollMode::Advantage);
+            o.why.push("advantage: Countercharm".into());
+        }
+        // squeezing through a tight space: disadvantage on Dexterity saves
+        if call.roll == "save:dex" && c.move_mode == "squeeze" {
+            o = o.with(RollMode::Disadvantage);
+            o.why.push("disadvantage: squeezing".into());
+        }
+        // Land's Stride: plants made or moved by magic to hold them back
+        if call.roll.starts_with("save:") && call.magic {
+            let text = call.text.to_lowercase();
+            let plants = ["plant", "weeds", "vines", "thorns", "brambles"].iter().any(|k| text.contains(k));
+            if plants && self.pc_of(combatant).is_some_and(|pc| self.pc_has(&pc, "Land's Stride")) {
+                o = o.with(RollMode::Advantage);
+                o.why.push("advantage: Land's Stride (magical plants)".into());
+            }
+        }
         // homebrew conditions
         self.homebrew_odds(combatant, call, &mut o);
         o

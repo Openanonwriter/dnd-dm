@@ -41,10 +41,16 @@ pub struct SpellOn {
     pub repeat_save: String,
     #[serde(default)]
     pub dc: i32,
+    /// What failing that repeated save costs ("4d10 psychic": Phantasmal Killer).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub repeat_damage: String,
     /// Its caster's weapon hits on this creature deal this much more
     /// (Hunter's Mark).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub mark: String,
+    /// The level of the slot it was cast with (Dispel Magic goes by it).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub level: u32,
     /// It ends at the end of its caster's turn when its rounds run out,
     /// not at the start (Stunning Strike: until the end of the monk's next turn).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -52,6 +58,51 @@ pub struct SpellOn {
     /// Any damage ends it (Turn Undead).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ends_on_damage: bool,
+    /// It ends with this many more of its own bearer's turns, not its
+    /// caster's ("until the end of the target's next turn").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own_turns: Option<u32>,
+    /// Its rounds are counted on this one's turn (a lair's, initiative 20),
+    /// not its caster's.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub clock: String,
+    /// A creature's action, not magic: Magic Resistance is no help.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub plain: bool,
+    /// Once it ends, its bearer is immune to this (an action of one creature).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub then_immune: String,
+    /// What a failed repeat of its save brings instead (petrified, after
+    /// restrained), for good.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub worse: String,
+    /// What it does beyond conditions and numbers (see [`crate::lingering`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rules: Vec<String>,
+    /// The check that ends it, made with an action (`check:str`), and its DC.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub free_by: String,
+    #[serde(default, skip_serializing_if = "is_none_i")]
+    pub free_dc: i32,
+    /// That DC from its lair's next turn on (mud that hardens).
+    #[serde(default, skip_serializing_if = "is_none_i")]
+    pub later_dc: i32,
+    /// Where its bearer stood, when it took them off the map.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<crate::grid::Pos>,
+    /// Magic an antimagic field set aside, and the rounds it had then.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aside: Vec<SpellOn>,
+    #[serde(default, skip_serializing_if = "is_none_u")]
+    pub aside_for: u32,
+}
+
+fn is_none_i(n: &i32) -> bool {
+    *n == 0
+}
+
+fn is_none_u(n: &u32) -> bool {
+    *n == 0
 }
 
 impl SpellOn {
@@ -80,11 +131,14 @@ impl SpellOn {
                 "damage.melee" => "melee weapon damage".into(),
                 "damage.ranged" => "ranged weapon damage".into(),
                 "save.all" => "saving throws".into(),
+                "check.all" => "ability checks".into(),
                 "skill.all" => "ability checks".into(),
                 "hp.max" => "hit point maximum".into(),
                 "speed" => "speed".into(),
                 _ => match t.split_once('.') {
                     Some(("save", k)) => format!("{} saves", crate::sheet::ability_name(k)),
+                    Some(("speed", k)) => format!("{k} speed"),
+                    Some(("check", k)) => format!("{} checks", crate::sheet::ability_name(k)),
                     Some(("skill", k)) => k.replace('_', " "),
                     Some(("resistance", k)) => format!("resistance to {k} damage"),
                     Some(("immunity", k)) => format!("immunity to {k} damage"),
@@ -116,6 +170,7 @@ impl SpellOn {
             })
             .collect();
         out.extend(self.conditions.iter().cloned());
+        out.extend(self.rule_words());
         if !self.mark.is_empty() {
             out.push(format!("+{} damage from the caster's weapon hits", self.mark));
         }
@@ -136,6 +191,10 @@ pub struct ClassLevel {
     /// Hit-point rolls per level (used when `hp_mode = "roll"`). Index 0 = this class's 1st level.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hp_rolls: Vec<u32>,
+}
+
+fn is_zero_i32(v: &i32) -> bool {
+    *v == 0
 }
 
 fn one() -> u32 {
@@ -185,6 +244,13 @@ pub struct InventoryItem {
     /// player rolls what comes back.
     #[serde(default, skip_serializing_if = "is_false")]
     pub dawn: bool,
+    /// Its powers used, and the dawns until each comes back (see
+    /// [`crate::item_magic`]).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub used: std::collections::BTreeMap<String, u32>,
+    /// Switched on: a blade aflame or readied, a torch burning.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub lit: bool,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -204,6 +270,9 @@ pub struct HitPoints {
     /// If set, replaces the computed maximum (DM override).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_override: Option<i32>,
+    /// Taken off the maximum until a long rest (a wight's life drain).
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
+    pub max_lost: i32,
     /// Hit dice spent since the last long rest, by die size ("d8" -> 2).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub hit_dice_used: BTreeMap<String, u32>,
@@ -360,6 +429,9 @@ pub struct Character {
     pub spell_effects: Vec<SpellOn>,
     #[serde(default)]
     pub exhaustion: u32,
+    /// Days without enough food, in halves (see [`crate::wilds`]).
+    #[serde(default)]
+    pub unfed: u32,
     #[serde(default)]
     pub inspiration: bool,
     /// Human-assigned modifiers: "+1 to AC from the DM", house rules, blessings.
@@ -380,6 +452,9 @@ pub struct Character {
     /// Long work between adventures: crafting, training, a stronghold.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub projects: Vec<crate::downtime::Project>,
+    /// Creatures that stay with them: a familiar, a steed, raised undead.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub companions: Vec<crate::companions::Companion>,
     /// Renown with organizations (an optional campaign rule).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub renown: BTreeMap<String, u32>,

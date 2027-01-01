@@ -59,7 +59,10 @@ pub const DM_FOLDER: &str = "dm";
 
 /// The books' tables that are the DM's business: the homebrew zip leaves
 /// them out, and the player app skips them if an older zip brought them.
-pub const DM_FILES: [&str; 11] = [
+pub const DM_FILES: [&str; 16] = [
+    crate::works_with::FILE,
+    crate::creature_lore::FILE,
+    crate::creature_templates::FILE,
     crate::creature_book::TABLE_FILE,
     crate::treasure::TABLE_FILE,
     crate::weather::TABLE_FILE,
@@ -69,8 +72,10 @@ pub const DM_FILES: [&str; 11] = [
     crate::traps::FILES[1],
     crate::higher_start::FILE,
     crate::loyalty::FILE,
+    crate::sidekicks::FILE,
     crate::tools::FILE,
     crate::optional_rules::FILE,
+    crate::difficulty::FILE,
 ];
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -99,6 +104,21 @@ pub struct PackInfo {
     /// campaign's content list); until then players don't see its entries.
     #[serde(default)]
     pub campaign_off: bool,
+    /// Your own copy of something that must not be passed on (a book typed in
+    /// word for word). The apps use it as any other pack; `build-linux.sh` and
+    /// the `build-homebrew` scripts leave the whole folder out of what they make.
+    #[serde(default)]
+    pub private: bool,
+    /// Tools the book adds to the rules' list (`[[tools]]` with `name` and
+    /// `group`), so its backgrounds and classes can offer them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tools: Vec<crate::model::Tool>,
+    /// A standard array of ability scores the book gives the builder.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub standard_array: Vec<i32>,
+    /// A point-buy table the book gives the builder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub point_buy: Option<crate::model::PointBuy>,
     #[serde(skip)]
     pub path: PathBuf,
     /// Stable key, as campaigns name it: the top folder's name ("homebrew"),
@@ -137,11 +157,27 @@ pub struct Library {
     pub fateweaving: crate::fateweaving::Fateweaving,
     /// Battle maps the packs' `maps/` folders bring (see [`crate::book_maps`]).
     pub maps: Vec<crate::book_maps::BookMap>,
+    /// Adventures in the packs' `dm/modules/` folders (see [`crate::modules`]).
+    pub modules: Vec<crate::modules::Module>,
     /// Character sheets the packs' `sheet/` folders bring (see [`crate::book_sheet`]).
     pub sheets: Vec<crate::book_sheet::BookSheet>,
     /// A book's table for making a creature, from a pack's
     /// `creature_numbers.toml` (see [`crate::creature_book`]); the last one wins.
     pub creature_table: Option<crate::creature_book::BookTable>,
+    /// What the books tell of creatures, from their `creature_lore.toml` (see
+    /// [`crate::creature_lore`]). Shared, as the library is copied often.
+    pub creature_lore: std::sync::Arc<Vec<crate::creature_lore::Lore>>,
+    /// Who works with whom, as the DM set it (see [`crate::works_with`]).
+    pub works_with: crate::works_with::WorksWith,
+    /// Found when first asked for: see [`Library::creature_names`].
+    pub creature_names: std::sync::Arc<std::sync::OnceLock<crate::creature_links::Names>>,
+    /// Found when first asked for: see [`Library::creature_ties`].
+    pub creature_ties: std::sync::Arc<std::sync::OnceLock<crate::creature_ties::Ties>>,
+    /// Changes that make a creature another one, from the packs'
+    /// `creature_templates.toml` (see [`crate::creature_templates`]); a later one with the same id wins.
+    pub creature_templates: std::sync::Arc<Vec<crate::creature_templates::Template>>,
+    /// What books add to other packs' creatures, from the same files.
+    pub creature_additions: Vec<crate::creature_templates::Addition>,
     /// A book's treasure tables, from a pack's `treasure.toml` (see
     /// [`crate::treasure`]); the last one wins.
     pub treasure: Option<crate::treasure::TreasureTables>,
@@ -156,6 +192,11 @@ pub struct Library {
     pub higher_start: crate::higher_start::HigherStart,
     /// The loyalty rule's numbers, from a `loyalty.toml` (see [`crate::loyalty`]).
     pub loyalty: crate::loyalty::LoyaltyRules,
+    /// How fights are rated, from a book's `encounter_difficulty.toml` (see
+    /// [`crate::difficulty`]); none in the base pack.
+    pub difficulty: Option<crate::difficulty::Table>,
+    /// The sidekick classes, from a book's `sidekicks.toml` (see [`crate::sidekicks`]).
+    pub sidekicks: crate::sidekicks::SidekickRules,
     /// The optional rules the app can apply, from `optional_rules.toml` (see
     /// [`crate::optional_rules`]).
     pub optional_rules: crate::optional_rules::OptionalRules,
@@ -216,6 +257,11 @@ pub struct ClassAddition {
 #[derive(Deserialize)]
 struct KindProbe {
     kind: Option<String>,
+}
+
+/// The name of the pack a file is in, from the nearest `pack.toml` above it.
+fn book_above(path: &Path) -> String {
+    path.ancestors().skip(1).find_map(|d| std::fs::read_to_string(d.join("pack.toml")).ok()).and_then(|t| toml::from_str::<PackInfo>(&t).ok()).map(|i| i.name).unwrap_or_default()
 }
 
 impl Library {
@@ -279,6 +325,8 @@ impl Library {
             let text = std::fs::read_to_string(&rules_file)?;
             self.rules = toml::from_str(&text).with_context(|| format!("parsing {}", rules_file.display()))?;
         }
+        self.add_tools(&info.tools);
+        self.add_score_methods(&info);
         self.walk(dir, None)?;
         self.packs.push(info);
         self.find_nested(&root_id, dir, dir);
@@ -297,6 +345,7 @@ impl Library {
     /// features added before come off first, so this can run after any load,
     /// and a class loaded again keeps what books add to it.
     pub fn apply_class_additions(&mut self) {
+        self.apply_creature_additions();
         for c in self.classes.values_mut() {
             c.features.retain(|f| f.added_by.is_empty());
         }
@@ -304,6 +353,45 @@ impl Library {
         for (a, book) in self.class_additions.iter().zip(books) {
             if let Some(c) = self.classes.get_mut(&a.class) {
                 c.features.extend(a.features.iter().cloned().map(|f| Feature { added_by: book.clone(), ..f }));
+            }
+        }
+    }
+
+    /// The same for what books add to creatures. One that already has a trait
+    /// or action of that name keeps its own.
+    fn apply_creature_additions(&mut self) {
+        // lairs afresh: a book read later may bring the lair another adds to
+        for id in self.creature_additions.iter().filter(|a| a.lair.is_some()).flat_map(|a| &a.creatures) {
+            let Some(c) = self.creatures.get_mut(id) else { continue };
+            c.lair = c.lair.take().filter(|l| l.added_by.is_empty());
+            if let Some(l) = &mut c.lair {
+                l.actions.retain(|f| f.added_by.is_empty());
+            }
+        }
+        // lairs before what other books add to them
+        let more = |a: &&crate::creature_templates::Addition| a.lair.as_ref().is_some_and(|l| l.more);
+        for a in self.creature_additions.iter().filter(|a| !more(a)).chain(self.creature_additions.iter().filter(more)) {
+            for id in &a.creatures {
+                let Some(c) = self.creatures.get_mut(id) else { continue };
+                let book = if a.book.is_empty() { "a book".to_string() } else { a.book.clone() };
+                match (&mut c.lair, &a.lair) {
+                    (None, Some(l)) => c.lair = Some(crate::creature_lairs::Lair { added_by: book, more: false, ..l.clone() }),
+                    (Some(has), Some(l)) if l.more => {
+                        for f in &l.actions {
+                            if !has.actions.iter().any(|x| x.name == f.name) {
+                                has.actions.push(Feature { added_by: book.clone(), ..f.clone() });
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+                for (list, more) in [(&mut c.traits, &a.traits), (&mut c.actions, &a.actions)] {
+                    for f in more {
+                        if !list.iter().any(|x| x.name == f.name) {
+                            list.push(Feature { added_by: if a.book.is_empty() { "a book".into() } else { a.book.clone() }, ..f.clone() });
+                        }
+                    }
+                }
             }
         }
     }
@@ -373,6 +461,25 @@ impl Library {
         self.settings.get(&(kind, id.to_string())).map(String::as_str).unwrap_or("")
     }
 
+    /// A book's standard array and point-buy table become the rules' own.
+    fn add_score_methods(&mut self, info: &PackInfo) {
+        if !info.standard_array.is_empty() {
+            self.rules.standard_array = info.standard_array.clone();
+        }
+        if let Some(p) = &info.point_buy {
+            self.rules.point_buy = p.clone();
+        }
+    }
+
+    /// Add a book's tools to the rules' list, skipping the ones already there.
+    fn add_tools(&mut self, tools: &[crate::model::Tool]) {
+        for t in tools {
+            if !self.rules.tools.iter().any(|x| x.name.eq_ignore_ascii_case(&t.name)) {
+                self.rules.tools.push(t.clone());
+            }
+        }
+    }
+
     /// List the folders inside a pack that have a `pack.toml` of their own
     /// (homebrew/XGE...). Their entries were loaded with the pack already.
     fn find_nested(&mut self, root_id: &str, root: &Path, dir: &Path) {
@@ -400,6 +507,8 @@ impl Library {
                 info.id = format!("{root_id}/{}", rel.join("/"));
                 info.path = sub.clone();
                 info.nested = true;
+                self.add_tools(&info.tools);
+                self.add_score_methods(&info);
                 self.packs.push(info);
             }
             self.find_nested(root_id, root, &sub);
@@ -421,7 +530,23 @@ impl Library {
         folders.iter().any(|c| c.as_os_str().to_string_lossy().eq_ignore_ascii_case(DM_FOLDER))
     }
 
+    /// The names of the creatures, to find them in a text.
+    pub fn creature_names(&self) -> &crate::creature_links::Names {
+        self.creature_names.get_or_init(|| crate::creature_links::Names::new(self))
+    }
+
+    /// Which creatures name which in their lore, and which are a family.
+    pub fn creature_ties(&self) -> &crate::creature_ties::Ties {
+        self.creature_ties.get_or_init(|| crate::creature_ties::Ties::new(self))
+    }
+
     pub fn pack_of(&self, kind: Kind, id: &str) -> Option<&PackInfo> {
+        // a weapon made into an option ("weapon_pistol") is of its weapon's pack
+        if kind == Kind::Feat && !self.sources.contains_key(&(kind, id.to_string())) {
+            if let Some(item) = id.strip_prefix("weapon_").filter(|_| self.feats.get(id).is_some_and(|f| f.tags.iter().any(|t| t == GENERATED))) {
+                return self.pack_of(Kind::Item, item);
+            }
+        }
         let src = self.sources.get(&(kind, id.to_string()))?;
         self.packs.iter().filter(|p| src.starts_with(&p.path)).max_by_key(|p| p.path.components().count())
     }
@@ -575,6 +700,23 @@ impl Library {
             if path.is_dir() && (name.eq_ignore_ascii_case(crate::drawing::DRAWINGS_FOLDER) || name.eq_ignore_ascii_case(crate::drawing::BRUSHES_FOLDER)) {
                 continue; // the map maker's, not content
             }
+            if path.is_dir() && name.eq_ignore_ascii_case(crate::modules::FOLDER) {
+                // adventures are the DM's: only its folder stays out of what players get
+                if !dir.file_name().is_some_and(|d| d.to_string_lossy().eq_ignore_ascii_case(DM_FOLDER)) {
+                    self.warnings.push(format!("{}: a book's modules go in its dm/modules folder", path.display()));
+                    continue;
+                }
+                let (found, w) = crate::modules::load_folder(&path, &book_above(&path));
+                self.warnings.extend(w);
+                for m in found {
+                    if self.modules.iter().any(|x| x.id == m.id) {
+                        self.warnings.push(format!("{}: another book has a module of this folder's name", m.dir.display()));
+                    } else {
+                        self.modules.push(m);
+                    }
+                }
+                continue;
+            }
             if path.is_dir() && name.eq_ignore_ascii_case(crate::tokens::TOKENS_FOLDER) {
                 // pictures for the map, not content
                 for t in crate::tokens::scan(&path) {
@@ -612,6 +754,41 @@ impl Library {
                     }
                     continue;
                 }
+                if name == crate::creature_lore::FILE {
+                    match std::fs::read_to_string(&path).map_err(anyhow::Error::from).and_then(|t| crate::creature_lore::parse(&t)) {
+                        Ok(mut l) => {
+                            // packs inside a pack are listed after their files are read, so ask the folders
+                            let book = book_above(&path);
+                            l.iter_mut().for_each(|x| x.book = book.clone());
+                            std::sync::Arc::make_mut(&mut self.creature_lore).extend(l);
+                        }
+                        Err(e) => self.warnings.push(format!("{}: {e:#}", path.display())),
+                    }
+                    continue;
+                }
+                if name == crate::works_with::FILE {
+                    match std::fs::read_to_string(&path).map_err(anyhow::Error::from).and_then(|t| crate::works_with::WorksWith::parse(&t)) {
+                        Ok(w) => self.works_with.extend(w),
+                        Err(e) => self.warnings.push(format!("{}: {e:#}", path.display())),
+                    }
+                    continue;
+                }
+                if name == crate::creature_templates::FILE {
+                    match std::fs::read_to_string(&path).map_err(anyhow::Error::from).and_then(|t| crate::creature_templates::parse(&t)) {
+                        Ok(l) => {
+                            let book = book_above(&path);
+                            let all = std::sync::Arc::make_mut(&mut self.creature_templates);
+                            for mut t in l.template {
+                                t.book = book.clone();
+                                all.retain(|x| x.id != t.id);
+                                all.push(t);
+                            }
+                            self.creature_additions.extend(l.addition.into_iter().map(|a| crate::creature_templates::Addition { book: book.clone(), ..a }));
+                        }
+                        Err(e) => self.warnings.push(format!("{}: {e:#}", path.display())),
+                    }
+                    continue;
+                }
                 if crate::traps::FILES.contains(&name.as_str()) {
                     match std::fs::read_to_string(&path).map_err(anyhow::Error::from).and_then(|t| crate::traps::parse(&t)) {
                         Ok(ts) => {
@@ -637,9 +814,23 @@ impl Library {
                     }
                     continue;
                 }
+                if name == crate::difficulty::FILE {
+                    match std::fs::read_to_string(&path).map_err(anyhow::Error::from).and_then(|t| crate::difficulty::Table::parse(&t)) {
+                        Ok(t) => self.difficulty = Some(t),
+                        Err(e) => self.warnings.push(format!("{}: {e:#}", path.display())),
+                    }
+                    continue;
+                }
                 if name == crate::loyalty::FILE {
                     match std::fs::read_to_string(&path).map_err(anyhow::Error::from).and_then(|t| crate::loyalty::LoyaltyRules::parse(&t)) {
                         Ok(l) => self.loyalty = l,
+                        Err(e) => self.warnings.push(format!("{}: {e:#}", path.display())),
+                    }
+                    continue;
+                }
+                if name == crate::sidekicks::FILE {
+                    match std::fs::read_to_string(&path).map_err(anyhow::Error::from).and_then(|t| crate::sidekicks::SidekickRules::parse(&t)) {
+                        Ok(r) => self.sidekicks.add(r),
                         Err(e) => self.warnings.push(format!("{}: {e:#}", path.display())),
                     }
                     continue;
@@ -794,7 +985,14 @@ impl Library {
                 self.setting_features.insert(id.clone(), x);
             }
             Entry::Creature(x) => {
+                if self.creature_names.get().is_some() {
+                    self.creature_names = Default::default();
+                    self.creature_ties = Default::default();
+                }
                 self.creatures.insert(id.clone(), x);
+                if self.creature_additions.iter().any(|a| a.creatures.contains(&id)) {
+                    self.apply_creature_additions();
+                }
             }
             Entry::Extra(x) => {
                 self.extras.insert(id.clone(), x);
@@ -830,7 +1028,7 @@ impl Library {
             Kind::Item => self.items.values().map(|x| (x.id.clone(), x.name.clone())).collect(),
             Kind::Feat => self.feats.values().map(|x| (x.id.clone(), x.name.clone())).collect(),
             Kind::Spell => self.spells.values().map(|x| (x.id.clone(), x.name.clone())).collect(),
-            Kind::Creature => self.creatures.values().map(|x| (x.id.clone(), x.name.clone())).collect(),
+            Kind::Creature => self.creatures.values().filter(|x| !crate::calling::made(&x.id)).map(|x| (x.id.clone(), x.name.clone())).collect(),
             Kind::SettingFeature => self.setting_features.values().map(|x| (x.id.clone(), x.name.clone())).collect(),
             Kind::Extra => self.extras.values().map(|x| (x.id.clone(), x.name.clone())).collect(),
         };
@@ -847,7 +1045,7 @@ impl Library {
             Kind::Item => self.items.len(),
             Kind::Feat => self.feats.len(),
             Kind::Spell => self.spells.len(),
-            Kind::Creature => self.creatures.len(),
+            Kind::Creature => self.creatures.keys().filter(|id| !crate::calling::made(id)).count(),
             Kind::SettingFeature => self.setting_features.len(),
             Kind::Extra => self.extras.len(),
         }
@@ -899,6 +1097,8 @@ pub fn made_from(magic: &Item, base: &Item, named: bool) -> Item {
     it.audio = magic.audio.clone();
     it.base = magic.base.clone();
     it.bonus = magic.bonus;
+    it.charges = magic.charges.clone();
+    it.on_use = magic.on_use.clone();
     if magic.weight > 0.0 {
         it.weight = magic.weight;
     }
@@ -907,6 +1107,11 @@ pub fn made_from(magic: &Item, base: &Item, named: bool) -> Item {
     }
     if let Some(a) = &mut it.armor {
         a.bonus += magic.bonus;
+        // mithral: no Stealth disadvantage and no Strength requirement
+        if magic.description.to_lowercase().contains("version of the armor doesn") {
+            a.stealth_disadvantage = false;
+            a.strength_requirement = 0;
+        }
     }
     it
 }
@@ -941,7 +1146,16 @@ pub fn entry_to_toml(entry: &Entry) -> Result<String> {
         Entry::Item(x) => toml::to_string_pretty(x)?,
         Entry::Feat(x) => toml::to_string_pretty(x)?,
         Entry::Spell(x) => toml::to_string_pretty(x)?,
-        Entry::Creature(x) => toml::to_string_pretty(x)?,
+        Entry::Creature(x) => {
+            let mut own = x.clone();
+            own.traits.retain(|f| f.added_by.is_empty());
+            own.actions.retain(|f| f.added_by.is_empty());
+            own.lair = own.lair.filter(|l| l.added_by.is_empty());
+            if let Some(l) = &mut own.lair {
+                l.actions.retain(|f| f.added_by.is_empty());
+            }
+            toml::to_string_pretty(&own)?
+        }
         Entry::SettingFeature(x) => toml::to_string_pretty(x)?,
         Entry::Extra(x) => toml::to_string_pretty(x)?,
     })

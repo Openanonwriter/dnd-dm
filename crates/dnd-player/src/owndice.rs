@@ -64,8 +64,9 @@ impl OwnDice {
 /// Whether this command rolls dice the player may roll themself.
 pub fn rolls_dice(cmd: &Cmd, hidden_death_saves: bool) -> bool {
     match cmd {
+        Cmd::Companion(r) => matches!(r.action.as_str(), "attack" | "act" | "opportunity" | "hide" | "escape"),
         Cmd::Roll { .. } | Cmd::Asked(..) | Cmd::Attack { .. } | Cmd::Cast { .. } | Cmd::AskMore { .. } | Cmd::Use { .. } => true,
-        Cmd::Do { action, .. } => action == "luck" || action == "lucky" || action == "deflect" || action == "cutting_words" || matches!(action.as_str(), "grapple" | "shove_prone" | "shove_push" | "escape" | "hide") || action == "hit_die" || action == "use_item" || action == "recharge" || action == "explode" || (action == "death_save" && !hidden_death_saves),
+        Cmd::Do { action, .. } => action == "luck" || action == "lucky" || action == "deflect" || action == "cutting_words" || matches!(action.as_str(), "grapple" | "shove_prone" | "shove_push" | "escape" | "break_free" | "hide" | "counterspell" | "search" | "douse" | "dispel_area") || action == "hit_die" || action == "use_item" || action == "recharge" || action == "explode" || (action == "death_save" && !hidden_death_saves),
         _ => false,
     }
 }
@@ -120,6 +121,7 @@ pub fn frame(app: &mut PlayerApp, ctx: &egui::Context) {
         ui.label(theme::muted("Cancel: nothing is rolled or sent.").small());
     });
     if cancel {
+        app.calls = None;
         app.set_status("Cancelled: nothing was rolled", false);
         return;
     }

@@ -48,9 +48,7 @@ pub struct Transcripts {
 
 /// The microphone, on its way into a session's recording.
 struct Recorder {
-    // kept alive while it records
-    _stream: cpal::Stream,
-    rx: Receiver<Result<Vec<f32>, String>>,
+    mic: Mic,
     writer: Writer,
     save: PathBuf,
     session: u32,
@@ -83,8 +81,18 @@ pub fn microphones() -> Vec<String> {
     cpal::default_host().input_devices().map(|d| d.map(|d| d.to_string()).collect()).unwrap_or_default()
 }
 
-impl Recorder {
-    fn start(save: &Path, session: u32, microphone: &str) -> Result<Self, String> {
+/// An open microphone: what it hears comes out of `rx`, channels side by
+/// side, until this is dropped.
+pub struct Mic {
+    _stream: cpal::Stream,
+    pub rx: Receiver<Result<Vec<f32>, String>>,
+    pub channels: u16,
+    pub rate: u32,
+}
+
+impl Mic {
+    /// The one by that name, or the computer's usual one.
+    pub fn open(microphone: &str) -> Result<Self, String> {
         let host = cpal::default_host();
         let named = (!microphone.is_empty()).then(|| host.input_devices().ok()?.find(|d| d.to_string() == microphone)).flatten();
         let device = named.or_else(|| host.default_input_device()).ok_or("no microphone found")?;
@@ -98,13 +106,20 @@ impl Recorder {
             f => Err(format!("the microphone gives sound as {f}, which the app can't read")),
         }?;
         stream.play().map_err(|e| format!("the microphone won't start: {e}"))?;
-        let writer = Writer::new(&recording::recording_dir(save, session), config.channels(), config.sample_rate());
-        Ok(Self { _stream: stream, rx, writer, save: save.to_path_buf(), session, paused: false, level: 0.0 })
+        Ok(Self { _stream: stream, rx, channels: config.channels(), rate: config.sample_rate() })
+    }
+}
+
+impl Recorder {
+    fn start(save: &Path, session: u32, microphone: &str) -> Result<Self, String> {
+        let mic = Mic::open(microphone)?;
+        let writer = Writer::new(&recording::recording_dir(save, session), mic.channels, mic.rate);
+        Ok(Self { mic, writer, save: save.to_path_buf(), session, paused: false, level: 0.0 })
     }
 
     /// Take in what has been heard since the last time.
     fn take(&mut self) -> Result<(), String> {
-        while let Ok(block) = self.rx.try_recv() {
+        while let Ok(block) = self.mic.rx.try_recv() {
             let block = block?;
             let peak = block.iter().fold(0.0f32, |m, s| m.max(s.abs()));
             self.level = (self.level * 0.8).max(peak);
@@ -614,7 +629,7 @@ pub fn section(ui: &mut egui::Ui, t: &mut Transcripts, prefs: &mut Prefs, root: 
     }
 }
 
-fn microphone_box(ui: &mut egui::Ui, t: &mut Transcripts, prefs: &mut Prefs, root: &Path) {
+pub fn microphone_box(ui: &mut egui::Ui, t: &mut Transcripts, prefs: &mut Prefs, root: &Path) {
     ui.horizontal(|ui| {
         ui.label("Microphone");
         let shown = if prefs.microphone.is_empty() { "The computer's usual one".to_string() } else { prefs.microphone.clone() };

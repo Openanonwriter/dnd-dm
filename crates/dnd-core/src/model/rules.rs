@@ -175,16 +175,14 @@ fn default_xp() -> Vec<u32> {
     ]
 }
 
+/// No point-buy table: the SRD 5.1 has none. A book brings one in its `pack.toml`.
 fn default_point_buy() -> PointBuy {
-    let costs = [(8, 0), (9, 1), (10, 2), (11, 3), (12, 4), (13, 5), (14, 7), (15, 9)]
-        .iter()
-        .map(|(s, c)| (s.to_string(), *c))
-        .collect();
-    PointBuy { budget: 27, min: 8, max: 15, costs }
+    PointBuy { budget: 0, min: 8, max: 15, costs: Default::default() }
 }
 
+/// No standard array: the SRD 5.1 has none. A book brings one in its `pack.toml`.
 fn default_standard_array() -> Vec<i32> {
-    vec![15, 14, 13, 12, 10, 8]
+    Vec::new()
 }
 
 fn default_slots() -> Vec<Vec<u32>> {
@@ -270,7 +268,7 @@ pub fn default_tools() -> Vec<Tool> {
                 "Leatherworker's tools", "Mason's tools", "Painter's supplies", "Potter's tools", "Smith's tools", "Tinker's tools", "Weaver's tools", "Woodcarver's tools",
             ],
         ),
-        ("gaming", &["Dice set", "Dragonchess set", "Playing card set", "Three-Dragon Ante set"]),
+        ("gaming", &["Dice set", "Playing card set"]),
         ("instrument", &["Bagpipes", "Drum", "Dulcimer", "Flute", "Lute", "Lyre", "Horn", "Pan flute", "Shawm", "Viol"]),
         ("other", &["Disguise kit", "Forgery kit", "Herbalism kit", "Navigator's tools", "Poisoner's kit", "Thieves' tools", "Vehicles (land)", "Vehicles (water)"]),
     ];

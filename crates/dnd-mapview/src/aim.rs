@@ -12,11 +12,15 @@ use egui::{Color32, Painter, Rect, Stroke};
 pub struct Aiming {
     pub spell: String,
     pub slot: u32,
+    /// The level it is cast at, when `slot` counts something else (charges).
+    pub level: Option<u32>,
     /// The caster's token.
     pub by: String,
     pub aim: Aim,
     /// Sent off: waiting to hear whether it was cast.
     pub sent: bool,
+    /// Aimed at a grid intersection (a sphere), not a square.
+    corner: bool,
     /// Turned by hand: it keeps that angle wherever it goes.
     turned: bool,
     /// Creatures in it that the caster leaves out.
@@ -33,7 +37,7 @@ fn stand(t: &TokenView) -> Stand {
 impl Aiming {
     /// Start at `target` when there is one, else a little way from the caster.
     pub fn new(spell: &Spell, slot: u32, by: &str, view: &MapView, target: Option<&str>) -> Self {
-        let mut a = Aiming { spell: spell.id.clone(), slot, by: by.to_string(), ..Default::default() };
+        let mut a = Aiming { spell: spell.id.clone(), slot, by: by.to_string(), corner: spellfx::at_corner(spell), ..Default::default() };
         let at = |id: &str| view.tokens.iter().find(|t| t.id == id);
         if let Some(me) = at(by) {
             // the target, else the nearest on the other side, else three squares ahead
@@ -47,17 +51,24 @@ impl Aiming {
         a
     }
 
+    /// The spell as it is aimed: the effect chosen, the size of its slot.
+    pub fn cast(&self, spell: &Spell) -> Spell {
+        spellfx::as_aimed(spell, &self.aim, self.level.unwrap_or(self.slot))
+    }
+
     /// Aim at a point on the map (in squares): the area is centred there, and
     /// one that starts at the caster turns that way.
     pub fn point(&mut self, view: &MapView, x: f32, y: f32) {
-        (self.aim.x, self.aim.y) = (x.floor() as i32, y.floor() as i32);
+        // a sphere's point is the nearest corner of the grid
+        (self.aim.x, self.aim.y) = if self.corner { (x.round() as i32, y.round() as i32) } else { (x.floor() as i32, y.floor() as i32) };
         self.face(view);
     }
 
     fn face(&mut self, view: &MapView) {
         if let Some(me) = view.tokens.iter().find(|t| t.id == self.by) {
             let (cx, cy) = stand(me).centre();
-            let (dx, dy) = (self.aim.x as f32 + 0.5 - cx, self.aim.y as f32 + 0.5 - cy);
+            let half = if self.corner { 0.0 } else { 0.5 };
+            let (dx, dy) = (self.aim.x as f32 + half - cx, self.aim.y as f32 + half - cy);
             if dx.abs() + dy.abs() > 0.1 && !self.turned {
                 self.aim.angle = dy.atan2(dx);
             }
@@ -74,13 +85,13 @@ impl Aiming {
     pub fn placed(&mut self, view: &MapView, spell: &Spell) -> Option<&Placed> {
         let me = stand(view.tokens.iter().find(|t| t.id == self.by)?);
         let a = &self.aim;
-        let key = vec![a.x as i64, a.y as i64, a.angle.to_bits() as i64, me.pos.x as i64, me.pos.y as i64, view.walls.iter().filter(|w| w.open).count() as i64, view.walls.len() as i64];
+        let key = vec![a.x as i64, a.y as i64, a.angle.to_bits() as i64, me.pos.x as i64, me.pos.y as i64, a.way as i64, self.slot as i64, view.walls.iter().filter(|w| w.open).count() as i64, view.walls.len() as i64];
         if self.key != key {
             let mut m = MapState::new("", view.width, view.height);
             m.cells = view.cells.clone();
             m.walls = view.walls.clone();
             m.feet_per_square = view.feet_per_square;
-            self.placed = spellfx::place(spell, me, a, &m, view.distance_rule);
+            self.placed = spellfx::place(&self.cast(spell), me, a, &m, view.distance_rule);
             self.key = key;
         }
         self.placed.as_ref()
@@ -95,7 +106,7 @@ impl Aiming {
 
     /// Who it is rolled against: everyone caught who isn't spared.
     pub fn targets(&mut self, view: &MapView, spell: &Spell) -> Vec<String> {
-        if !spellfx::touches_creatures(spell) {
+        if !spellfx::touches_creatures(&self.cast(spell)) {
             return Vec::new();
         }
         let spared = self.spared.clone();
@@ -109,7 +120,7 @@ impl Aiming {
             return None;
         }
         let me = view.tokens.iter().find(|t| t.id == self.by)?;
-        let d = spellfx::aim_distance(stand(me), &self.aim, view.feet_per_square, view.distance_rule);
+        let d = spellfx::aim_distance(spell, stand(me), &self.aim, view.feet_per_square, view.distance_rule);
         let reach = spellfx::aim_reach(spell, percent);
         reach.judge(d).is_none().then(|| format!("{d} ft away; it reaches {}", reach.describe()))
     }
@@ -155,7 +166,8 @@ mod tests {
         let mut ball = Spell { id: "b".into(), range: "60 feet".into(), save: "dex".into(), damage: "1d6".into(), area: Some(Area { shape: "sphere".into(), size: 10, width: None }), ..Default::default() };
         // it starts on the nearest creature
         let mut a = Aiming::new(&ball, 1, "me", &view, None);
-        assert_eq!((a.aim.x, a.aim.y), (12, 5));
+        // (a sphere: the corner of its square nearest its middle)
+        assert_eq!((a.aim.x, a.aim.y), (13, 6));
         assert_eq!(a.targets(&view, &ball), ["rat", "ogre"]);
         assert_eq!(a.out_of_reach(&view, &ball, 100), None);
         a.spared.push("ogre".into());
@@ -167,6 +179,13 @@ mod tests {
         assert!(a.targets(&view, &ball).is_empty() && a.caught(&view, &ball).len() == 1);
         // a cone turns to the point
         let cone = Spell { range: "Self (15-foot cone)".into(), save: "dex".into(), area: Some(Area { shape: "cone".into(), size: 15, width: None }), ..Default::default() };
+        // a higher slot shows as large as it will be, and only once
+        let wide = Spell { higher_levels: "The radius of the sphere increases by 10 feet for each slot level above 1st.".into(), level: 1, ..ball.clone() };
+        let size = |slot: u32| Aiming::new(&wide, slot, "me", &view, None).placed(&view, &wide).unwrap().cells.len();
+        assert!(size(1) < size(2));
+        let mut b = Aiming::new(&wide, 2, "me", &view, None);
+        let grown = b.cast(&wide);
+        assert_eq!(b.placed(&view, &grown).unwrap().cells.len(), size(2));
         let mut c = Aiming::new(&cone, 1, "me", &view, Some("rat"));
         assert!(c.aim.angle.abs() < 0.01);
         c.point(&view, 2.5, 12.5);

@@ -8,8 +8,8 @@ weapon_proficiencies = ["dagger", "dart", "sling", "quarterstaff", "light_crossb
 subclass_level = 1
 subclass_label = "Sorcerous Origin"
 multiclass_prerequisite = "Charisma 13"
-starting_equipment = ["light_crossbow + 20 bolts or simple weapon", "component pouch or arcane focus", "dungeoneer's pack or explorer's pack", "two daggers"]
-description = "A spellcaster who draws on inherent magic from a gift or bloodline."
+starting_equipment = ["light_crossbow + crossbow_bolts_20 or simple weapon", "component pouch or arcane focus", "dungeoneer's pack or explorer's pack", "two daggers"]
+description = "A caster born with magic, who knows few spells but can bend them with sorcery points."
 
 [skill_choices]
 count = 2
@@ -136,7 +136,7 @@ Twinned Spell
 
 When you cast a spell that targets only one creature and doesn't have a range of self, you can spend a number of sorcery points equal to the spell's level to target a second creature in range with the same spell (1 sorcery point if the spell is a cantrip).
 
-To be eligible, a spell must be incapable of targeting more than one creature at the spell's current level. For example, magic missile and scorching ray aren't eligible, but ray of frost and chromatic orb are.'''
+To be eligible, a spell must be incapable of targeting more than one creature at the spell's current level. For example, magic missile and scorching ray aren't eligible, but ray of frost is.'''
 summary = "Twist your spells to suit your needs. Pick two Metamagic options, a third at 10th level and a fourth at 17th. Only one option per spell unless an option says otherwise."
 options = "metamagic"
 choose = "if(class.sorcerer.level >= 17, 4, if(class.sorcerer.level >= 10, 3, 2))"

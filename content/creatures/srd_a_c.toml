@@ -313,7 +313,7 @@ languages = ["Common", "Draconic"]
 legendary_text = "The dragon can take 3 legendary actions, choosing from the options below. Only one legendary action option can be used at a time and only at the end of another creature's turn. The dragon regains spent legendary actions at the start of its turn."
 
 [creatures.speed]
-burrow = 40
+burrow = 30
 fly = 80
 walk = 40
 
@@ -930,7 +930,7 @@ description = "The dragon makes a tail attack."
 
 [[creatures.legendary_actions]]
 name = "Wing Attack (Costs 2 Actions)"
-description = "The dragon beats its wings. Each creature within 10 ft. of the dragon must succeed on a DC 22 Dexterity saving throw or take 15 (2d6 + 8) bludgeoning damage and be knocked prone. The dragon can then fly up to half its flying speed."
+description = "The dragon beats its wings. Each creature within 10 ft. of the dragon must succeed on a DC 21 Dexterity saving throw or take 15 (2d6 + 8) bludgeoning damage and be knocked prone. The dragon can then fly up to half its flying speed."
 
 [[creatures]]
 id = "adult_white_dragon"
@@ -1022,6 +1022,7 @@ description = "The dragon beats its wings. Each creature within 10 ft. of the dr
 
 [[creatures]]
 id = "air_elemental"
+speed_note = "hover"
 name = "Air Elemental"
 size = "Large"
 kind = "elemental"
@@ -1869,7 +1870,7 @@ The dragon uses one of the following breath weapons.
 
 Cold Breath. The dragon exhales an icy blast in a 90-foot cone. Each creature in that area must make a DC 24 Constitution saving throw, taking 67 (15d8) cold damage on a failed save, or half as much damage on a successful one.
 
- Paralyzing Breath. The dragon exhales paralyzing gas in a 90- foot cone. Each creature in that area must succeed on a DC 24 Constitution saving throw or be paralyzed for 1 minute. A creature can repeat the saving throw at the end of each of its turns, ending the effect on itself on a success.'''
+ Paralyzing Breath. The dragon exhales paralyzing gas in a 90-foot cone. Each creature in that area must succeed on a DC 24 Constitution saving throw or be paralyzed for 1 minute. A creature can repeat the saving throw at the end of each of its turns, ending the effect on itself on a success.'''
 
 [[creatures.actions]]
 name = "Change Shape"
@@ -2203,7 +2204,7 @@ hp = 99
 hp_formula = "18d8 + 18"
 cr = "12"
 xp = 8400
-damage_resistances = ["damage from spells", "non magical bludgeoning, piercing, and slashing (from stoneskin)"]
+damage_resistances = ["damage from spells", "nonmagical bludgeoning, piercing, and slashing (from stoneskin)"]
 senses = ["passive Perception 12"]
 languages = ["any six languages"]
 spells = ["disguise_self", "invisibility", "fire_bolt", "light", "mage_hand", "prestidigitation", "shocking_grasp", "detect_magic", "identify", "mage_armor", "magic_missile", "detect_thoughts", "mirror_image", "misty_step", "counterspell", "fly", "lightning_bolt", "banishment", "fire_shield", "stoneskin", "cone_of_cold", "scrying", "wall_of_force", "globe_of_invulnerability", "teleport", "mind_blank", "time_stop"]
@@ -2304,7 +2305,7 @@ description = "If the assassin is subjected to an effect that allows it to make 
 
 [[creatures.traits]]
 name = "Sneak Attack (1/Turn)"
-description = "The assassin deals an extra 13 (4d6) damage when it hits a target with a weapon attack and has advantage on the attack roll, or when the target is within 5 ft. of an ally of the assassin that isn't incapacitated and the assassin doesn't have disadvantage on the attack roll."
+description = "The assassin deals an extra 14 (4d6) damage when it hits a target with a weapon attack and has advantage on the attack roll, or when the target is within 5 ft. of an ally of the assassin that isn't incapacitated and the assassin doesn't have disadvantage on the attack roll."
 
 [[creatures.actions]]
 name = "Multiattack"
@@ -2319,6 +2320,46 @@ attack = { to_hit = 6, reach = "reach 5 ft., one target", damage = "1d6 + 3", da
 name = "Light Crossbow"
 description = "Ranged Weapon Attack: +6 to hit, range 80/320 ft., one target. Hit: 7 (1d8 + 3) piercing damage, and the target must make a DC 15 Constitution saving throw, taking 24 (7d6) poison damage on a failed save, or half as much damage on a successful one."
 attack = { to_hit = 6, reach = "range 80/320 ft., one target", damage = "1d8 + 3", damage_type = "piercing" }
+
+[[creatures]]
+id = "avatar_of_death"
+speed_note = "hover"
+name = "Avatar of Death"
+size = "Medium"
+kind = "undead"
+alignment = "neutral evil"
+ac = 20
+hp_formula = "half the hit point maximum of its summoner"
+cr = "0"
+xp = 0
+damage_immunities = ["necrotic", "poison"]
+condition_immunities = ["charmed", "frightened", "paralyzed", "petrified", "poisoned", "unconscious"]
+senses = ["darkvision 60 ft.", "truesight 60 ft.", "passive Perception 13"]
+languages = ["all languages known to its summoner"]
+
+[creatures.speed]
+fly = 60
+walk = 60
+
+[creatures.abilities]
+str = 16
+dex = 16
+con = 16
+int = 16
+wis = 16
+cha = 16
+
+[[creatures.traits]]
+name = "Incorporeal Movement"
+description = "The avatar can move through other creatures and objects as if they were difficult terrain. It takes 5 (1d10) force damage if it ends its turn inside an object."
+
+[[creatures.traits]]
+name = "Turning Immunity"
+description = "The avatar is immune to features that turn undead."
+
+[[creatures.actions]]
+name = "Reaping Scythe"
+description = "The avatar sweeps its spectral scythe through a creature within 5 feet of it, dealing 7 (1d8 + 3) slashing damage plus 4 (1d8) necrotic damage."
 
 [[creatures]]
 id = "awakened_shrub"
@@ -2471,7 +2512,7 @@ description = "The azer sheds bright light in a 10-foot radius and dim light for
 [[creatures.actions]]
 name = "Warhammer"
 description = "Melee Weapon Attack: +5 to hit, reach 5 ft., one target. Hit: 7 (1d8 + 3) bludgeoning damage, or 8 (1d10 + 3) bludgeoning damage if used with two hands to make a melee attack, plus 3 (1d6) fire damage."
-attack = { to_hit = 5, reach = "reach 5 ft., one target", damage = "1d8 + 3", damage_type = "bludgeoning" }
+attack = { to_hit = 5, reach = "reach 5 ft., one target", damage = "1d8 + 3", damage_type = "bludgeoning", extra = "plus 1d6 fire" }
 
 [[creatures]]
 id = "baboon"
@@ -2610,13 +2651,6 @@ attack = { to_hit = 14, reach = "reach 30 ft., one target", damage = "2d6 + 8", 
 [[creatures.actions]]
 name = "Teleport"
 description = "The balor magically teleports, along with any equipment it is wearing or carrying, up to 120 feet to an unoccupied space it can see."
-
-[[creatures.actions]]
-name = "Variant: Summon Demon (1/Day)"
-description = '''
-The demon chooses what to summon and attempts a magical summoning.
-A balor has a 50 percent chance of summoning 1d8 vrocks, 1d6 hezrous, 1d4 glabrezus, 1d3 nalfeshnees, 1d2 mariliths, or one goristro.
-A summoned demon appears in an unoccupied space within 60 feet of its summoner, acts as an ally of its summoner, and can't summon other demons. It remains for 1 minute, until it or its summoner dies, or until its summoner dismisses it as an action.'''
 
 [[creatures]]
 id = "bandit"
@@ -2791,7 +2825,7 @@ name = "Basilisk"
 size = "Medium"
 kind = "monstrosity"
 alignment = "unaligned"
-ac = 12
+ac = 15
 ac_note = "natural armor"
 hp = 52
 hp_formula = "8d8 + 16"
@@ -3038,6 +3072,9 @@ int = 2
 wis = 12
 cha = 7
 
+[creatures.skills]
+perception = 3
+
 [[creatures.traits]]
 name = "Keen Smell"
 description = "The bear has advantage on Wisdom (Perception) checks that rely on smell."
@@ -3167,7 +3204,7 @@ hp = 22
 hp_formula = "4d8 + 4"
 cr = "1/4"
 xp = 50
-senses = ["passive Perception 10"]
+senses = ["passive Perception 13"]
 languages = ["Blink Dog", "understands Sylvan but can't speak it"]
 description = "A blink dog takes its name from its ability to blink in and out of existence, a talent it uses to aid its attacks and to avoid harm."
 
@@ -3342,7 +3379,7 @@ xp = 5000
 damage_resistances = ["cold", "bludgeoning, piercing, and slashing from nonmagical attacks not made with silvered weapons"]
 damage_immunities = ["fire", "poison"]
 condition_immunities = ["poisoned"]
-senses = ["darkvision 120 ft.", "passive Perception 9"]
+senses = ["darkvision 120 ft.", "passive Perception 12"]
 languages = ["Infernal", "telepathy 120 ft."]
 
 [creatures.speed]
@@ -3766,7 +3803,7 @@ xp = 3900
 damage_resistances = ["cold", "bludgeoning, piercing, and slashing from nonmagical attacks not made with silvered weapons"]
 damage_immunities = ["fire", "poison"]
 condition_immunities = ["poisoned"]
-senses = ["darkvision 120 ft.", "passive Perception 8"]
+senses = ["darkvision 120 ft.", "passive Perception 11"]
 languages = ["Infernal", "telepathy 120 ft."]
 
 [creatures.speed]
@@ -3779,6 +3816,11 @@ con = 18
 int = 11
 wis = 12
 cha = 14
+
+[creatures.saves]
+con = 7
+wis = 4
+cha = 5
 
 [[creatures.traits]]
 name = "Devil's Sight"
@@ -4249,7 +4291,7 @@ name = "Breath Weapons (Recharge 5-6)"
 description = '''
 The dragon uses one of the following breath weapons.
 Acid Breath. The dragon exhales acid in an 20-foot line that is 5 feet wide. Each creature in that line must make a DC 11 Dexterity saving throw, taking 18 (4d8) acid damage on a failed save, or half as much damage on a successful one.
-Slowing Breath. The dragon exhales gas in a 1 5-foot cone. Each creature in that area must succeed on a DC 11 Constitution saving throw. On a failed save, the creature can't use reactions, its speed is halved, and it can't make more than one attack on its turn. In addition, the creature can use either an action or a bonus action on its turn, but not both. These effects last for 1 minute. The creature can repeat the saving throw at the end of each of its turns, ending the effect on itself with a successful save.'''
+Slowing Breath. The dragon exhales gas in a 15-foot cone. Each creature in that area must succeed on a DC 11 Constitution saving throw. On a failed save, the creature can't use reactions, its speed is halved, and it can't make more than one attack on its turn. In addition, the creature can use either an action or a bonus action on its turn, but not both. These effects last for 1 minute. The creature can repeat the saving throw at the end of each of its turns, ending the effect on itself with a successful save.'''
 
 [[creatures]]
 id = "couatl"
@@ -4372,7 +4414,7 @@ xp = 100
 senses = ["passive Perception 10"]
 
 [creatures.speed]
-swim = 20
+swim = 30
 walk = 20
 
 [creatures.abilities]
@@ -4403,7 +4445,7 @@ kind = "humanoid (any race)"
 alignment = "any non-good alignment"
 ac = 13
 ac_note = "leather armor"
-hp = 22
+hp = 33
 hp_formula = "6d8 + 6"
 cr = "2"
 xp = 450
@@ -4435,7 +4477,7 @@ description = "The fanatic has advantage on saving throws against being charmed 
 [[creatures.traits]]
 name = "Spellcasting"
 description = '''
-The fanatic is a 4th-level spellcaster. Its spell casting ability is Wisdom (spell save DC 11, +3 to hit with spell attacks). The fanatic has the following cleric spells prepared:
+The fanatic is a 4th-level spellcaster. Its spellcasting ability is Wisdom (spell save DC 11, +3 to hit with spell attacks). The fanatic has the following cleric spells prepared:
 
 Cantrips (at will): light, sacred flame, thaumaturgy
 * 1st level (4 slots): command, inflict wounds, shield of faith

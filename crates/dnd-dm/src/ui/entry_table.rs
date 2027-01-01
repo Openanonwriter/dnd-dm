@@ -1,9 +1,10 @@
-//! The Spells list on the Content screen: one row for each spell across the
-//! large space, under headings when sorted. Clicking a row opens the spell
-//! under it to read, as the player app's Browse does.
+//! The lists of the Content screen's entries, and of creatures on their own:
+//! one row for each entry across the large space, under headings when sorted.
+//! Clicking a row opens the entry under it to read, as the player app's
+//! Browse does.
 
 use crate::ui::theme;
-use dnd_core::model::Spell;
+use dnd_core::model::{Creature, Spell};
 use dnd_core::spell_list::SpellFact;
 use eframe::egui;
 use std::collections::BTreeSet;
@@ -11,9 +12,35 @@ use std::collections::BTreeSet;
 const ROW: f32 = 30.0;
 const GAP: f32 = 10.0;
 
-/// The columns and the least width of each. The ones that don't fit are left
-/// out, from the right; the opened spell still says it all.
-const COLUMNS: [(&str, f32); 8] = [("Name", 150.0), ("Level", 54.0), ("School", 100.0), ("Casting time", 100.0), ("Range", 100.0), ("Duration", 110.0), ("Components", 84.0), ("Also", 140.0)];
+/// What a list shows of its entries.
+pub struct Look {
+    /// The columns and the least width of each. The ones that don't fit are
+    /// left out, from the right; the opened entry still says it all.
+    pub columns: &'static [(&'static str, f32)],
+    /// Which columns the list can be filtered and sorted by (spells and
+    /// creatures have boxes of their own for it).
+    pub filters: &'static [usize],
+    /// The button on an opened entry, and what it does.
+    button: (&'static str, &'static str),
+}
+
+impl Look {
+    pub const fn new(columns: &'static [(&'static str, f32)], filters: &'static [usize], button: (&'static str, &'static str)) -> Self {
+        Look { columns, filters, button }
+    }
+}
+
+pub const SPELLS: Look = Look {
+    columns: &[("Name", 150.0), ("Level", 54.0), ("School", 100.0), ("Casting time", 100.0), ("Range", 100.0), ("Duration", 110.0), ("Components", 84.0), ("", 140.0)],
+    filters: &[],
+    button: ("✏ Edit", "Change this spell"),
+};
+
+pub const CREATURES: Look = Look {
+    columns: &[("Name", 210.0), ("CR", 40.0), ("Type", 150.0), ("Size", 84.0), ("AC", 34.0), ("HP", 40.0), ("Alignment", 130.0)],
+    filters: &[],
+    button: ("✏ Edit", "Change this creature, write its lore, apply a template or give it a 3D model"),
+};
 
 /// Where the list is scrolled to when it is drawn next.
 #[derive(Default, Clone, Copy, PartialEq, Debug)]
@@ -23,20 +50,29 @@ pub enum Scroll {
     Stay,
     /// To the top: the list is a different one now.
     Top,
-    /// Where it was, and on to the spell last edited if it isn't in view there.
+    /// Where it was, and on to the entry last edited if it isn't in view there.
     ToLast,
 }
 
+#[derive(Clone)]
 pub struct Row {
     pub id: String,
     /// The heading it goes under ("" for none).
     pub group: String,
     pub homebrew: bool,
-    cells: [String; 8],
+    pub cells: Vec<String>,
+    /// More that it is found by, in small letters.
+    pub words: String,
+    /// Said in the opened entry when the last column doesn't fit.
+    note: &'static str,
 }
 
 impl Row {
-    pub fn new(s: &Spell, group: String, homebrew: bool) -> Self {
+    pub fn new(id: String, cells: Vec<String>, words: String, homebrew: bool) -> Self {
+        Row { id, group: String::new(), homebrew, cells, words, note: "" }
+    }
+
+    pub fn spell(s: &Spell, group: String, homebrew: bool) -> Self {
         let short = |f: SpellFact| f.groups(s).join(" or ");
         let also: Vec<&str> = [(s.concentration, "Concentration"), (s.ritual, "Ritual")].into_iter().filter(|(on, _)| *on).map(|(_, t)| t).collect();
         let level = if s.level == 0 { "Cantrip".to_string() } else { s.level.to_string() };
@@ -44,16 +80,31 @@ impl Row {
             id: s.id.clone(),
             group,
             homebrew,
-            cells: [s.name.clone(), level, short(SpellFact::School), short(SpellFact::CastingTime), s.range.clone(), short(SpellFact::Duration), short(SpellFact::Components), also.join(", ")],
+            cells: vec![s.name.clone(), level, short(SpellFact::School), short(SpellFact::CastingTime), s.range.clone(), short(SpellFact::Duration), short(SpellFact::Components), also.join(", ")],
+            words: String::new(),
+            // concentration is in the duration
+            note: if s.ritual { "Ritual" } else { "" },
         }
     }
 
+    pub fn creature(c: &Creature, group: String, homebrew: bool) -> Self {
+        // books differ in their capitals
+        let kind = dnd_core::creature_list::capital(&c.kind);
+        Row {
+            id: c.id.clone(),
+            group,
+            homebrew,
+            cells: vec![c.name.clone(), if c.cr.is_empty() { "–".into() } else { c.cr.clone() }, kind, dnd_core::creature_list::capital(&c.size), c.ac.to_string(), c.hp.to_string(), dnd_core::creature_list::capital(&c.alignment)],
+            words: String::new(),
+            note: "",
+        }
+    }
 }
 
 /// The widths of the columns that fit, the room left over shared out.
-fn widths(room: f32) -> Vec<f32> {
+fn widths(columns: &[(&str, f32)], room: f32) -> Vec<f32> {
     let mut used = 0.0;
-    let mut v: Vec<f32> = COLUMNS
+    let mut v: Vec<f32> = columns
         .iter()
         .map_while(|(_, w)| {
             used += w + GAP;
@@ -83,14 +134,14 @@ fn cells(rect: egui::Rect, widths: &[f32]) -> impl Iterator<Item = egui::Rect> +
     })
 }
 
-/// Draw the list, with the spells in `open` opened under their rows by
+/// Draw the list, with the entries in `open` opened under their rows by
 /// `body`; returns the one whose Edit button was clicked. `last` is the one
 /// edited before, for [`Scroll::ToLast`].
-pub fn show(ui: &mut egui::Ui, rows: &[Row], open: &mut BTreeSet<String>, last: Option<&str>, scroll: &mut Scroll, mut body: impl FnMut(&mut egui::Ui, &str)) -> Option<String> {
-    let widths = widths(ui.available_width());
+pub fn show(ui: &mut egui::Ui, look: &Look, rows: &[Row], open: &mut BTreeSet<String>, last: Option<&str>, scroll: &mut Scroll, mut body: impl FnMut(&mut egui::Ui, &str)) -> Option<String> {
+    let widths = widths(look.columns, ui.available_width());
     let (head, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 24.0), egui::Sense::hover());
-    for (r, (name, _)) in cells(head, &widths).zip(COLUMNS) {
-        cell(ui, r, if name == "Also" { "" } else { name }, 12.0, theme::MUTED);
+    for (r, (name, _)) in cells(head, &widths).zip(look.columns) {
+        cell(ui, r, name, 12.0, theme::MUTED);
     }
     ui.separator();
     if rows.is_empty() {
@@ -98,7 +149,7 @@ pub fn show(ui: &mut egui::Ui, rows: &[Row], open: &mut BTreeSet<String>, last: 
         return None;
     }
     let go = std::mem::take(scroll);
-    let mut area = egui::ScrollArea::vertical().id_salt("spell_table");
+    let mut area = egui::ScrollArea::vertical().id_salt(("entry_table", look.button.1));
     if go == Scroll::Top {
         area = area.vertical_scroll_offset(0.0);
     }
@@ -113,7 +164,7 @@ pub fn show(ui: &mut egui::Ui, rows: &[Row], open: &mut BTreeSet<String>, last: 
                 ui.label(theme::accent(under).strong());
                 ui.add_space(4.0);
             }
-            // the opened spell's card goes behind its row, once its height is known
+            // the opened entry's card goes behind its row, once its height is known
             let behind = ui.painter().add(egui::Shape::Noop);
             let (rect, r) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW), egui::Sense::click());
             if last == Some(row.id.as_str()) && go == Scroll::ToLast && !ui.clip_rect().contains_rect(rect) {
@@ -129,16 +180,15 @@ pub fn show(ui: &mut egui::Ui, rows: &[Row], open: &mut BTreeSet<String>, last: 
                     let full = ui.available_rect_before_wrap();
                     let button = egui::vec2(76.0, theme::H_CTRL);
                     ui.scope(|ui| {
-                        // beside the Edit button, which stays at the top of a long spell
+                        // beside the Edit button, which stays at the top of a long entry
                         ui.set_width(full.width() - button.x - GAP);
-                        // its column may not have fitted (concentration is in the duration)
-                        if widths.len() < COLUMNS.len() && row.cells[7].contains("Ritual") {
-                            ui.label(theme::muted("Ritual").small());
+                        if widths.len() < look.columns.len() && !row.note.is_empty() {
+                            ui.label(theme::muted(row.note).small());
                         }
                         body(ui, &row.id);
                     });
                     let at = egui::Rect::from_min_size(egui::pos2(full.right() - button.x, full.top()), button);
-                    if ui.put(at, egui::Button::new("✏ Edit")).on_hover_text("Change this spell").clicked() {
+                    if ui.put(at, egui::Button::new(look.button.0)).on_hover_text(look.button.1).clicked() {
                         edit = Some(row.id.clone());
                     }
                 });
@@ -201,7 +251,7 @@ mod tests {
 
     impl Table {
         fn new(n: usize) -> Self {
-            let row = |i| Row::new(&Spell { id: format!("s{i}"), name: format!("Spell {i}"), ..Default::default() }, String::new(), false);
+            let row = |i| Row::spell(&Spell { id: format!("s{i}"), name: format!("Spell {i}"), ..Default::default() }, String::new(), false);
             Table { ctx: Default::default(), time: 0.0, rows: (0..n).map(row).collect(), open: Default::default(), scroll: Scroll::Stay, last: None }
         }
 
@@ -214,7 +264,7 @@ mod tests {
             let _ = self.ctx.clone().run(input, |ctx| {
                 egui::CentralPanel::default().show(ctx, |ui| {
                     if list {
-                        out = show(ui, &self.rows, &mut self.open, self.last.as_deref(), &mut self.scroll, |ui, id| {
+                        out = show(ui, &SPELLS, &self.rows, &mut self.open, self.last.as_deref(), &mut self.scroll, |ui, id| {
                             ui.label(format!("{id}\n\n\n\nits text"));
                         });
                     } else {
@@ -293,7 +343,7 @@ mod tests {
     #[test]
     fn columns_fill_the_room_and_drop_out_when_narrow() {
         for (room, n) in [(1200.0, 8), (850.0, 7), (430.0, 3), (100.0, 1)] {
-            let w = widths(room);
+            let w = widths(SPELLS.columns, room);
             assert_eq!(w.len(), n, "{room}");
             if room > 200.0 {
                 assert!((w.iter().map(|w| w + GAP).sum::<f32>() - room).abs() < 0.1);

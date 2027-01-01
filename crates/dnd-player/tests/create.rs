@@ -131,7 +131,7 @@ fn player_builds_uploads_and_owns_a_character() {
     assert!(create(&sam, honest.clone(), vec![1]).unwrap_err().contains("400"), "a level 4 fighter needs a subclass");
     honest.classes[0].subclass = Some("champion".into());
     honest.advancements = vec![Advancement { level: 4, ability_increases: [("str".to_string(), 1), ("con".to_string(), 1)].into_iter().collect(), feat: None, ..Default::default() }];
-    let seat = create(&sam, honest, vec![1]).expect("rebuild");
+    let seat = create(&sam, honest.clone(), vec![1]).expect("rebuild");
     assert_eq!(seat.character.as_deref(), Some("borin_stonefist"));
     {
         let w = world.read().unwrap();
@@ -142,7 +142,20 @@ fn player_builds_uploads_and_owns_a_character() {
         assert_eq!(ch.advancements.len(), 1);
         assert!(ch.inventory.iter().any(|i| i.item == "leather_armor"), "{:?}", ch.inventory);
         assert!(!ch.inventory.iter().any(|i| i.item == "chain_mail"));
+        assert!(!w.campaign.log.iter().any(|l| l.text.contains("campaign starts at")), "at the campaign's level: nothing to flag");
     }
+
+    // a character above the campaign's level is taken, and the DM is told
+    world.write().unwrap().campaign.settings.player_start_level = 2;
+    let mut honest = honest;
+    honest.classes[0].level = 4;
+    create(&sam, honest, vec![1]).expect("above the starting level");
+    {
+        let w = world.read().unwrap();
+        assert_eq!(w.campaign.character("borin_stonefist").unwrap().total_level(), 4);
+        assert!(w.campaign.log.iter().any(|l| l.text.contains("is level 4: this campaign starts at level 2")), "{:?}", w.campaign.log.last());
+    }
+    world.write().unwrap().campaign.settings.player_start_level = 4;
 
     // the wholesale character routes are for the DM, not for anyone with the join code
     assert_eq!(status(ureq::post(&format!("{url}/api/characters")).send_json(ureq::json!({ "name": "Intruder" }))), 401);

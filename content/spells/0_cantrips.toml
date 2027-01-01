@@ -10,6 +10,7 @@
 [[spells]]
 id = "acid_splash"
 name = "Acid Splash"
+targets = "2"
 level = 0
 school = "conjuration"
 casting_time = "1 action"
@@ -26,6 +27,7 @@ higher_levels = "This spell's damage increases by 1d6 when you reach 5th level (
 [[spells]]
 id = "chill_touch"
 name = "Chill Touch"
+targets = "1"
 level = 0
 school = "necromancy"
 casting_time = "1 action"
@@ -72,6 +74,7 @@ Whispering to the spirits of nature, you create one of the following effects wit
 [[spells]]
 id = "eldritch_blast"
 name = "Eldritch Blast"
+darts = "cantrip"
 level = 0
 school = "evocation"
 casting_time = "1 action"
@@ -88,6 +91,7 @@ higher_levels = "Two beams at 5th level, three at 11th, four at 17th. Each beam 
 [[spells]]
 id = "fire_bolt"
 name = "Fire Bolt"
+targets = "1"
 level = 0
 school = "evocation"
 casting_time = "1 action"
@@ -148,7 +152,7 @@ range = "Touch"
 components = "V, S, M (two lodestones)"
 duration = "Instantaneous"
 classes = ["bard", "cleric", "druid", "sorcerer", "wizard"]
-description = "This spell repairs a single break or tear in an object you touch, such as a broken key, a torn cloak, or a leaking wineskin. As long as the break or tear is no longer than 1 foot in any dimension, you mend it, leaving no trace of the former damage. This spell can physically repair a magic item or construct, but the spell can't restore magic to such an object."
+description = "This spell repairs a single break or tear in an object you touch, such as a broken chain link, two halves of a broken key, a torn cloak, or a leaking wineskin. As long as the break or tear is no larger than 1 foot in any dimension, you mend it, leaving no trace of the former damage. This spell can physically repair a magic item or construct, but the spell can't restore magic to such an object."
 
 [[spells]]
 id = "message"
@@ -172,11 +176,12 @@ range = "30 feet"
 components = "S, M (a bit of fleece)"
 duration = "1 minute"
 classes = ["bard", "sorcerer", "warlock", "wizard"]
-description = "You create a sound or an image of an object within range that lasts for the duration. The illusion also ends if you dismiss it as an action or cast this spell again. If you create a sound, its volume can range from a whisper to a scream. It can be your voice, someone else's voice, a lion's roar, a beating of drums, or any other sound you choose. The sound continues unabated throughout the duration, or you can make discrete sounds at different times before the spell ends. If you create an image of an object-such as a chair, muddy footprints, or a small chest-it must be no larger than a 5-foot cube. The image can't create sound, light, smell, or any other sensory effect. Physical interaction with the image reveals it to be an illusion, because things can pass through it. If a creature uses its action to examine the sound or image, the creature can determine that it is an illusion with a successful Intelligence (Investigation) check against your spell save DC. If a creature discerns the illusion for what it is, the illusion becomes faint to the creature."
+description = "You create a sound or an image of an object within range that lasts for the duration. The illusion also ends if you dismiss it as an action or cast this spell again. If you create a sound, its volume can range from a whisper to a scream. It can be your voice, someone else's voice, a lion's roar, a beating of drums, or any other sound you choose. The sound continues unabated throughout the duration, or you can make discrete sounds at different times before the spell ends. If you create an image of an object—such as a chair, muddy footprints, or a small chest—it must be no larger than a 5-foot cube. The image can't create sound, light, smell, or any other sensory effect. Physical interaction with the image reveals it to be an illusion, because things can pass through it. If a creature uses its action to examine the sound or image, the creature can determine that it is an illusion with a successful Intelligence (Investigation) check against your spell save DC. If a creature discerns the illusion for what it is, the illusion becomes faint to the creature."
 
 [[spells]]
 id = "poison_spray"
 name = "Poison Spray"
+targets = "1"
 level = 0
 school = "conjuration"
 casting_time = "1 action"
@@ -201,7 +206,7 @@ components = "V, S"
 duration = "Up to 1 hour"
 classes = ["bard", "sorcerer", "warlock", "wizard"]
 description = '''
-This spell is a minor magical trick that novice spellcasters use for practice. You create one of the following magical effects within 'range':
+This spell is a minor magical trick that novice spellcasters use for practice. You create one of the following magical effects within range:
 - You create an instantaneous, harmless sensory effect, such as a shower of sparks, a puff of wind, faint musical notes, or an odd odor.
 - You instantaneously light or snuff out a candle, a torch, or a small campfire.
 - You instantaneously clean or soil an object no larger than 1 cubic foot.
@@ -213,6 +218,7 @@ If you cast this spell multiple times, you can have up to three of its non-insta
 [[spells]]
 id = "produce_flame"
 name = "Produce Flame"
+targets = "1"
 level = 0
 school = "conjuration"
 casting_time = "1 action"
@@ -229,6 +235,7 @@ higher_levels = "This spell's damage increases by 1d8 when you reach 5th level (
 [[spells]]
 id = "ray_of_frost"
 name = "Ray of Frost"
+targets = "1"
 level = 0
 school = "evocation"
 casting_time = "1 action"
@@ -258,6 +265,7 @@ description = "You touch one willing creature. Once before the spell ends, the t
 [[spells]]
 id = "sacred_flame"
 name = "Sacred Flame"
+targets = "1"
 level = 0
 school = "evocation"
 casting_time = "1 action"
@@ -281,11 +289,13 @@ range = "Touch"
 components = "V, S, M (mistletoe, a shamrock leaf, and a club or quarterstaff)"
 duration = "1 minute"
 classes = ["druid"]
-description = "The wood of a club or a quarterstaff you are holding is imbued with nature's power. For the duration, you can use your spellcasting ability instead of Strength for the attack and damage rolls of melee attacks using that weapon, and the weapon's damage die becomes a d8. The weapon also becomes magical, if it isn't already. The spell ends if you cast it again or if you let go of the weapon."
+description = "The wood of a club or quarterstaff you are holding is imbued with nature's power. For the duration, you can use your spellcasting ability instead of Strength for the attack and damage rolls of melee attacks using that weapon, and the weapon's damage die becomes a d8. The weapon also becomes magical, if it isn't already. The spell ends if you cast it again or if you let go of the weapon."
 
 [[spells]]
 id = "shocking_grasp"
 name = "Shocking Grasp"
+no_reactions = true
+targets = "1"
 level = 0
 school = "evocation"
 casting_time = "1 action"
@@ -322,7 +332,7 @@ components = "V"
 duration = "Up to 1 minute"
 classes = ["cleric"]
 description = '''
-You manifest a minor wonder, a sign of supernatural power, within range. You create one of the following magical effects within range.
+You manifest a minor wonder, a sign of supernatural power, within range. You create one of the following magical effects within range:
 - Your voice booms up to three times as loud as normal for 1 minute.
 - You cause flames to flicker, brighten, dim, or change color for 1 minute.
 - You cause harmless tremors in the ground for 1 minute.
@@ -347,6 +357,7 @@ description = "You extend your hand and point a finger at a target in range. You
 [[spells]]
 id = "vicious_mockery"
 name = "Vicious Mockery"
+targets = "1"
 level = 0
 school = "enchantment"
 casting_time = "1 action"

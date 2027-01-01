@@ -3,12 +3,17 @@
 mod app;
 mod audio;
 mod decode;
+mod guide_pdf;
+mod instruments;
 mod manual;
 mod paths;
+mod pdf;
 mod prefs;
 mod recording;
 mod shot;
 mod speech;
+mod tunes;
+mod voice;
 mod ui;
 
 fn main() -> eframe::Result {

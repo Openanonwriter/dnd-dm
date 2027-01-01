@@ -527,6 +527,15 @@ pub struct Charges {
     /// The save DC of spells cast from it; 0: the wielder's own.
     #[serde(skip_serializing_if = "is_zero_i32")]
     pub dc: i32,
+    /// With a `dc`, the bonus of attacks with those spells; 0: the DC less 8.
+    #[serde(skip_serializing_if = "is_zero_i32")]
+    pub attack: i32,
+    /// The spellcasting ability modifier for them; 0: the wielder's own.
+    #[serde(skip_serializing_if = "is_zero_i32")]
+    pub ability_mod: i32,
+    /// Spending the last one, the item is gone.
+    #[serde(skip_serializing_if = "is_false")]
+    pub vanish: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub spells: Vec<ChargeSpell>,
 }
@@ -671,6 +680,10 @@ pub struct Item {
     /// Its charges, when its words don't say them right.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub charges: Option<Charges>,
+    /// The creatures it becomes or calls (ids), when its words don't say it
+    /// so the app can tell; how long and how often still come from them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub calls: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<String>,
     /// Hidden from player apps (DM-only content).
@@ -913,6 +926,40 @@ pub struct Spell {
     /// Dice its caster's weapon hits add against its target (Hunter's Mark).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub mark: String,
+    /// The most creatures it can be aimed at, when it has no area (a
+    /// formula; `slot` counts: Hold Person's "1 + (slot - 2)"). Empty: any number.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub targets: String,
+    /// The only kinds of creature it works on ("humanoid"); empty: all.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub only: Vec<String>,
+    /// Kinds of creature it does nothing to ("undead", "construct").
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub except: Vec<String>,
+    /// How many darts, rays or beams it makes, each aimed on its own and
+    /// each doing `damage` (a formula; `slot` and `cantrip` count: Magic
+    /// Missile's "3 + (slot - 1)", Eldritch Blast's "cantrip"). A target
+    /// named twice takes two.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub darts: String,
+    /// Hit points of creatures it affects, weakest first, instead of damage
+    /// (Sleep's "5d8"; `upcast` adds to it).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub pool: String,
+    /// It only works on a creature with this many hit points or fewer, and
+    /// then with no save at first (Power Word Stun's 150).
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
+    pub max_hp: i32,
+    /// Its damage can't take a target below this many hit points (Harm's 1).
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
+    pub leaves: i32,
+    /// A made save still takes all the damage: the save is against the
+    /// rest of what it does (Feeblemind).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub save_keeps_damage: bool,
+    /// A hit takes the target's reaction until the start of its next turn (Shocking Grasp).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub no_reactions: bool,
     /// Temporary hit points for each target (a formula; `slot` counts).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub temp_hp: String,
@@ -920,6 +967,10 @@ pub struct Spell {
     /// [`Spell::LIKE`]), as [`Feature::works_like`] does for a feature.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub works_like: String,
+    /// What a creature's action has that a spell doesn't, when this is one
+    /// (see [`crate::creature_actions`]). Never kept.
+    #[serde(skip)]
+    pub act: Option<Box<crate::creature_actions::Act>>,
 }
 
 impl Spell {
@@ -988,6 +1039,12 @@ pub struct Creature {
     pub hp_formula: String,
     #[serde(default = "walk30")]
     pub speed: BTreeMap<String, u32>,
+    /// What the stat block says beside its speeds ("hover", "40 ft. in wolf
+    /// form") and its skills ("Stealth +6 in dim light or darkness").
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub speed_note: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub skills_note: String,
     #[serde(default)]
     pub abilities: Abilities,
     /// Explicit save bonuses (only proficient ones need listing).
@@ -1035,6 +1092,19 @@ pub struct Creature {
     pub description: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<String>,
+    /// Its lair, when it can be fought at home. Players' apps never get it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lair: Option<crate::creature_lairs::Lair>,
+    /// Its history and lore, written by the DM: the server never sends it to a
+    /// player (see [`crate::creature_lore`] for its marks, and a book's lore).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub lore: String,
+    /// The creatures it was made from with a template: their lore is about it too.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub made_from: Vec<String>,
+    /// The templates put on it (see [`crate::creature_templates`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub templates: Vec<String>,
     /// Hidden from player apps (DM-only content).
     #[serde(default, skip_serializing_if = "is_false")]
     pub hidden: bool,
@@ -1096,8 +1166,8 @@ impl Creature {
 
 // ------------------------------------------------------------------ setting features
 
-/// A setting's own rules for characters that fit no other kind: The Crooked
-/// Moon's dark bargains and chaotic curses, a tarot card's blessing, a mark
+/// A setting's own rules for characters that fit no other kind: a dark
+/// bargain, a curse, a tarot card's blessing, a mark
 /// of fate. The DM gives one to a character (`Character.setting_features`),
 /// and it then works like a feat: its modifiers, spells and picks apply, and
 /// it shows on the sheet under its category.

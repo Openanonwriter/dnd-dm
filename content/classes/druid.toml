@@ -10,7 +10,7 @@ subclass_level = 2
 subclass_label = "Druid Circle"
 multiclass_prerequisite = "Wisdom 13"
 starting_equipment = ["shield or simple weapon", "scimitar or simple melee weapon", "leather_armor + explorer's pack + druidic focus"]
-description = "A priest of the Old Faith, wielding the powers of nature and adopting animal forms. Druids won't wear armor or use shields made of metal."
+description = "A caster of nature's magic who can take the shapes of beasts. Druids won't wear armor or use shields made of metal."
 
 [skill_choices]
 count = 2
@@ -49,7 +49,23 @@ You prepare the list of druid spells that are available for you to cast, choosin
 
 For example, if you are a 3rd-level druid, you have four 1st-level and two 2nd-level spell slots. With a Wisdom of 16, your list of prepared spells can include six spells of 1st or 2nd level, in any combination. If you prepare the 1st-level spell cure wounds, you can cast it using a 1st-level or 2nd-level slot. Casting the spell doesn't remove it from your list of prepared spells.
 
-You can also change your list of prepared spells when you finish a long rest. Preparing a new list of druid spells requires time spent in prayer and meditation: at least 1 minute per spell level for each spell on your list.'''
+You can also change your list of prepared spells when you finish a long rest. Preparing a new list of druid spells requires time spent in prayer and meditation: at least 1 minute per spell level for each spell on your list.
+
+Spellcasting Ability
+
+Wisdom is your spellcasting ability for your druid spells, since your magic draws upon your devotion and attunement to nature. You use your Wisdom whenever a spell refers to your spellcasting ability. In addition, you use your Wisdom modifier when setting the saving throw DC for a druid spell you cast and when making an attack roll with one.
+
+Spell save DC = 8 + your proficiency bonus + your Wisdom modifier
+
+Spell attack modifier = your proficiency bonus + your Wisdom modifier
+
+Ritual Casting
+
+You can cast a druid spell as a ritual if that spell has the ritual tag and you have the spell prepared.
+
+Spellcasting Focus
+
+You can use a druidic focus (see "Equipment") as a spellcasting focus for your druid spells.'''
 summary = "Wisdom is your spellcasting ability. After a long rest, prepare Wisdom modifier + druid level spells from the whole druid list. You can cast prepared ritual spells as rituals and use a druidic focus."
 
 [[features]]

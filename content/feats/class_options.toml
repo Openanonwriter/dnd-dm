@@ -128,7 +128,7 @@ tags = ["option", "metamagic"]
 description = '''
 When you cast a spell that targets only one creature and doesn't have a range of self, you can spend a number of sorcery points equal to the spell's level to target a second creature in range with the same spell (1 sorcery point if the spell is a cantrip).
 
-To be eligible, a spell must be incapable of targeting more than one creature at the spell's current level. For example, magic missile and scorching ray aren't eligible, but ray of frost and chromatic orb are.'''
+To be eligible, a spell must be incapable of targeting more than one creature at the spell's current level. For example, magic missile and scorching ray aren't eligible, but ray of frost is.'''
 summary = "When you cast a spell that targets only one creature and can't target the caster at its current level, spend sorcery points equal to the spell's level (1 for a cantrip) to target a second creature in range with it."
 
 # ------------------------------------------------------------ pact boons
@@ -172,11 +172,11 @@ If you lose your Book of Shadows, you can perform a 1-hour ceremony to receive a
 >
 > Each Pact Boon option produces a special creature or an object that reflects your patron's nature.
 >
-> Pact of the Chain. Your familiar is more cunning than a typical familiar. Its default form can be a reflection of your patron, with sprites and pseudodragons tied to the Archfey and imps and quasits tied to the Fiend. Because the Great Old One's nature is inscrutable, any familiar form is suitable for it.
+> Pact of the Chain. Your familiar is more cunning than a typical familiar. Its default form can be a reflection of your patron, with imps and quasits tied to the Fiend.
 >
-> Pact of the Blade. If your patron is the Archfey, your weapon might be a slender blade wrapped in leafy vines. If you serve the Fiend, your weapon could be an axe made of black metal and adorned with decorative flames. If your patron is the Great Old One, your weapon might be an ancient-looking spear, with a gemstone embedded in its head, carved to look like a terrible unblinking eye.
+> Pact of the Blade. If you serve the Fiend, your weapon could be an axe made of black metal and adorned with decorative flames.
 >
-> Pact of the Tome. Your Book of Shadows might be a fine, gilt-edged tome with spells of enchantment and illusion, gifted to you by the lordly Archfey. It could be a weighty tome bound in demon hide studded with iron, holding spells of conjuration and a wealth of forbidden lore about the sinister regions of the cosmos, a gift of the Fiend. Or it could be the tattered diary of a lunatic driven mad by contact with the Great Old One, holding scraps of spells that only your own burgeoning insanity allows you to understand and cast.'''
+> Pact of the Tome. Your Book of Shadows could be a weighty tome bound in demon hide studded with iron, holding spells of conjuration and a wealth of forbidden lore about the sinister regions of the cosmos, a gift of the Fiend.'''
 summary = "Your patron gives you a Book of Shadows. Choose three cantrips from any class's spell list: while you have the book they count as warlock cantrips and don't count against your cantrips known. If you lose it, a 1-hour ceremony during a rest makes a new one."
 
 [[feats.features]]
@@ -243,6 +243,14 @@ Prerequisite: 7th level
 You can cast compulsion once using a warlock spell slot. You can't do so again until you finish a long rest.'''
 summary = "You can cast compulsion once using a warlock spell slot. You can't do so again until you finish a long rest."
 
+[[feats.features]]
+name = "Bewitching Whispers: Compulsion"
+description = "You can cast compulsion once using a warlock spell slot. You can't do so again until you finish a long rest."
+spellcasting_ability = "cha"
+uses = "1"
+recharge = "long_rest"
+spells = ["compulsion"]
+
 [[feats]]
 id = "inv_book_of_ancient_secrets"
 name = "Book of Ancient Secrets"
@@ -289,6 +297,14 @@ Prerequisite: 7th level
 You can cast confusion once using a warlock spell slot. You can't do so again until you finish a long rest.'''
 summary = "You can cast confusion once using a warlock spell slot. You can't do so again until you finish a long rest."
 
+[[feats.features]]
+name = "Dreadful Word: Confusion"
+description = "You can cast confusion once using a warlock spell slot. You can't do so again until you finish a long rest."
+spellcasting_ability = "cha"
+uses = "1"
+recharge = "long_rest"
+spells = ["confusion"]
+
 [[feats]]
 id = "inv_eldritch_sight"
 name = "Eldritch Sight"
@@ -312,6 +328,7 @@ summary = "When you cast eldritch blast, its range is 300 feet."
 id = "inv_eyes_of_the_rune_keeper"
 name = "Eyes of the Rune Keeper"
 tags = ["option", "eldritch_invocation"]
+modifiers = [{ target = "proficiency.language.all_writing", op = "grant" }]
 description = "You can read all writing."
 
 [[feats]]
@@ -332,6 +349,7 @@ summary = "Action: touch a willing humanoid and perceive through its senses unti
 id = "inv_lifedrinker"
 name = "Lifedrinker"
 action = "passive"
+modifiers = [{ target = "damage.pact_weapon", op = "add", value = "max(1, cha_mod)", note = "necrotic" }]
 requires = "class.warlock.level >= 12 && feat.pact_blade"
 prerequisite = "12th level, Pact of the Blade"
 tags = ["option", "eldritch_invocation"]
@@ -371,6 +389,14 @@ Prerequisite: 9th level
 You can cast conjure elemental once using a warlock spell slot. You can't do so again until you finish a long rest.'''
 summary = "You can cast conjure elemental once using a warlock spell slot. You can't do so again until you finish a long rest."
 
+[[feats.features]]
+name = "Minions of Chaos: Conjure Elemental"
+description = "You can cast conjure elemental once using a warlock spell slot. You can't do so again until you finish a long rest."
+spellcasting_ability = "cha"
+uses = "1"
+recharge = "long_rest"
+spells = ["conjure_elemental"]
+
 [[feats]]
 id = "inv_mire_the_mind"
 name = "Mire the Mind"
@@ -382,6 +408,14 @@ Prerequisite: 5th level
 
 You can cast slow once using a warlock spell slot. You can't do so again until you finish a long rest.'''
 summary = "You can cast slow once using a warlock spell slot. You can't do so again until you finish a long rest."
+
+[[feats.features]]
+name = "Mire the Mind: Slow"
+description = "You can cast slow once using a warlock spell slot. You can't do so again until you finish a long rest."
+spellcasting_ability = "cha"
+uses = "1"
+recharge = "long_rest"
+spells = ["slow"]
 
 [[feats]]
 id = "inv_misty_visions"
@@ -439,6 +473,14 @@ Prerequisite: 7th level
 You can cast polymorph once using a warlock spell slot. You can't do so again until you finish a long rest.'''
 summary = "You can cast polymorph once using a warlock spell slot. You can't do so again until you finish a long rest."
 
+[[feats.features]]
+name = "Sculptor of Flesh: Polymorph"
+description = "You can cast polymorph once using a warlock spell slot. You can't do so again until you finish a long rest."
+spellcasting_ability = "cha"
+uses = "1"
+recharge = "long_rest"
+spells = ["polymorph"]
+
 [[feats]]
 id = "inv_sign_of_ill_omen"
 name = "Sign of Ill Omen"
@@ -451,16 +493,33 @@ Prerequisite: 5th level
 You can cast bestow curse once using a warlock spell slot. You can't do so again until you finish a long rest.'''
 summary = "You can cast bestow curse once using a warlock spell slot. You can't do so again until you finish a long rest."
 
+[[feats.features]]
+name = "Sign of Ill Omen: Bestow Curse"
+description = "You can cast bestow curse once using a warlock spell slot. You can't do so again until you finish a long rest."
+spellcasting_ability = "cha"
+uses = "1"
+recharge = "long_rest"
+spells = ["bestow_curse"]
+
 [[feats]]
 id = "inv_thief_of_five_fates"
 name = "Thief of Five Fates"
 tags = ["option", "eldritch_invocation"]
 description = "You can cast bane once using a warlock spell slot. You can't do so again until you finish a long rest."
 
+[[feats.features]]
+name = "Thief of Five Fates: Bane"
+description = "You can cast bane once using a warlock spell slot. You can't do so again until you finish a long rest."
+spellcasting_ability = "cha"
+uses = "1"
+recharge = "long_rest"
+spells = ["bane"]
+
 [[feats]]
 id = "inv_thirsting_blade"
 name = "Thirsting Blade"
 action = "passive"
+modifiers = [{ target = "attack.count_pact", op = "max", value = "2" }]
 requires = "class.warlock.level >= 5 && feat.pact_blade"
 prerequisite = "5th level, Pact of the Blade"
 tags = ["option", "eldritch_invocation"]
@@ -732,13 +791,6 @@ tags = ["option", "circle_land"]
 description = "Circle spells: acid arrow, darkness (3rd); water walk, stinking cloud (5th); freedom of movement, locate creature (7th); insect plague, scrying (9th)."
 spells = ["acid_arrow", "darkness", "water_walk", "stinking_cloud", "freedom_of_movement", "locate_creature", "insect_plague", "scrying"]
 
-[[feats]]
-id = "land_underdark"
-name = "Underdark"
-tags = ["option", "circle_land"]
-description = "Circle spells: spider climb, web (3rd); gaseous form, stinking cloud (5th); greater invisibility, stone shape (7th); cloudkill, insect plague (9th)."
-spells = ["spider_climb", "web", "gaseous_form", "stinking_cloud", "greater_invisibility", "stone_shape", "cloudkill", "insect_plague"]
-
 # ------------------------------------------------------------ +1 to an ability (half-elf)
 
 [[feats]]
@@ -903,3 +955,150 @@ name = "Survival"
 tags = ["option", "skill_choice"]
 description = "You gain proficiency in Survival."
 modifiers = [{ target = "proficiency.skill.survival", op = "grant" }]
+
+[[feats]]
+id = "favored_enemy_aberrations"
+name = "Aberrations"
+action = "passive"
+tags = ["option", "favored_enemy"]
+description = "Favored enemy: aberrations. You have advantage on Wisdom (Survival) checks to track them, as well as on Intelligence checks to recall information about them."
+
+[[feats]]
+id = "favored_enemy_beasts"
+name = "Beasts"
+action = "passive"
+tags = ["option", "favored_enemy"]
+description = "Favored enemy: beasts. You have advantage on Wisdom (Survival) checks to track them, as well as on Intelligence checks to recall information about them."
+
+[[feats]]
+id = "favored_enemy_celestials"
+name = "Celestials"
+action = "passive"
+tags = ["option", "favored_enemy"]
+description = "Favored enemy: celestials. You have advantage on Wisdom (Survival) checks to track them, as well as on Intelligence checks to recall information about them."
+
+[[feats]]
+id = "favored_enemy_constructs"
+name = "Constructs"
+action = "passive"
+tags = ["option", "favored_enemy"]
+description = "Favored enemy: constructs. You have advantage on Wisdom (Survival) checks to track them, as well as on Intelligence checks to recall information about them."
+
+[[feats]]
+id = "favored_enemy_dragons"
+name = "Dragons"
+action = "passive"
+tags = ["option", "favored_enemy"]
+description = "Favored enemy: dragons. You have advantage on Wisdom (Survival) checks to track them, as well as on Intelligence checks to recall information about them."
+
+[[feats]]
+id = "favored_enemy_elementals"
+name = "Elementals"
+action = "passive"
+tags = ["option", "favored_enemy"]
+description = "Favored enemy: elementals. You have advantage on Wisdom (Survival) checks to track them, as well as on Intelligence checks to recall information about them."
+
+[[feats]]
+id = "favored_enemy_fey"
+name = "Fey"
+action = "passive"
+tags = ["option", "favored_enemy"]
+description = "Favored enemy: fey. You have advantage on Wisdom (Survival) checks to track them, as well as on Intelligence checks to recall information about them."
+
+[[feats]]
+id = "favored_enemy_fiends"
+name = "Fiends"
+action = "passive"
+tags = ["option", "favored_enemy"]
+description = "Favored enemy: fiends. You have advantage on Wisdom (Survival) checks to track them, as well as on Intelligence checks to recall information about them."
+
+[[feats]]
+id = "favored_enemy_giants"
+name = "Giants"
+action = "passive"
+tags = ["option", "favored_enemy"]
+description = "Favored enemy: giants. You have advantage on Wisdom (Survival) checks to track them, as well as on Intelligence checks to recall information about them."
+
+[[feats]]
+id = "favored_enemy_monstrosities"
+name = "Monstrosities"
+action = "passive"
+tags = ["option", "favored_enemy"]
+description = "Favored enemy: monstrosities. You have advantage on Wisdom (Survival) checks to track them, as well as on Intelligence checks to recall information about them."
+
+[[feats]]
+id = "favored_enemy_oozes"
+name = "Oozes"
+action = "passive"
+tags = ["option", "favored_enemy"]
+description = "Favored enemy: oozes. You have advantage on Wisdom (Survival) checks to track them, as well as on Intelligence checks to recall information about them."
+
+[[feats]]
+id = "favored_enemy_plants"
+name = "Plants"
+action = "passive"
+tags = ["option", "favored_enemy"]
+description = "Favored enemy: plants. You have advantage on Wisdom (Survival) checks to track them, as well as on Intelligence checks to recall information about them."
+
+[[feats]]
+id = "favored_enemy_undead"
+name = "Undead"
+action = "passive"
+tags = ["option", "favored_enemy"]
+description = "Favored enemy: undead. You have advantage on Wisdom (Survival) checks to track them, as well as on Intelligence checks to recall information about them."
+
+[[feats]]
+id = "favored_enemy_humanoids"
+name = "Two races of humanoid"
+action = "passive"
+tags = ["option", "favored_enemy"]
+description = "Favored enemy: two races of humanoid (such as gnolls and orcs); write the two in your notes. You have advantage on Wisdom (Survival) checks to track them, as well as on Intelligence checks to recall information about them."
+
+[[feats]]
+id = "favored_terrain_arctic"
+name = "Arctic"
+action = "passive"
+tags = ["option", "favored_terrain"]
+description = "Favored terrain: arctic. Natural Explorer's benefits apply there."
+
+[[feats]]
+id = "favored_terrain_coast"
+name = "Coast"
+action = "passive"
+tags = ["option", "favored_terrain"]
+description = "Favored terrain: coast. Natural Explorer's benefits apply there."
+
+[[feats]]
+id = "favored_terrain_desert"
+name = "Desert"
+action = "passive"
+tags = ["option", "favored_terrain"]
+description = "Favored terrain: desert. Natural Explorer's benefits apply there."
+
+[[feats]]
+id = "favored_terrain_forest"
+name = "Forest"
+action = "passive"
+tags = ["option", "favored_terrain"]
+description = "Favored terrain: forest. Natural Explorer's benefits apply there."
+
+[[feats]]
+id = "favored_terrain_grassland"
+name = "Grassland"
+action = "passive"
+tags = ["option", "favored_terrain"]
+description = "Favored terrain: grassland. Natural Explorer's benefits apply there."
+
+[[feats]]
+id = "favored_terrain_mountain"
+name = "Mountain"
+action = "passive"
+tags = ["option", "favored_terrain"]
+description = "Favored terrain: mountain. Natural Explorer's benefits apply there."
+
+[[feats]]
+id = "favored_terrain_swamp"
+name = "Swamp"
+action = "passive"
+tags = ["option", "favored_terrain"]
+description = "Favored terrain: swamp. Natural Explorer's benefits apply there."

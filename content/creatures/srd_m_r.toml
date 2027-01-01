@@ -107,10 +107,6 @@ attack = { to_hit = 3, reach = "reach 5 ft., one creature", damage = "1d4 + 1", 
 name = "Fire Breath (Recharge 6)"
 description = "The mephit exhales a 15-foot cone of fire. Each creature in that area must make a DC 11 Dexterity saving throw, taking 7 (2d6) fire damage on a failed save, or half as much damage on a successful one."
 
-[[creatures.actions]]
-name = "Variant: Summon Mephits (1/Day)"
-description = "The mephit has a 25 percent chance of summoning 1d4 mephits of its kind. A summoned mephit appears in an unoccupied space within 60 feet of its summoner, acts as an ally of its summoner, and can't summon other mephits. It remains for 1 minute, until it or its summoner dies, or until its summoner dismisses it as an action."
-
 [[creatures]]
 id = "magmin"
 name = "Magmin"
@@ -149,7 +145,7 @@ description = "As a bonus action, the magmin can set itself ablaze or extinguish
 
 [[creatures.actions]]
 name = "Touch"
-description = "Melee Weapon Attack: +4 to hit, reach 5 ft., one target. Hit: 7 (2d6) fire damage. If the target is a creature or a flammable object, it ignites. Until a target takes an action to douse the fire, the target takes 3 (1d6) fire damage at the end of each of its turns."
+description = "Melee Weapon Attack: +4 to hit, reach 5 ft., one target. Hit: 7 (2d6) fire damage. If the target is a creature or a flammable object, it ignites. Until a creature takes an action to douse the fire, the target takes 3 (1d6) fire damage at the end of each of its turns."
 attack = { to_hit = 4, reach = "reach 5 ft., one target", damage = "2d6", damage_type = "fire" }
 
 [[creatures]]
@@ -205,6 +201,7 @@ hp_formula = "8d10 + 24"
 cr = "3"
 xp = 700
 senses = ["darkvision 60 ft.", "passive Perception 11"]
+languages = ["Common"]
 
 [creatures.speed]
 fly = 50
@@ -286,11 +283,11 @@ description = "The marilith's weapon attacks are magical."
 
 [[creatures.traits]]
 name = "Reactive"
-description = "The marilith can take one reaction on every turn in combat."
+description = "The marilith can take one reaction on every turn in a combat."
 
 [[creatures.actions]]
 name = "Multiattack"
-description = "The marilith can make seven attacks: six with its longswords and one with its tail."
+description = "The marilith makes seven attacks: six with its longswords and one with its tail."
 
 [[creatures.actions]]
 name = "Longsword"
@@ -305,13 +302,6 @@ attack = { to_hit = 9, reach = "reach 10 ft., one creature", damage = "2d10 + 4"
 [[creatures.actions]]
 name = "Teleport"
 description = "The marilith magically teleports, along with any equipment it is wearing or carrying, up to 120 feet to an unoccupied space it can see."
-
-[[creatures.actions]]
-name = "Variant: Summon Demon (1/Day)"
-description = '''
-The demon chooses what to summon and attempts a magical summoning.
-A marilith has a 50 percent chance of summoning 1d6 vrocks, 1d4 hezrous, 1d3 glabrezus, 1d2 nalfeshnees, or one marilith.
-A summoned demon appears in an unoccupied space within 60 feet of its summoner, acts as an ally of its summoner, and can't summon other demons. It remains for 1 minute, until it or its summoner dies, or until its summoner dismisses it as an action.'''
 
 [[creatures.reactions]]
 name = "Parry"
@@ -745,7 +735,7 @@ hp = 97
 hp_formula = "13d8 + 39"
 cr = "15"
 xp = 13000
-damage_vulnerabilities = ["bludgeoning"]
+damage_vulnerabilities = ["fire"]
 damage_immunities = ["necrotic", "poison", "bludgeoning, piercing, and slashing from nonmagical attacks"]
 condition_immunities = ["charmed", "exhaustion", "frightened", "paralyzed", "poisoned"]
 senses = ["darkvision 60 ft.", "passive Perception 14"]
@@ -890,13 +880,6 @@ description = "The nalfeshnee magically emits scintillating, multicolored light.
 name = "Teleport"
 description = "The nalfeshnee magically teleports, along with any equipment it is wearing or carrying, up to 120 feet to an unoccupied space it can see."
 
-[[creatures.actions]]
-name = "Variant: Summon Demon (1/Day)"
-description = '''
-The demon chooses what to summon and attempts a magical summoning.
-A nalfeshnee has a 50 percent chance of summoning 1d4 vrocks, 1d3 hezrous, 1d2 glabrezus, or one nalfeshnee.
-A summoned demon appears in an unoccupied space within 60 feet of its summoner, acts as an ally of its summoner, and can't summon other demons. It remains for 1 minute, until it or its summoner dies, or until its summoner dismisses it as an action.'''
-
 [[creatures]]
 id = "night_hag"
 name = "Night Hag"
@@ -943,39 +926,6 @@ At will: detect magic, magic missile
 [[creatures.traits]]
 name = "Magic Resistance"
 description = "The hag has advantage on saving throws against spells and other magical effects."
-
-[[creatures.traits]]
-name = "Night Hag Items"
-description = '''
-A night hag carries two very rare magic items that she must craft for herself If either object is lost, the night hag will go to great lengths to retrieve it, as creating a new tool takes time and effort.
-Heartstone: This lustrous black gem allows a night hag to become ethereal while it is in her possession. The touch of a heartstone also cures any disease. Crafting a heartstone takes 30 days.
-Soul Bag: When an evil humanoid dies as a result of a night hag's Nightmare Haunting, the hag catches the soul in this black sack made of stitched flesh. A soul bag can hold only one evil soul at a time, and only the night hag who crafted the bag can catch a soul with it. Crafting a soul bag takes 7 days and a humanoid sacrifice (whose flesh is used to make the bag).'''
-
-[[creatures.traits]]
-name = "Hag Coven"
-description = '''
-When hags must work together, they form covens, in spite of their selfish natures. A coven is made up of hags of any type, all of whom are equals within the group. However, each of the hags continues to desire more personal power.
-A coven consists of three hags so that any arguments between two hags can be settled by the third. If more than three hags ever come together, as might happen if two covens come into conflict, the result is usually chaos.'''
-
-[[creatures.traits]]
-name = "Shared Spellcasting (Coven Only)"
-description = '''
-While all three members of a hag coven are within 30 feet of one another, they can each cast the following spells from the wizard's spell list but must share the spell slots among themselves:
-
-* 1st level (4 slots): identify, ray of sickness
-* 2nd level (3 slots): hold person, locate object
-* 3rd level (3 slots): bestow curse, counterspell, lightning bolt
-* 4th level (3 slots): phantasmal killer, polymorph
-* 5th level (2 slots): contact other plane, scrying
-* 6th level (1 slot): eye bite
-
-For casting these spells, each hag is a 12th-level spellcaster that uses Intelligence as her spellcasting ability. The spell save DC is 12+the hag's Intelligence modifier, and the spell attack bonus is 4+the hag's Intelligence modifier.'''
-
-[[creatures.traits]]
-name = "Hag Eye (Coven Only)"
-description = '''
-A hag coven can craft a magic item called a hag eye, which is made from a real eye coated in varnish and often fitted to a pendant or other wearable item. The hag eye is usually entrusted to a minion for safekeeping and transport. A hag in the coven can take an action to see what the hag eye sees if the hag eye is on the same plane of existence. A hag eye has AC 10, 1 hit point, and darkvision with a radius of 60 feet. If it is destroyed, each coven member takes 3d10 psychic damage and is blinded for 24 hours.
-A hag coven can have only one hag eye at a time, and creating a new one requires all three members of the coven to perform a ritual. The ritual takes 1 hour, and the hags can't perform it while blinded. During the ritual, if the hags take any action other than performing the ritual, they must start over.'''
 
 [[creatures.actions]]
 name = "Claws (Hag Form Only)"
@@ -1968,7 +1918,7 @@ cha = 13
 [creatures.skills]
 medicine = 7
 persuasion = 3
-religion = 5
+religion = 4
 
 [[creatures.traits]]
 name = "Divine Eminence"
@@ -2031,10 +1981,6 @@ description = "The pseudodragon has advantage on saving throws against spells an
 [[creatures.traits]]
 name = "Limited Telepathy"
 description = "The pseudodragon can magically communicate simple ideas, emotions, and images telepathically with any creature within 100 ft. of it that can understand a language."
-
-[[creatures.traits]]
-name = "Variant: Familiar"
-description = "The pseudodragon can serve another creature as a familiar, forming a magic, telepathic bond with that willing companion. While the two are bonded, the companion can sense what the pseudodragon senses as long as they are within 1 mile of each other. While the pseudodragon is within 10 feet of its companion, the companion shares the pseudodragon's Magic Resistance trait. At any time and for any reason, the pseudodragon can end its service as a familiar, ending the telepathic bond."
 
 [[creatures.actions]]
 name = "Bite"
@@ -2100,7 +2046,7 @@ attack = { to_hit = 14, reach = "reach 10 ft., one creature", damage = "3d6 + 9"
 id = "quasit"
 name = "Quasit"
 size = "Tiny"
-kind = "fiend (demon)"
+kind = "fiend (demon, shapechanger)"
 alignment = "chaotic evil"
 ac = 13
 hp = 7
@@ -2135,12 +2081,8 @@ description = "The quasit can use its action to polymorph into a beast form that
 name = "Magic Resistance"
 description = "The quasit has advantage on saving throws against spells and other magical effects."
 
-[[creatures.traits]]
-name = "Variant: Familiar"
-description = "The quasit can serve another creature as a familiar, forming a telepathic bond with its willing master. While the two are bonded, the master can sense what the quasit senses as long as they are within 1 mile of each other. While the quasit is within 10 feet of its master, the master shares the quasit's Magic Resistance trait. At any time and for any reason, the quasit can end its service as a familiar, ending the telepathic bond."
-
 [[creatures.actions]]
-name = "Claw (Bite in Beast Form)"
+name = "Claws (Bite in Beast Form)"
 description = "Melee Weapon Attack: +4 to hit, reach 5 ft., one target. Hit: 5 (1d4 + 3) piercing damage, and the target must succeed on a DC 10 Constitution saving throw or take 5 (2d4) poison damage and become poisoned for 1 minute. The target can repeat the saving throw at the end of each of its turns, ending the effect on itself on a success."
 attack = { to_hit = 4, reach = "reach 5 ft., one target", damage = "1d4 + 3", damage_type = "piercing" }
 
@@ -2372,7 +2314,7 @@ alignment = "unaligned"
 ac = 12
 ac_note = "natural armor"
 hp = 22
-hp_formula = "4d8 + 1"
+hp_formula = "4d8 + 4"
 cr = "1/2"
 xp = 100
 senses = ["blindsight 30 ft.", "passive Perception 12"]

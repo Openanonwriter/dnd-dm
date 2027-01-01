@@ -2,10 +2,13 @@
 
 use crate::app::DmApp;
 use crate::ui::campaign::Tab;
-use crate::ui::setting::{date_edit, link_edit, linked_text, unique_event_id, Complete, LinkClick};
+use crate::ui::creature_jump::names_like;
+use crate::ui::setting::{date_edit, link_edit_with, linked_text, unique_event_id, Complete, LinkClick};
 use dnd_core::campaign_files::{self, CampaignFile};
 use crate::ui::{heading, theme};
 use dnd_core::sessions::session_name;
+use dnd_core::modules::PageRef;
+use dnd_core::wikilinks::{Piece, Target};
 use dnd_core::setting::{Setting, TimelineEvent, Visibility};
 use eframe::egui;
 
@@ -19,6 +22,8 @@ pub struct SessionsUi {
     complete: Option<Complete>,
     deleting: bool,
     event_title: String,
+    /// What the XP box did last, and whether it failed.
+    xp_note: Option<(String, bool)>,
 }
 
 impl SessionsUi {
@@ -33,22 +38,78 @@ impl SessionsUi {
 }
 
 /// What the `[[links]]` in a campaign's texts can lead to: the setting's
-/// entries and the campaign's own files.
+/// entries and the campaign's own files. Creatures' names are links too,
+/// without brackets.
 pub struct Links<'a> {
     setting: Option<&'a Setting>,
     /// Copied, as the texts are among them.
     files: Vec<CampaignFile>,
     names: Vec<(String, String)>,
+    /// The Campaign Guide's pages: a link leads to one when nothing else has
+    /// its name.
+    pages: Vec<PageRef>,
+    lib: &'a dnd_core::Library,
 }
 
 impl<'a> Links<'a> {
-    pub fn new(setting: Option<&'a Setting>, files: &[CampaignFile]) -> Self {
+    pub fn new(setting: Option<&'a Setting>, files: &[CampaignFile], lib: &'a dnd_core::Library) -> Self {
         let mut names = setting.map(|s| s.link_names()).unwrap_or_default();
         let own: Vec<CampaignFile> = files.iter().filter(|f| setting.and_then(|s| s.entity(&f.entry)).is_none()).cloned().collect();
         for f in &own {
             names.extend(std::iter::once(&f.name).chain(f.aliases.iter().map(|a| &a.name)).filter(|n| !n.trim().is_empty()).map(|n| (f.id.clone(), n.clone())));
         }
-        Self { setting, files: own, names }
+        Self { setting, files: own, names, pages: Vec::new(), lib }
+    }
+
+    pub fn with_pages(mut self, pages: Vec<PageRef>) -> Self {
+        self.pages = pages;
+        self
+    }
+
+    /// In a module's texts, its own pages are looked for first.
+    pub fn of_module(mut self, module: &str) -> Self {
+        let own = format!("{module}/");
+        self.pages.sort_by_key(|p| !p.link.starts_with(&own));
+        self
+    }
+
+    pub fn names(&self) -> &[(String, String)] {
+        &self.names
+    }
+
+    pub fn lib(&self) -> &'a dnd_core::Library {
+        self.lib
+    }
+
+    pub fn calendar(&self) -> dnd_core::setting::Calendar {
+        self.setting.map(|s| s.calendar.clone()).unwrap_or_default()
+    }
+
+    /// Pages to offer while a link is typed.
+    pub fn pages_like(&self, typed: &str) -> Vec<String> {
+        let t = typed.trim().to_lowercase();
+        self.pages.iter().filter(|p| !t.is_empty() && p.title.to_lowercase().contains(&t)).map(|p| p.title.clone()).take(6).collect()
+    }
+
+    /// A text cut into words and links.
+    pub fn pieces(&self, text: &str) -> Vec<Piece> {
+        let mut out = dnd_core::creature_links::link(self.lib, campaign_files::pieces(self.setting, &self.files, text), &self.names);
+        for p in &mut out {
+            if let Piece::Link { target, raw, shown } = p {
+                if *target == Target::Missing {
+                    let name = dnd_core::wikilinks::wikilinks(raw).first().map(|l| l.target.trim().to_string()).unwrap_or_default();
+                    // [[page:The Mill]] is a page, whatever else has the name
+                    let only = name.strip_prefix("page:");
+                    if let Some(p) = self.pages.iter().find(|p| p.named(only.unwrap_or(&name))) {
+                        *target = Target::Page(p.link.clone());
+                        if only.is_some() && *shown == name {
+                            *shown = p.title.clone();
+                        }
+                    }
+                }
+            }
+        }
+        out
     }
 }
 
@@ -57,8 +118,7 @@ pub fn read_text(ui: &mut egui::Ui, text: &str, links: &Links) -> Option<LinkCli
     if text.trim().is_empty() {
         return None;
     }
-    let cal = links.setting.map(|s| s.calendar.clone()).unwrap_or_default();
-    linked_text(ui, &campaign_files::pieces(links.setting, &links.files, text), &cal, &links.names)
+    linked_text(ui, &links.pieces(text), &links.calendar(), &links.names)
 }
 
 /// A text of the campaign, in a box of its own.
@@ -83,7 +143,7 @@ pub fn text_box(ui: &mut egui::Ui, what: Text, text: &mut String, editing: &mut 
             });
         });
         if *editing {
-            link_edit(ui, text, &links.names, complete, what.title, what.hint, 10);
+            link_edit_with(ui, text, &links.names, complete, what.title, what.hint, 10, Some(&|t| names_like(links.lib, t).into_iter().chain(links.pages_like(t)).collect()));
         } else if text.trim().is_empty() {
             ui.label(theme::muted("Nothing written yet."));
         } else {
@@ -147,13 +207,14 @@ pub fn tab(app: &mut DmApp, ui: &mut egui::Ui) {
         });
         egui::CentralPanel::default().show_inside(ui, |ui| {
             theme::edge_scroll(ui, egui::ScrollArea::vertical().id_salt(("session", st.selected)), |ui| {
+                let pages = w.book_pages();
                 let setting = w.setting.as_ref();
                 let Some(i) = w.campaign.sessions.iter().position(|s| Some(s.number) == st.selected) else {
                     heading(ui, "Campaign notes");
                     ui.label(theme::muted(format!("Make a {} on the left to write its prep, and its notes as you play.", word.to_lowercase())));
                     return;
                 };
-                let links = Links::new(setting, &w.campaign.files);
+                let links = Links::new(setting, &w.campaign.files, &w.library).with_pages(pages);
                 let recordings = crate::ui::transcript::home(&app.paths.root, &w.campaign.recordings);
                 let s = &mut w.campaign.sessions[i];
                 let number = s.number;
@@ -207,8 +268,11 @@ pub fn tab(app: &mut DmApp, ui: &mut egui::Ui) {
                     let b = text_box(&mut c[n - 1], notes, &mut s.notes, &mut st.notes_editing, &mut st.complete, &links);
                     clicked = a.or(b);
                 });
-                ui.label(theme::muted(if setting.is_some() { "[[a name]] links an entry of the setting or of the campaign's Files, [[a date]] a day of its calendar." } else { "[[a name]] links an entry of the campaign's Files." }).small());
+                ui.label(theme::muted(if setting.is_some() { "[[a name]] links an entry of the setting or of the campaign's Files, [[a date]] a day of its calendar. Creatures' names become links on their own." } else { "[[a name]] links an entry of the campaign's Files. Creatures' names become links on their own." }).small());
                 ui.add_space(6.0);
+                crate::ui::xp_box::show(ui, w, number, &mut st.xp_note);
+                ui.add_space(6.0);
+                let s = &mut w.campaign.sessions[i];
                 crate::ui::transcript::section(ui, &mut app.transcript, &mut app.prefs, &app.paths.root, &recordings, number, &mut s.notes);
                 let session_date = s.date.clone();
 

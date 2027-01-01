@@ -10,7 +10,7 @@ subclass_level = 3
 subclass_label = "Monastic Tradition"
 multiclass_prerequisite = "Dexterity 13 and Wisdom 13"
 starting_equipment = ["shortsword or simple weapon", "dungeoneer's pack or explorer's pack", "ten darts"]
-description = "A master of martial arts, harnessing the power of the body in pursuit of physical and spiritual perfection."
+description = "An unarmed and unarmored fighter who spends ki for speed, extra strikes and feats of body and mind."
 
 [skill_choices]
 count = 2
@@ -146,6 +146,7 @@ summary = "You are immune to disease and poison."
 [[features]]
 name = "Tongue of the Sun and Moon"
 level = 13
+modifiers = [{ target = "proficiency.language.all_spoken_languages", op = "grant" }]
 description = "Starting at 13th level, you learn to touch the ki of other minds so that you understand all spoken languages. Moreover, any creature that can understand a language can understand what you say."
 summary = "You understand all spoken languages, and any creature that understands a language can understand what you say."
 

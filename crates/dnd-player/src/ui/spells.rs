@@ -244,6 +244,8 @@ fn slots(app: &mut PlayerApp, ui: &mut egui::Ui, s: &Sheet) {
         return;
     }
     section(ui, "Spell slots");
+    // a slot given back by hand: the DM's server does it (`PlayerApp::mark`)
+    let mut back: Option<String> = None;
     ch.spells.slots_used.resize(9, 0);
     for (i, n) in s.spell_slots.iter().enumerate() {
         if *n == 0 {
@@ -255,7 +257,11 @@ fn slots(app: &mut PlayerApp, ui: &mut egui::Ui, s: &Sheet) {
                 let used = k < ch.spells.slots_used[i];
                 let txt = if used { "○" } else { "⏺" };
                 if ui.add(egui::Button::new(egui::RichText::new(txt).size(22.0).color(if used { theme::MUTED } else { theme::ORANGE })).frame(false)).clicked() {
-                    ch.spells.slots_used[i] = if used { k } else { k + 1 };
+                    if used {
+                        back = Some((i + 1).to_string());
+                    } else {
+                        ch.spells.slots_used[i] = k + 1;
+                    }
                 }
             }
         });
@@ -266,12 +272,19 @@ fn slots(app: &mut PlayerApp, ui: &mut egui::Ui, s: &Sheet) {
             for k in 0..n {
                 let used = k < ch.spells.pact_slots_used;
                 if ui.add(egui::Button::new(egui::RichText::new(if used { "○" } else { "⏺" }).size(22.0).color(if used { theme::MUTED } else { theme::ORANGE })).frame(false)).clicked() {
-                    ch.spells.pact_slots_used = if used { k } else { k + 1 };
+                    if used {
+                        back = Some("pact".into());
+                    } else {
+                        ch.spells.pact_slots_used = k + 1;
+                    }
                 }
             }
         });
     }
-    ui.label(theme::muted("Casting spends a slot by itself. Tap a slot to fix it by hand.").small());
+    ui.label(theme::muted("Casting spends a slot by itself. Tap a slot to fix it by hand: a spent one comes back one at a time, and your DM is told.").small());
+    if let Some(arg) = back {
+        app.mark("slot_back", arg);
+    }
 }
 
 fn book(app: &mut PlayerApp, ui: &mut egui::Ui, s: &Sheet, lib: &Library) {
@@ -290,6 +303,8 @@ fn book(app: &mut PlayerApp, ui: &mut egui::Ui, s: &Sheet, lib: &Library) {
         ui.label(theme::muted("No spells yet. Choose some below."));
     }
     let mut cast: Option<(String, u32)> = None;
+    // the feature whose use pays for it, instead of a slot
+    let mut cast_with = String::new();
     let mut toggle: Option<String> = None;
     let mut forget: Option<String> = None;
     let mut last_level = u32::MAX;
@@ -351,13 +366,34 @@ fn book(app: &mut PlayerApp, ui: &mut egui::Ui, s: &Sheet, lib: &Library) {
                         if ui.add(theme::primary("Cast at will")).on_hover_text("An invocation lets you cast it without a slot").clicked() {
                             cast = Some((sp.id.clone(), 0));
                         }
+                    } else if s.arcanum.contains(&sp.id) {
+                        // a Mystic Arcanum: once between long rests, no slot
+                        let left = ch.uses.get(&dnd_core::play::arcanum_key(&sp.id)).copied().unwrap_or(0) == 0;
+                        if ui.add_enabled(left, theme::primary("Cast arcanum")).on_hover_text("Mystic Arcanum: once, with no slot").on_disabled_hover_text("Cast already: back after a long rest").clicked() {
+                            cast = Some((sp.id.clone(), 0));
+                        }
                     } else if sp.level == 0 {
                         if ui.add(theme::primary("Cast")).clicked() {
                             cast = Some((sp.id.clone(), 0));
                         }
                     } else if ready || sp.ritual {
+                        // a feature's own casting of it: no slot
+                        let own = dnd_core::class_options::granted_casts(s, sp);
+                        let uses = |f: &str| dnd_core::features::pool_of(s, f).map(|(pool, max)| max.saturating_sub(ch.uses.get(&pool).copied().unwrap_or(0))).unwrap_or(0);
+                        let own_left = own.iter().any(|g| uses(&g.feature) > 0);
                         let lowest = (sp.level..=9).find(|l| slots_left(s, &ch, *l) > 0);
-                        let higher: Vec<u32> = (sp.level..=9).filter(|l| Some(*l) != lowest && slots_left(s, &ch, *l) > 0).collect();
+                        // spent ones give way to the slots, when there are any
+                        for g in own.iter().filter(|g| uses(&g.feature) > 0 || lowest.is_none()) {
+                            let left = uses(&g.feature);
+                            let at = if g.level > sp.level { format!(" L{}", g.level) } else { String::new() };
+                            let b = ui.add_enabled(left > 0, theme::primary(&format!("No slot{at} ({left})")));
+                            if b.on_hover_text(format!("Cast it with {}: no slot", g.feature)).on_disabled_hover_text(format!("No {} left until you rest", g.feature)).clicked() {
+                                cast = Some((sp.id.clone(), g.level));
+                                cast_with = g.feature.clone();
+                            }
+                        }
+                        // the slot levels go in the menu while the feature pays
+                        let higher: Vec<u32> = (sp.level..=9).filter(|l| (own_left || Some(*l) != lowest) && slots_left(s, &ch, *l) > 0).collect();
                         if !higher.is_empty() || sp.ritual {
                             ui.menu_button("⬆", |ui| {
                                 for l in &higher {
@@ -372,7 +408,8 @@ fn book(app: &mut PlayerApp, ui: &mut egui::Ui, s: &Sheet, lib: &Library) {
                                 }
                             });
                         }
-                        if ready {
+                        // while the feature's own button is there, that one is enough
+                        if ready && !own_left && (lowest.is_some() || own.is_empty()) {
                             let label = match lowest {
                                 Some(l) if l > sp.level => format!("Cast L{l}"),
                                 _ => "Cast".to_string(),
@@ -413,12 +450,27 @@ fn book(app: &mut PlayerApp, ui: &mut egui::Ui, s: &Sheet, lib: &Library) {
             }
         }
     }
+    // which feature pays for it, if one does
+    if let Some((spell, _)) = &cast {
+        if app.cast_opts.0 != *spell {
+            app.cast_opts = (spell.clone(), Default::default());
+        }
+        app.cast_opts.1.feature = cast_with;
+    }
+    // what calls creatures: which ones, before it is cast
+    if let Some((spell, slot)) = cast.clone().filter(|_| app.online) {
+        if let Some(s) = lib.spells.get(&spell).filter(|s| dnd_core::calling::may_call(s)) {
+            let name = s.name.clone();
+            return crate::ui::calls::ask(app, spell, slot, String::new(), name);
+        }
+    }
     if let Some((spell, slot)) = cast {
+        app.deed_aim = None;
         let (targets, mode) = (app.targets.clone(), app.mode);
         // one with an area is put on the map first, when we are on it
         let me = app.my_token();
         let on_map = app.map.as_ref().zip(me.as_ref()).filter(|(m, me)| m.tokens.iter().any(|t| &t.id == *me));
-        match (lib.spells.get(&spell).filter(|s| dnd_core::spellfx::area_of(s).is_some()), on_map, app.online) {
+        match (lib.spells.get(&spell).filter(|s| dnd_core::spellfx::aimed(s)), on_map, app.online) {
             (Some(sp), Some((map, me)), true) => {
                 app.cast_item.clear();
                 app.map_ui.aiming = Some(dnd_mapview::aim::Aiming::new(sp, slot, me, map, targets.first().map(String::as_str)));
@@ -842,6 +894,14 @@ pub fn take_opts(app: &mut PlayerApp, spell: &str) -> dnd_core::class_options::C
 /// on the Combat tab); with Heightened Spell and several targets, which one.
 pub fn metamagic_row(app: &mut PlayerApp, ui: &mut egui::Ui, s: &Sheet, spell: &Spell, caught: Option<&[(String, String)]>) {
     use dnd_core::class_options::{known_metamagic, metamagic_cost, metamagic_name, metamagic_refusal};
+    // Overchannel: an evoker's wizard spell at its highest damage
+    if dnd_core::class_features::overchannel_fits(s, spell) {
+        if app.cast_opts.0 != spell.id {
+            app.cast_opts = (spell.id.clone(), Default::default());
+        }
+        let free = app.character.as_ref().is_some_and(|ch| dnd_core::features::pool_of(s, "Overchannel").is_some_and(|(pool, max)| max > ch.uses.get(&pool).copied().unwrap_or(0)));
+        ui.checkbox(&mut app.cast_opts.1.overchannel, if free { "Overchannel" } else { "Overchannel (it will hurt you)" }).on_hover_text("The spell deals its highest damage. The first time between long rests is free; each time after, you take 2d12 necrotic damage for each level of the spell, and 1d12 more for each level every time.");
+    }
     let known: Vec<&str> = known_metamagic(s).into_iter().filter(|k| metamagic_refusal(k, spell).is_none()).collect();
     if known.is_empty() {
         return;

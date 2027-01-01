@@ -103,10 +103,16 @@ DM app (`target/release/dnd-dm.exe`):
 | `DND_DM_SETTING_TAB=overview\|calendar\|files\|timeline\|graph\|maps\|content` | which tab of the Setting screen (with `DND_DM_SELECT`, the entry or map open) |
 | `DND_DM_CAMPAIGN_TAB=game\|notes\|timeline\|files\|sheets` | which tab of the Campaign screen |
 | `DND_DM_TIMELINE=line` | the timeline drawn as a line |
+| `DND_DM_SELECT=<id>` | with `DND_DM_TOOLS=weather` or `downtime`: the kind of weather or the activity explained |
+| `DND_DM_GUIDE=<id>` | the Guide tab opens this guide of `guides/`, not the campaign's; `DND_DM_CAMPAIGN=none` runs no campaign |
+| `DND_DM_READ=<id>`, `DND_DM_FIND=<text>` | with `DND_DM_CONTENT_KIND`: the entry opened in the list to read, and what is typed in the search |
+| `DND_DM_CREATURE_TAB=lore\|pictures` | on the Creatures screen with `DND_DM_SELECT`, the tab of the creature shown |
 | `DND_DM_CONTENT_KIND=<folder>` | on the Content tab, the kind shown (`spells`, `items`...; `tokens` for the Tokens tab); with `DND_DM_SELECT`, the entry open (on the Creatures screen too) |
 | `DND_DM_ENCOUNTER_TAB=future` | the Future tab of the Encounters screen |
 | `DND_DM_DROP=<file>;<file>` | with `DND_DM_SHOT`: these files are dropped on the window once, as if dragged there (they are really copied) |
 | `DND_DM_PLAY=<name>` | with `DND_DM_DROP`: the frame after the drop, play the track or soundboard pad of that name (it is heard) |
+| `DND_DM_INSTRUMENT=<id>` | on the soundboard: the Instruments tab with that one in hand; `lute+tune`: with a tune just recorded |
+| `DND_DM_VOICE=<name>` | on the soundboard: the Voices tab on that entry of the setting, with something said |
 | `DND_DM_TOKEN_SAVE=1` | with `DND_DM_DROP` on the Tokens tab: each photo is saved as a circle token as it opens (really saved) |
 | `DND_DM_DROP_CHOICE=new\|under` | with `DND_DM_DROP` on the Map tab: answers the dropped picture's question (a new map, or under the map open) |
 | `DND_DM_TAROT_TAB=deck\|encounters\|fate` | which tab of the Tarot screen (`fate`: Fateweaving) |

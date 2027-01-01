@@ -215,6 +215,29 @@ fn feat(f: &Feat) -> String {
     o
 }
 
+/// "martial melee weapon: 1d8 slashing, 1d10 with two hands".
+pub fn weapon_line(w: &Weapon) -> String {
+    let bonus = if w.bonus != 0 { format!(" (+{} magic)", w.bonus) } else { String::new() };
+    let mut line = format!("{} {} weapon: {} {}{bonus}", nice(&w.category), w.kind, w.damage, w.damage_type);
+    if !w.versatile.is_empty() {
+        line.push_str(&format!(", {} with two hands", w.versatile));
+    }
+    if !w.range.is_empty() {
+        line.push_str(&format!(", range {} ft", w.range));
+    }
+    line
+}
+
+/// "medium armor: AC 14 + Dexterity modifier (max +2)".
+pub fn armor_line(a: &Armor) -> String {
+    match (a.category.as_str(), a.dex_cap) {
+        ("shield", _) => format!("Shield: +{} AC while carried", a.base_ac + a.bonus),
+        (_, Some(0)) => format!("{} armor: AC {}", a.category, a.base_ac + a.bonus),
+        (_, Some(cap)) => format!("{} armor: AC {} + Dexterity modifier (max +{cap})", a.category, a.base_ac + a.bonus),
+        (_, None) => format!("{} armor: AC {} + Dexterity modifier", a.category, a.base_ac + a.bonus),
+    }
+}
+
 fn item(i: &Item) -> String {
     let mut o = String::new();
     let mut facts = vec![nice(&i.kind)];
@@ -233,15 +256,7 @@ fn item(i: &Item) -> String {
     }
     push(&mut o, facts.join(" · "));
     if let Some(w) = &i.weapon {
-        let bonus = if w.bonus != 0 { format!(" (+{} magic)", w.bonus) } else { String::new() };
-        let mut line = format!("{} {} weapon: {} {}{bonus}", nice(&w.category), w.kind, w.damage, w.damage_type);
-        if !w.versatile.is_empty() {
-            line.push_str(&format!(", {} with two hands", w.versatile));
-        }
-        if !w.range.is_empty() {
-            line.push_str(&format!(", range {} ft", w.range));
-        }
-        push(&mut o, line);
+        push(&mut o, weapon_line(w));
         for p in &w.properties {
             match glossary::explain(p) {
                 Some(t) => push(&mut o, format!("• {}: {t}", nice(p))),
@@ -250,13 +265,7 @@ fn item(i: &Item) -> String {
         }
     }
     if let Some(a) = &i.armor {
-        let line = match (a.category.as_str(), a.dex_cap) {
-            ("shield", _) => format!("Shield: +{} AC while carried", a.base_ac + a.bonus),
-            (_, Some(0)) => format!("{} armor: AC {}", a.category, a.base_ac + a.bonus),
-            (_, Some(cap)) => format!("{} armor: AC {} + Dexterity modifier (max +{cap})", a.category, a.base_ac + a.bonus),
-            (_, None) => format!("{} armor: AC {} + Dexterity modifier", a.category, a.base_ac + a.bonus),
-        };
-        push(&mut o, line);
+        push(&mut o, armor_line(a));
         if a.strength_requirement > 0 {
             push(&mut o, format!("Needs Strength {} or your speed drops by 10 ft.", a.strength_requirement));
         }

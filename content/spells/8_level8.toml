@@ -54,7 +54,7 @@ level = 8
 school = "enchantment"
 casting_time = "1 hour"
 range = "60 feet"
-components = "V, S, M (either a lump of alum soaked in vinegar for antipathy or a drop of honey for sympathy)"
+components = "V, S, M (either a lump of alum soaked in vinegar for the antipathy effect or a drop of honey for the sympathy effect)"
 duration = "10 days"
 classes = ["druid", "wizard"]
 save = "wis"
@@ -74,7 +74,7 @@ level = 8
 school = "necromancy"
 casting_time = "1 hour"
 range = "Touch"
-components = "V, S, M (a diamond worth at least 1,000 gp and at least 1 cubic inch of flesh of the creature, both consumed, and a sealable vessel worth at least 2,000 gp)"
+components = "V, S, M (a diamond worth at least 1,000 gp and at least 1 cubic inch of flesh of the creature that is to be cloned, which the spell consumes, and a vessel worth at least 2,000 gp that has a sealable lid and is large enough to hold a Medium creature, such as a huge urn, coffin, mud-filled cyst in the ground, or crystal container filled with salt water)"
 duration = "Instantaneous"
 classes = ["wizard"]
 description = "This spell grows an inert duplicate of a living creature as a safeguard against death. This clone forms inside a sealed vessel and grows to full size and maturity after 120 days; you can also choose to have the clone be a younger version of the same creature. It remains inert and endures indefinitely, as long as its vessel remains undisturbed. At any time after the clone matures, if the original creature dies, its soul transfers to the clone, provided that the soul is free and willing to return. The clone is physically identical to the original and has the same personality, memories, and abilities, but none of the original's equipment. The original creature's physical remains, if they still exist, become inert and can't thereafter be restored to life, since the creature's soul is elsewhere."
@@ -90,7 +90,37 @@ components = "V, S, M (burning incense and bits of earth and wood mixed in water
 duration = "Concentration, up to 8 hours"
 concentration = true
 classes = ["cleric", "druid", "wizard"]
-description = "You take control of the weather within 5 miles of you for the duration. You must be outdoors to cast this spell. Moving to a place where you don't have a clear path to the sky ends the spell early. When you cast the spell, you change the current weather conditions, which are determined by the DM based on the climate and season. You can change precipitation, temperature, and wind. It takes 1d4 x 10 minutes for the new conditions to take effect. Once they do so, you can change the conditions again. When the spell ends, the weather gradually returns to normal. When you change the weather conditions, find a current condition on the following tables and change its stage by one, up or down. When changing the wind, you can change its direction."
+description = '''
+You take control of the weather within 5 miles of you for the duration. You must be outdoors to cast this spell. Moving to a place where you don't have a clear path to the sky ends the spell early.
+
+When you cast the spell, you change the current weather conditions, which are determined by the GM based on the climate and season. You can change precipitation, temperature, and wind. It takes 1d4 x 10 minutes for the new conditions to take effect. Once they do so, you can change the conditions again. When the spell ends, the weather gradually returns to normal.
+
+When you change the weather conditions, find a current condition on the following tables and change its stage by one, up or down. When changing the wind, you can change its direction.
+
+Precipitation
+Stage: Condition
+1: Clear
+2: Light clouds
+3: Overcast or ground fog
+4: Rain, hail, or snow
+5: Torrential rain, driving hail, or blizzard
+
+Temperature
+Stage: Condition
+1: Unbearable heat
+2: Hot
+3: Warm
+4: Cool
+5: Cold
+6: Arctic cold
+
+Wind
+Stage: Condition
+1: Calm
+2: Moderate wind
+3: Strong wind
+4: Gale
+5: Storm'''
 
 [[spells]]
 id = "demiplane"
@@ -107,6 +137,7 @@ description = "You create a shadowy door on a flat solid surface that you can se
 [[spells]]
 id = "dominate_monster"
 name = "Dominate Monster"
+targets = "1"
 level = 8
 school = "enchantment"
 casting_time = "1 action"
@@ -134,15 +165,17 @@ classes = ["cleric", "druid", "sorcerer"]
 save = "dex"
 area = { shape = "sphere", size = 100 }
 description = '''
-You create a seismic disturbance at a point on the ground that you can see within range. For the duration, an intense tremor rips through the ground in a 100-foot-radius circle centered on that point and shakes creatures and structures in contact with the ground in that area. The ground in the area becomes difficult terrain. Each creature on the ground that is concentrating must make a Constitution saving throw. On a failed save, the creature's concentration is broken. When you cast this spell and at the end of each turn you spend concentrating on it, each creature on the ground in the area must make a Dexterity saving throw. On a failed save, the creature is knocked prone. This spell can have additional effects depending on the terrain in the area, as determined by the DM.
+You create a seismic disturbance at a point on the ground that you can see within range. For the duration, an intense tremor rips through the ground in a 100-foot-radius circle centered on that point and shakes creatures and structures in contact with the ground in that area. The ground in the area becomes difficult terrain. Each creature on the ground that is concentrating must make a Constitution saving throw. On a failed save, the creature's concentration is broken. When you cast this spell and at the end of each turn you spend concentrating on it, each creature on the ground in the area must make a Dexterity saving throw. On a failed save, the creature is knocked prone. This spell can have additional effects depending on the terrain in the area, as determined by the GM.
 
-Fissures. Fissures open throughout the spell's area at the start of your next turn after you cast the spell. A total of 1d6 such fissures open in locations chosen by the DM. Each is 1d10 × 10 feet deep, 10 feet wide, and extends from one edge of the spell's area to the opposite side. A creature standing on a spot where a fissure opens must succeed on a Dexterity saving throw or fall in. A creature that successfully saves moves with the fissure's edge as it opens. A fissure that opens beneath a structure causes it to automatically collapse (see below).
+Fissures. Fissures open throughout the spell's area at the start of your next turn after you cast the spell. A total of 1d6 such fissures open in locations chosen by the GM. Each is 1d10 × 10 feet deep, 10 feet wide, and extends from one edge of the spell's area to the opposite side. A creature standing on a spot where a fissure opens must succeed on a Dexterity saving throw or fall in. A creature that successfully saves moves with the fissure's edge as it opens. A fissure that opens beneath a structure causes it to automatically collapse (see below).
 
-Structures. The tremor deals 50 bludgeoning damage to any structure in contact with the ground in the area when you cast the spell and at the start of each of your turns until the spell ends. If a structure drops to 0 hit points, it collapses and potentially damages nearby creatures. A creature within half the distance of a structure's height must make a Dexterity saving throw. On a failed save, the creature takes 5d6 bludgeoning damage, is knocked prone, and is buried in the rubble, requiring a DC 20 Strength (Athletics) check as an action to escape. The DM can adjust the DC higher or lower, depending on the nature of the rubble. On a successful save, the creature takes half as much damage and doesn't fall prone or become buried.'''
+Structures. The tremor deals 50 bludgeoning damage to any structure in contact with the ground in the area when you cast the spell and at the start of each of your turns until the spell ends. If a structure drops to 0 hit points, it collapses and potentially damages nearby creatures. A creature within half the distance of a structure's height must make a Dexterity saving throw. On a failed save, the creature takes 5d6 bludgeoning damage, is knocked prone, and is buried in the rubble, requiring a DC 20 Strength (Athletics) check as an action to escape. The GM can adjust the DC higher or lower, depending on the nature of the rubble. On a successful save, the creature takes half as much damage and doesn't fall prone or become buried.'''
 
 [[spells]]
 id = "feeblemind"
 name = "Feeblemind"
+targets = "1"
+save_keeps_damage = true
 level = 8
 school = "enchantment"
 casting_time = "1 action"
@@ -174,7 +207,7 @@ level = 8
 school = "abjuration"
 casting_time = "1 action"
 range = "Self"
-components = "V, S, M (a tiny reliquary worth at least 1,000 gp containing a sacred relic)"
+components = "V, S, M (a tiny reliquary worth at least 1,000 gp containing a sacred relic, such as a scrap of cloth from a saint's robe or a piece of parchment from a religious text)"
 duration = "Concentration, up to 1 minute"
 concentration = true
 classes = ["cleric"]
@@ -227,6 +260,10 @@ description = "Until the spell ends, one willing creature you touch is immune to
 [[spells]]
 id = "power_word_stun"
 name = "Power Word Stun"
+targets = "1"
+max_hp = 150
+condition = "stunned"
+repeat_save = true
 level = 8
 school = "enchantment"
 casting_time = "1 action"

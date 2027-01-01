@@ -95,6 +95,13 @@ pub struct AskEffect {
     pub dc: i32,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub half: bool,
+    /// Failing by 5 or more brings the hold's worse state at once (a
+    /// medusa's gaze: petrified, not just restrained).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub by5: bool,
+    /// By how much the save was missed, once it is rolled.
+    #[serde(default, skip)]
+    pub missed_by: i32,
     /// `contest`: who started it (the grappler, or the one escaping) and
     /// what they tried: `grapple`, `prone`, `push`, or `hold` (the grappler
     /// answering an escape).
@@ -102,6 +109,38 @@ pub struct AskEffect {
     pub by: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub choice: String,
+    /// A creature's action (`by` is the creature): damage of more types,
+    /// lost on a failed save and on a made one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub also: Vec<(i32, i32, String)>,
+    /// The type of a made save's damage, when it is another.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub made_type: String,
+    /// A failed save: hit points to 0.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub drops: bool,
+    /// Pushed this many feet from `by`.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub push: u32,
+    /// And this many on a made save.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub push_made: u32,
+    /// Immune to this once it saves.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub then_immune: String,
+    /// A failed save lowers the hit point maximum by this much (a life drain).
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
+    pub max_hp_loss: i32,
+    /// A failed save: swallowed whole by `by` (a purple worm's bite).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub swallowed: bool,
+    /// What else a failed save means, in words ("13 years older").
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub fail_note: String,
+}
+
+fn is_zero_u32(n: &u32) -> bool {
+    *n == 0
 }
 
 fn is_zero_u64(n: &u64) -> bool {
@@ -207,9 +246,20 @@ impl World {
         }
     }
 
+    /// The label, bonus and dice of a roll asked of a player: their
+    /// character's, or a creature's they called.
+    fn ask_line(&self, character: &str, e: Option<&AskEffect>, roll: &str) -> Option<(String, i32, String)> {
+        match self.asked_creature(character, e) {
+            Some(b) => self.creature_line(&b, roll),
+            None => self.roll_line(character, roll).map(|(l, b)| (l, b, self.roll_dice(character, roll))),
+        }
+    }
+
     /// Dice that go with a character's roll: a spell's on their saves.
     pub fn roll_dice(&self, character: &str, roll: &str) -> String {
-        let Some(key) = roll.strip_prefix("save:") else { return String::new() };
+        let Some(key) = roll.strip_prefix("save:") else {
+            return self.pc_combatant(character).and_then(|c| self.help_on_check(&c, roll)).map(|(_, h)| h.dice).unwrap_or_default();
+        };
         self.sheet(character).and_then(|s| s.saves.into_iter().find(|x| x.key == key)).map(|x| x.dice).unwrap_or_default()
     }
 
@@ -238,7 +288,7 @@ impl World {
     /// The rolls a character's player still has to make.
     pub fn asks_for(&self, character: &str) -> Vec<AskView> {
         let waiting = self.campaign.asks.iter().filter(|a| a.character == character && (a.total.is_none() || !a.chance.is_empty()));
-        waiting.filter_map(|a| self.roll_line(character, &a.roll).map(|(_, bonus)| AskView { id: a.id, label: a.label.clone(), bonus: bonus + a.effect.as_ref().map_or(0, |e| e.cover), mode: a.mode, reason: a.reason.clone(), dc: a.dc.filter(|_| a.show_dc), whisper: a.whisper.is_some(), why: a.why.iter().cloned().chain(a.effect.as_ref().filter(|e| e.cover > 0).map(|e| format!("cover +{}", e.cover))).collect(), maybe: a.maybe.clone(), source: a.effect.as_ref().map(|e| e.source.clone()).unwrap_or_default(), dice: self.roll_dice(character, &a.roll), failed_with: a.total.filter(|_| !a.chance.is_empty()), chance: a.chance.clone(), damage: a.roll.strip_prefix("damage:").unwrap_or_default().to_string() })).collect()
+        waiting.filter_map(|a| self.ask_line(character, a.effect.as_ref(), &a.roll).map(|(_, bonus, dice)| AskView { id: a.id, label: a.label.clone(), bonus: bonus + a.effect.as_ref().map_or(0, |e| e.cover), mode: a.mode, reason: a.reason.clone(), dc: a.dc.filter(|_| a.show_dc), whisper: a.whisper.is_some(), why: a.why.iter().cloned().chain(a.effect.as_ref().filter(|e| e.cover > 0).map(|e| format!("cover +{}", e.cover))).collect(), maybe: a.maybe.clone(), source: a.effect.as_ref().map(|e| e.source.clone()).unwrap_or_default(), dice, failed_with: a.total.filter(|_| !a.chance.is_empty()), chance: a.chance.clone(), damage: a.roll.strip_prefix("damage:").unwrap_or_default().to_string() })).collect()
     }
 
     /// The player rolls what was asked.
@@ -254,7 +304,31 @@ impl World {
 
     /// [`Self::answer_ask_as`], adding their Bardic Inspiration die when
     /// `inspire`.
-    pub fn answer_ask_with(&mut self, character: &str, id: u64, mode: Option<RollMode>, inspire: bool) -> Result<ActionResult, String> {
+    /// A roll a player taps on their sheet (`skill:stealth`, `save:con`,
+    /// `check:str`, `initiative`): with everything a roll the DM asks for
+    /// has (Jack of All Trades, an aura, a spell's dice, Reliable Talent).
+    pub fn sheet_roll(&mut self, character: &str, key: &str, label: &str, mode: RollMode) -> Result<ActionResult, String> {
+        let (_, bonus, dice) = self.ask_line(character, None, key).ok_or("your character has no such roll")?;
+        let name = self.campaign.character(character).map(|c| c.name.clone()).unwrap_or_default();
+        let sign = if bonus < 0 { '-' } else { '+' };
+        let formula = if dice.is_empty() { format!("1d20 {sign} {}", bonus.abs()) } else { crate::spell_effects::join_dice(&[format!("1d20 {sign} {}", bonus.abs()), dice]) };
+        let (mut r, d20) = self.table_roll_d20(&name, &formula, label, mode)?;
+        if let (Some(d), Some(skill)) = (d20.filter(|d| *d < 10), key.strip_prefix("skill:")) {
+            let trained = self.sheet(character).is_some_and(|s| s.skills.iter().any(|x| x.key == skill && x.proficient) && crate::passives::has(&s, "Reliable Talent"));
+            if trained {
+                r.total += i64::from(10 - d);
+                r.text = format!("{} · Reliable Talent: the {d} counts as 10, {}", r.text, r.total);
+                if let Some(e) = self.campaign.table.last_mut() {
+                    e.text = r.text.clone();
+                }
+            }
+        }
+        self.might_floor(character, key, &mut r);
+        Ok(r)
+    }
+
+    pub fn answer_ask_with(&mut self,
+ character: &str, id: u64, mode: Option<RollMode>, inspire: bool) -> Result<ActionResult, String> {
         let mut a = self.campaign.asks.iter().find(|a| a.id == id && a.character == character && a.total.is_none()).cloned().ok_or("your DM no longer asks for this roll")?;
         if let Some(m) = mode {
             a.mode = m;
@@ -263,7 +337,9 @@ impl World {
         if let Some(dice) = a.roll.strip_prefix("damage:") {
             let name = self.campaign.character(character).map(|c| c.name.clone()).unwrap_or_default();
             self.rng.about(a.label.clone());
-            let rolled = crate::expr::roll(dice, &crate::expr::Env::new(), &mut self.rng).map_err(|e| e.to_string())?;
+            // each of a sidekick's Hit Dice counts by itself
+            let apart = a.effect.as_ref().filter(|e| e.kind == crate::sidekicks::HP_ROLL).and_then(|_| dice.split_once('d')).and_then(|(n, d)| Some(vec![format!("1d{d}"); n.parse().ok()?].join(" + ")));
+            let rolled = crate::expr::roll(apart.as_deref().unwrap_or(dice), &crate::expr::Env::new(), &mut self.rng).map_err(|e| e.to_string())?;
             let total = rolled.int().max(0);
             let shown: Vec<String> = rolled.rolls.iter().map(|d| d.to_string()).collect();
             let mut text = format!("{}: {dice} = {total}  [{}]", a.label, shown.join(", "));
@@ -272,7 +348,12 @@ impl World {
                 x.total = Some(total);
             }
             if let Some(e) = a.effect.clone() {
-                let line = self.settle_ask(&a, &e, total);
+                let line = if e.kind == crate::sidekicks::HP_ROLL {
+                    let dice: Vec<u32> = rolled.rolls.iter().flat_map(|d| d.kept.clone()).collect();
+                    self.sidekick_rolled(e.ends, &dice)
+                } else {
+                    self.settle_ask(&a, &e, total)
+                };
                 if !line.is_empty() {
                     text = format!("{text} · {line}");
                 }
@@ -281,11 +362,17 @@ impl World {
             self.touch();
             return Ok(ActionResult { text, total, ..Default::default() });
         }
-        let (_, bonus) = self.roll_line(character, &a.roll).ok_or("your character has no such roll")?;
+        // one of a creature they called: its own numbers, none of their features
+        let beast = self.asked_creature(character, a.effect.as_ref());
+        let (_, bonus, dice) = self.ask_line(character, a.effect.as_ref(), &a.roll).ok_or("your character has no such roll")?;
         let bonus = bonus + a.effect.as_ref().map_or(0, |e| e.cover);
-        let name = self.campaign.character(character).map(|c| c.name.clone()).unwrap_or_default();
+        let name = match &beast {
+            Some(b) => self.who_is(b),
+            None => self.campaign.character(character).map(|c| c.name.clone()).unwrap_or_default(),
+        };
+        let inspire = inspire && beast.is_none();
         let sign = if bonus < 0 { '-' } else { '+' };
-        let mut dice = self.roll_dice(character, &a.roll);
+        let mut dice = dice;
         // Bardic Inspiration: their die, then it's gone
         let inspired = if inspire { self.campaign.character(character).and_then(|c| c.inspired.clone()) } else { None };
         if let Some(i) = &inspired {
@@ -294,7 +381,7 @@ impl World {
         let formula = if dice.is_empty() { format!("1d20 {sign} {}", bonus.abs()) } else { crate::spell_effects::join_dice(&[format!("1d20 {sign} {}", bonus.abs()), dice]) };
         let (mut r, d20) = self.table_roll_d20(&name, &formula, &a.label, a.mode)?;
         // Reliable Talent: a skill they are proficient in counts a d20 under 10 as 10
-        if let (Some(d), Some(key)) = (d20.filter(|d| *d < 10), a.roll.strip_prefix("skill:")) {
+        if let (Some(d), Some(key)) = (d20.filter(|d| *d < 10 && beast.is_none()), a.roll.strip_prefix("skill:")) {
             let trained = self.sheet(character).is_some_and(|s| s.skills.iter().any(|x| x.key == key && x.proficient) && crate::passives::has(&s, "Reliable Talent"));
             if trained {
                 r.total += i64::from(10 - d);
@@ -303,6 +390,20 @@ impl World {
                     e.text = r.text.clone();
                 }
             }
+        }
+        if beast.is_none() {
+            self.might_floor(character, &a.roll, &mut r);
+        }
+        // the same of a sidekick's
+        let kept = beast.as_ref().and_then(|b| self.sidekick_id(b)).and_then(|n| self.sidekick_reliable(n, &a.roll, d20?));
+        if let Some((from, more)) = kept {
+            r.total += more;
+            r.text = format!("{} · {from}: the die counts as 10, {}", r.text, r.total);
+        }
+        // Help is spent on the check it was for
+        let who = beast.clone().or_else(|| self.pc_combatant(character));
+        if let Some((cid, (_, h))) = who.and_then(|c| Some((c.clone(), self.help_on_check(&c, &a.roll)?))) {
+            self.help_used(&cid, &h);
         }
         if let (Some(i), Some(c)) = (&inspired, self.campaign.character_mut(character)) {
             c.inspired = None;
@@ -338,9 +439,13 @@ impl World {
         }
         // failed: a feature of theirs may change it, if they choose
         let failed = a.dc.is_some_and(|dc| r.total < i64::from(dc)) && a.show_dc;
-        let mut chance = if failed { self.second_chances(character, &a) } else { Vec::new() };
+        let mut chance = match &beast {
+            _ if !failed => Vec::new(),
+            Some(b) => self.sidekick_reroll(b).filter(|_| a.roll.starts_with("save:") && !a.rerolled).map(|p| p.name).into_iter().collect(),
+            None => self.second_chances(character, &a),
+        };
         // Lucky: a 1 on the d20 may be rolled again, failed or not
-        if d20 == Some(1) && !a.rerolled && self.lucky_on(character) {
+        if d20 == Some(1) && !a.rerolled && beast.is_none() && self.lucky_on(character) {
             chance.insert(0, "Lucky".to_string());
         }
         if !chance.is_empty() {
@@ -354,7 +459,10 @@ impl World {
         // homebrew features set off by a save (`when = "on_save"`)
         if let (true, Some(dc)) = (a.roll.starts_with("save:"), a.dc) {
             let by = a.effect.as_ref().map(|e| e.by.clone()).unwrap_or_default();
-            let line = self.save_triggers(character, r.total >= i64::from(dc), &by);
+            let line = match &beast {
+                Some(b) => self.creature_save_fires(b, r.total >= i64::from(dc), &by),
+                None => self.save_triggers(character, r.total >= i64::from(dc), &by),
+            };
             if !line.is_empty() {
                 r.text = format!("{} · {line}", r.text);
             }
@@ -398,6 +506,14 @@ impl World {
         let name = self.campaign.character(character).map(|c| c.name.clone()).unwrap_or_default();
         let x = self.campaign.asks.iter_mut().find(|x| x.id == id).ok_or("that roll is settled")?;
         x.chance.clear();
+        // a sidekick's save, rolled again
+        if let Some(b) = self.asked_creature(character, a.effect.as_ref()).filter(|_| !feature.is_empty()) {
+            let x = self.campaign.asks.iter_mut().find(|x| x.id == id).ok_or("that roll is settled")?;
+            (x.total, x.rerolled) = (None, true);
+            self.sidekick_reroll_spent(&b);
+            return self.answer_ask_as(character, id, None);
+        }
+        let x = self.campaign.asks.iter_mut().find(|x| x.id == id).ok_or("that roll is settled")?;
         let total = match feature {
             "Lucky" => {
                 x.total = None;
@@ -437,7 +553,7 @@ impl World {
     /// advantage their features, conditions and exhaustion give comes with
     /// it; a save a condition fails outright isn't asked for (`None`).
     pub fn ask_for(&mut self, character: &str, roll: &str, dc: Option<i32>, call: &crate::odds::Call, effect: AskEffect) -> Option<u64> {
-        let (label, _) = self.roll_line(character, roll)?;
+        let (label, ..) = self.ask_line(character, Some(&effect), roll)?;
         let o = self.combatant_odds(&effect.combatant, call);
         if o.auto_fail.is_some() {
             return None;
@@ -472,10 +588,7 @@ impl World {
                 self.contest_answered(e, made, total)
             }
             "initiative" => {
-                if let Some(c) = self.campaign.encounter.find_mut(&e.combatant) {
-                    c.initiative = total as i32;
-                }
-                self.campaign.encounter.sort_by_initiative();
+                self.called_initiative(&e.combatant, total as i32);
                 format!("{name} rolls initiative: {total}")
             }
             "concentration" => {
@@ -491,9 +604,18 @@ impl World {
                 if made {
                     self.end_effect(e.ends, &format!("{name} saved with {total}")).unwrap_or_default()
                 } else {
-                    format!("{name} fails the save against {} ({total})", e.source.split(':').next().unwrap_or_default())
+                    let mut line = format!("{name} fails the save against {} ({total})", e.source.split(':').next().unwrap_or_default());
+                    if let Some(hurt) = self.repeat_hurts(&e.combatant, e.ends) {
+                        line.push_str(&format!(" · {hurt}"));
+                    }
+                    if let Some(more) = self.grows_worse(&e.combatant, e.ends) {
+                        line.push_str(&format!(" · {more}"));
+                    }
+                    line
                 }
             }
+            "cord" => self.cord_answered(e, a.dc.is_some_and(|dc| total >= i64::from(dc))),
+            "pain" => self.pain_answered(e, a.dc.is_some_and(|dc| total >= i64::from(dc))),
             "shake_off" => {
                 let made = a.dc.is_some_and(|dc| total >= i64::from(dc));
                 self.shake_off_answered(e, made, total)
@@ -512,6 +634,7 @@ impl World {
             }
             _ => {
                 let made = a.dc.is_some_and(|dc| total >= i64::from(dc));
+                let e = &AskEffect { missed_by: a.dc.map_or(0, |dc| (i64::from(dc) - total) as i32), ..e.clone() };
                 self.save_lands(&e.combatant, e, made, &format!("{}: {name} {} the save", e.source, if made { "makes" } else { "fails" }))
             }
         };
@@ -525,27 +648,77 @@ impl World {
     pub fn save_lands(&mut self, combatant: &str, e: &AskEffect, made: bool, line: &str) -> String {
         let mut line = line.to_string();
         let amount = if made { e.save_damage } else { e.fail_damage };
-        if e.fail_damage > 0 {
+        if !e.also.is_empty() && e.apply {
+            // several kinds, as one hit
+            let kinds: Vec<(i32, String)> = std::iter::once((amount, e.damage_type.clone())).chain(e.also.iter().map(|(f, m, k)| (if made { *m } else { *f }, k.clone()))).filter(|(n, _)| *n > 0).collect();
+            if kinds.is_empty() {
+                line.push_str(": no damage");
+            } else {
+                let (lost, notes, after) = self.deal_hit(combatant, &kinds, e.magical);
+                let each: Vec<String> = kinds.iter().zip(notes).map(|((n, k), note)| format!("{n} {k}{note}")).collect();
+                line.push_str(&format!(": {lost} in all ({}){after}", each.join(" and ")));
+            }
+        } else if e.fail_damage > 0 || amount > 0 {
+            let damage_type = if made && !e.made_type.is_empty() { &e.made_type } else { &e.damage_type };
             if amount > 0 && e.apply {
-                let (lost, note) = self.deal_damage_as(combatant, amount, &e.damage_type, e.magical);
-                line.push_str(&format!(": {lost} {}{note}", e.damage_type));
+                let (lost, note) = self.deal_damage_as(combatant, amount, damage_type, e.magical);
+                line.push_str(&format!(": {lost} {damage_type}{note}"));
             } else if amount > 0 {
                 line.push_str(&format!(": {amount} {} (the DM applies it)", e.damage_type));
             } else {
                 line.push_str(": no damage");
             }
         }
+        if let (false, true, Some(c)) = (made, e.drops, self.campaign.encounter.find(combatant).cloned()) {
+            if c.hp > 0 {
+                let (.., note) = self.deal_hit(combatant, &[(c.hp + c.temp_hp, String::new())], true);
+                line.push_str(&format!(": to 0 hit points{note}"));
+            }
+        }
+        let push = if made { e.push_made } else { e.push };
+        if push > 0 {
+            let feet = self.push_away(&e.by, combatant, push);
+            if feet > 0 {
+                line.push_str(&format!(", pushed {feet} ft"));
+            }
+        }
+        if made {
+            self.grow_immune(combatant, &e.then_immune);
+        }
         if !made && !e.condition.is_empty() && self.add_condition(combatant, &e.condition) {
             line.push_str(&format!(", {}", e.condition));
         }
+        if !made && e.max_hp_loss > 0 {
+            let more = self.drain_max(combatant, e.max_hp_loss);
+            line.push_str(&more);
+        }
+        if !made && e.swallowed {
+            let more = self.swallow(&e.by, combatant);
+            line.push_str(&more);
+        }
+        if !made && !e.fail_note.is_empty() {
+            line.push_str(&format!(": {}", e.fail_note));
+        }
         if let (false, Some(hold)) = (made, &e.spell_on) {
             line.push_str(&self.put_effect(combatant, hold.clone()));
+            // failed by 5 or more: the worse of it, at once
+            if e.by5 && e.missed_by >= 5 {
+                let id = self.effects_on(combatant).iter().find(|x| x.spell == hold.spell).map(|x| x.id);
+                if let Some(worse) = id.and_then(|id| self.grows_worse(combatant, id)) {
+                    line.push_str(&format!(" · failed by 5 or more: {worse}"));
+                }
+            }
         }
         line
     }
 
     /// Take back a roll that was asked for, or clear its answer away.
     pub fn drop_ask(&mut self, id: u64) {
+        // (damage that waited on it lands as if the save was made)
+        if let Some(e) = self.campaign.asks.iter().find(|a| a.id == id && a.total.is_none()).and_then(|a| a.effect.clone()).filter(|e| e.kind == "cord") {
+            let line = self.cord_answered(&e, true);
+            self.campaign.log(line);
+        }
         self.campaign.asks.retain(|a| a.id != id);
         self.campaign.post.whispers.retain(|w| w.ask != id || w.total.is_some());
         self.touch();

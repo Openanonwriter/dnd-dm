@@ -123,7 +123,14 @@ pub fn apply(lib: &Library, old: &Character, pick: &LevelPick, roll: Option<u32>
         if !improvement_due(lib, old, pick) {
             return Err(format!("no improvement is due at {} level {at}", class.name));
         }
-        ch.advancements.push(builder::improvement(lib, a, at, if i == 0 { "" } else { &class.id })?);
+        let adv = builder::improvement(lib, a, at, if i == 0 { "" } else { &class.id })?;
+        if let Some(f) = adv.feat.as_ref().filter(|f| ch.advancements.iter().any(|x| x.feat.as_ref() == Some(f))) {
+            let again = lib.feats.get(f).is_some_and(|x| x.description.to_lowercase().contains("more than once") || x.description.to_lowercase().contains("multiple times"));
+            if !again {
+                return Err(format!("you have '{}' already: a feat can be taken only once", lib.feats.get(f).map_or(f.as_str(), |x| x.name.as_str())));
+            }
+        }
+        ch.advancements.push(adv);
     }
 
     // a new class gives some skills and tools of its own
@@ -293,6 +300,57 @@ pub fn keep_history(lib: &Library, ch: &mut Character, old: &Character) -> Resul
     Ok(())
 }
 
+/// One thing a player gives back on their sheet by hand ([`World::pc_mark`]),
+/// done to the character: the server's copy, or the one a phone keeps while
+/// it is away from the DM. Says what was done.
+pub fn mark(ch: &mut Character, hp_max: i32, action: &str, arg: &str) -> Result<String, String> {
+    let number = || arg.trim().parse::<i32>().ok().filter(|n| *n > 0).map(|n| n.min(9999));
+    match action {
+        "heal" => {
+            let n = number().ok_or("how many hit points?")?;
+            let before = ch.hp.current;
+            ch.hp.current = (before + n).min(hp_max.max(before));
+            if ch.hp.current == before {
+                return Err("no hit points regained".into());
+            }
+            ch.death_saves = Default::default();
+            if before <= 0 {
+                ch.conditions.retain(|c| c != "unconscious");
+            }
+            Ok(format!("regained {} hit points", ch.hp.current - before))
+        }
+        // they don't add up: the higher is kept (and may pass the hit point maximum)
+        "temp_hp" => {
+            let n = number().ok_or("how many temporary hit points?")?;
+            if n <= ch.hp.temp {
+                return Err(format!("you have {} temporary hit points already: they don't add up", ch.hp.temp));
+            }
+            ch.hp.temp = n;
+            Ok(format!("{n} temporary hit points"))
+        }
+        "slot_back" if arg.trim() == "pact" => {
+            ch.spells.pact_slots_used = ch.spells.pact_slots_used.checked_sub(1).ok_or("no pact slot is spent")?;
+            Ok("a pact slot back".into())
+        }
+        "slot_back" => {
+            let level = arg.trim().parse::<usize>().ok().filter(|l| (1..=9).contains(l)).ok_or("which slot?")?;
+            let used = ch.spells.slots_used.get_mut(level - 1).filter(|n| **n > 0).ok_or("no slot of that level is spent")?;
+            *used -= 1;
+            Ok(format!("a level {level} spell slot back"))
+        }
+        "use_back" => {
+            let name = arg.trim();
+            let used = ch.uses.get_mut(name).filter(|n| **n > 0).ok_or("no use of that is spent")?;
+            *used -= 1;
+            if *used == 0 {
+                ch.uses.remove(name);
+            }
+            Ok(format!("a use of {name} back"))
+        }
+        _ => Err(format!("unknown action '{action}'")),
+    }
+}
+
 /// What a player changed on their own sheet, for the DM's log.
 fn told(lib: &Library, old: &Character, new: &Character) -> Vec<String> {
     let mut out = Vec::new();
@@ -383,6 +441,10 @@ impl World {
         if old.level_ups == 0 {
             return Err("your DM hasn't given you a level to take".into());
         }
+        // an improvement not taken now would be lost
+        if improvement_due(&self.library, &old, pick) && pick.advancement.is_none() {
+            return Err("this level brings an ability score improvement: choose it (or a feat) with the level".into());
+        }
         let die = self.library.classes.get(&pick.class).map(|c| c.hit_die).unwrap_or(8);
         let roll = pick.roll.then(|| builder::roll_level_hit_points(die, &mut self.rng));
         let new = apply(&self.library, &old, pick, roll, requirements::may_break_rules(&self.campaign, &old))?;
@@ -403,6 +465,43 @@ impl World {
         Ok(ActionResult { text: format!("{name} {text}"), ..Default::default() })
     }
 
+    /// What a player gives back on their own sheet by hand (a potion someone
+    /// poured, a slot ticked by mistake): `heal` and `temp_hp` with a number,
+    /// `slot_back` with a level or "pact", `use_back` with a feature's name.
+    /// Kept to what the sheet allows, and told to the DM.
+    pub fn pc_mark(&mut self, id: &str, action: &str, arg: &str) -> Result<ActionResult, String> {
+        let old = self.campaign.character(id).ok_or("no such character")?.clone();
+        if old.is_dead() {
+            return Err("your character has died: talk to your DM".into());
+        }
+        let in_fight = self.pc_combatant(id);
+        let text = if let ("heal", Some(cid)) = (action, &in_fight) {
+            if self.hides_death_saves(id) && old.hp.current <= 0 {
+                return Err("you are at 0 hit points: ask your DM".into());
+            }
+            let n: i32 = arg.trim().parse().ok().filter(|n| *n > 0).ok_or("how many hit points?")?;
+            match self.heal(cid, n.min(9999)) {
+                0 => return Err("no hit points regained".into()),
+                got => format!("regained {got} hit points"),
+            }
+        } else {
+            if action == "heal" && self.hides_death_saves(id) && old.hp.current <= 0 {
+                return Err("you are at 0 hit points: ask your DM".into());
+            }
+            let hp_max = crate::sheet::derive(&old, &self.library).hp_max;
+            let mut ch = old.clone();
+            let text = mark(&mut ch, hp_max, action, arg)?;
+            if let Some(c) = self.campaign.character_mut(id) {
+                *c = ch;
+            }
+            self.sync_combatant_from_pc(id);
+            text
+        };
+        self.campaign.log(format!("{}'s player marked on the sheet: {text}", old.name));
+        self.touch();
+        Ok(ActionResult { text: format!("{} {text}", old.name), ..Default::default() })
+    }
+
     /// A player's changes to their own sheet: kept to what they may change
     /// ([`Character::apply_player_patch`]) and what the sheet allows, with a
     /// line in the DM's log.
@@ -421,11 +520,43 @@ impl World {
             ch.hp.current = old.hp.current;
         }
         let sheet = crate::sheet::derive(&ch, &self.library);
-        ch.hp.current = ch.hp.current.min(sheet.hp_max.max(old.hp.current));
+        // what is spent stays spent: hit points, slots, hit dice and uses come
+        // back by a rest, the DM, or the player's own hand in `pc_mark`
+        ch.hp.current = ch.hp.current.min(old.hp.current);
+        ch.hp.temp = ch.hp.temp.min(old.hp.temp);
+        // a death save marked stays marked: healing, or the DM, clears them
+        ch.death_saves.successes = ch.death_saves.successes.max(old.death_saves.successes);
+        ch.death_saves.failures = ch.death_saves.failures.max(old.death_saves.failures);
+        for (die, n) in &old.hp.hit_dice_used {
+            let now = ch.hp.hit_dice_used.entry(die.clone()).or_default();
+            *now = (*now).max(*n);
+        }
+        if ch.spells.slots_used.len() < old.spells.slots_used.len() {
+            ch.spells.slots_used.resize(old.spells.slots_used.len(), 0);
+        }
+        for (now, was) in ch.spells.slots_used.iter_mut().zip(&old.spells.slots_used) {
+            *now = (*now).max(*was);
+        }
+        ch.spells.pact_slots_used = ch.spells.pact_slots_used.max(old.spells.pact_slots_used);
+        for (name, n) in &old.uses {
+            let now = ch.uses.entry(name.clone()).or_default();
+            *now = (*now).max(*n);
+        }
         if ch.spells.prepared != old.spells.prepared {
             let can = crate::play::spells_available(&self.library, &ch, &sheet);
             ch.spells.prepared.retain(|p| can.contains(p) || old.spells.prepared.contains(p));
+            // no more leveled spells than they can prepare: the newest go first
+            let room: i32 = sheet.spellcasting.iter().filter_map(|b| b.prepared_max).sum();
+            let leveled = |p: &String| self.library.spells.get(p).is_some_and(|s| s.level > 0);
+            let mut over = ch.spells.prepared.iter().filter(|p| leveled(p)).count() as i32 - room.max(old.spells.prepared.iter().filter(|p| leveled(p)).count() as i32);
+            while over > 0 {
+                let Some(at) = ch.spells.prepared.iter().rposition(|p| leveled(p) && !old.spells.prepared.contains(p)) else { break };
+                ch.spells.prepared.remove(at);
+                over -= 1;
+            }
         }
+        // damage they marked themselves: a concentration save, as for any other
+        let lost = (old.hp.current + old.hp.temp) - (ch.hp.current + ch.hp.temp);
         let changes = told(&self.library, &old, &ch);
         for line in held {
             self.campaign.log(line);
@@ -438,6 +569,13 @@ impl World {
             *c = ch;
         }
         self.sync_combatant_from_pc(id);
+        if lost > 0 {
+            if let Some(cid) = self.pc_combatant(id) {
+                if let Some(note) = self.check_concentration(&cid, lost) {
+                    self.campaign.log(format!("{} took {lost} damage{note}", self.who_is(&cid)));
+                }
+            }
+        }
         self.touch();
         Ok(view)
     }

@@ -9,7 +9,7 @@ subclass_level = 2
 subclass_label = "Arcane Tradition"
 multiclass_prerequisite = "Intelligence 13"
 starting_equipment = ["quarterstaff or dagger", "component pouch or arcane focus", "scholar's pack or explorer's pack", "spellbook"]
-description = "A scholarly magic-user capable of manipulating the structures of reality."
+description = "A scholar of magic who learns spells from a spellbook and knows more of them than any other class."
 
 [skill_choices]
 count = 2
@@ -123,6 +123,7 @@ recharge = "long_rest"
 [[features]]
 name = "Spell Mastery"
 level = 18
+spell_choice = { count = 1, list = "wizard", level = 1 }
 description = '''
 At 18th level, you have achieved such mastery over certain spells that you can cast them at will. Choose a 1st-level wizard spell and a 2nd-level wizard spell that are in your spellbook. You can cast those spells at their lowest level without expending a spell slot when you have them prepared. If you want to cast either spell at a higher level, you must expend a spell slot as normal.
 
@@ -130,8 +131,15 @@ By spending 8 hours in study, you can exchange one or both of the spells you cho
 summary = "Choose one 1st-level and one 2nd-level wizard spell in your spellbook. You can cast them at their lowest level without expending a slot while you have them prepared. You can swap them by studying for 8 hours."
 
 [[features]]
+name = "Spell Mastery: 2nd Level"
+level = 18
+spell_choice = { count = 1, list = "wizard", level = 2 }
+description = "The 2nd-level wizard spell you chose for Spell Mastery. You can cast it at its lowest level without expending a spell slot when you have it prepared."
+
+[[features]]
 name = "Signature Spells"
 level = 20
+spell_choice = { count = 2, list = "wizard", level = 3 }
 description = '''
 When you reach 20th level, you gain mastery over two powerful spells and can cast them with little effort. Choose two 3rd-level wizard spells in your spellbook as your signature spells. You always have these spells prepared, they don't count against the number of spells you have prepared, and you can cast each of them once at 3rd level without expending a spell slot. When you do so, you can't do so again until you finish a short or long rest.
 

@@ -6,7 +6,7 @@
 
 use crate::app::DmApp;
 use crate::ui::editors;
-use crate::ui::spell_table;
+use crate::ui::entry_table;
 use crate::ui::theme::{self, section};
 use dnd_core::library::entry_to_toml;
 use dnd_core::{Entry, Kind};
@@ -16,8 +16,19 @@ use std::time::{Duration, Instant};
 
 const SAVE_DELAY: Duration = Duration::from_millis(900);
 
+/// The tabs of a creature.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum CreatureTab {
+    #[default]
+    Stats,
+    Lore,
+    Pictures,
+}
+
 #[derive(Default)]
 pub struct ContentState {
+    /// Pictures of creatures read in the list: which of each is shown.
+    pub list_picture: std::collections::BTreeMap<String, usize>,
     pub kind: Option<Kind>,
     pub filter: String,
     pub selected: Option<String>,
@@ -33,6 +44,8 @@ pub struct ContentState {
     pub new_name: String,
     pub new_id: String,
     pub show_toml: bool,
+    /// Which tab of the creature is open.
+    pub creature_tab: CreatureTab,
     pub confirm_delete: bool,
     /// The book new entries go in: a folder in `homebrew/Optional/`.
     pub book: String,
@@ -77,16 +90,27 @@ pub struct ContentState {
     pub new_open: bool,
     /// What the Spells list is filtered and sorted by.
     pub spells: dnd_core::spell_list::SpellFilter,
-    /// The spells opened in the list to read.
-    pub spell_open: std::collections::BTreeSet<String>,
-    /// The spell last edited: the list goes back to it.
-    pub spell_last: Option<String>,
-    pub spell_scroll: spell_table::Scroll,
+    /// What the other lists are filtered and sorted by: the one of the kind
+    /// that is open.
+    pub entries: crate::ui::entry_read::Filter,
+    /// The rows of the kind open, and of which state of the world.
+    rows: Option<(Kind, u64, Vec<entry_table::Row>)>,
+    /// The class a new subclass is for; empty when a class is made.
+    pub new_class: String,
+    /// What the Creatures list is filtered and sorted by.
+    pub beasts: dnd_core::creature_list::CreatureFilter,
+    /// The spells or creatures opened in the list to read.
+    pub list_open: std::collections::BTreeSet<String>,
+    /// The one last edited: the list goes back to it.
+    pub list_last: Option<String>,
+    pub list_scroll: entry_table::Scroll,
     /// This is the Creatures screen's own state, not the Content screen's.
     pub creatures: bool,
     /// The challenge rating a new creature starts at.
     pub new_cr: String,
     pub builder: crate::ui::creature_builder::BuilderState,
+    /// "Apply a template" on the creature open.
+    pub template: crate::ui::creature_template::TemplateState,
 }
 
 /// The boxes over the Spells list: one for each fact to filter by, and what
@@ -130,6 +154,60 @@ fn spell_filters(ui: &mut egui::Ui, f: &mut dnd_core::spell_list::SpellFilter, l
     }
     ui.horizontal(|ui| {
         ui.label(theme::muted(format!("{count} of {} spells", lib.spells.len())).small());
+        if f.is_on() && ui.small_button("Clear filters").clicked() {
+            f.clear();
+        }
+    });
+}
+
+/// The boxes over the Creatures list: type, challenge rating and sorting.
+fn creature_filters(ui: &mut egui::Ui, f: &mut dnd_core::creature_list::CreatureFilter, lib: &dnd_core::Library, count: usize) {
+    use dnd_core::creature_list::{cr_options, type_options, CreatureSort};
+    let width = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
+    let text = |picked: Option<String>, none: &str| match picked {
+        Some(t) => egui::RichText::new(t).color(theme::ORANGE),
+        None => egui::RichText::new(none),
+    };
+    ui.horizontal(|ui| {
+        let r = theme::short_combo(ui, "creature_type", text(f.kind.clone(), "Type"), width, |ui| {
+            ui.selectable_value(&mut f.kind, None, "Any");
+            for t in type_options(lib.creatures.values()) {
+                ui.selectable_value(&mut f.kind, Some(t.clone()), t);
+            }
+        });
+        r.response.on_hover_text("Show only creatures of this type");
+        theme::short_combo(ui, "creature_sort", format!("Sort: {}", f.sort.map_or("Name", |s| s.label())), width, |ui| {
+            ui.selectable_value(&mut f.sort, None, "Name");
+            for s in CreatureSort::ALL {
+                ui.selectable_value(&mut f.sort, Some(s), s.label());
+            }
+        });
+    });
+    ui.horizontal(|ui| {
+        for low in [true, false] {
+            let picked = if low { f.cr_from() } else { f.cr_to() }.map(str::to_string);
+            let word = if low { "CR from" } else { "CR to" };
+            let mut set = None;
+            let r = theme::short_combo(ui, ("creature_cr", low), text(picked.as_ref().map(|c| format!("{word} {c}")), word), width, |ui| {
+                if ui.selectable_label(picked.is_none(), "Any").clicked() {
+                    set = Some(None);
+                }
+                for c in cr_options(lib.creatures.values()) {
+                    if ui.selectable_label(picked.as_ref() == Some(&c), &c).clicked() {
+                        set = Some(Some(c));
+                    }
+                }
+            });
+            r.response.on_hover_text(if low { "The lowest challenge rating to show" } else { "The highest challenge rating to show" });
+            match (set, low) {
+                (Some(c), true) => f.set_cr_from(c),
+                (Some(c), false) => f.set_cr_to(c),
+                _ => {}
+            }
+        }
+    });
+    ui.horizontal(|ui| {
+        ui.label(theme::muted(format!("{count} of {} creatures", lib.creatures.len())).small());
         if f.is_on() && ui.small_button("Clear filters").clicked() {
             f.clear();
         }
@@ -406,6 +484,11 @@ pub fn create_in_book(app: &mut DmApp, book: &str, kind: Kind, name: &str, id: &
 pub fn open_entry(app: &mut DmApp, kind: Kind, id: &str) {
     let creature = kind == Kind::Creature;
     let open = |app: &mut DmApp| {
+        // the entry shows, not a tab that was open over the kinds
+        app.content.rules = false;
+        app.content.tokens = false;
+        app.content.review_open = false;
+        app.content.conditions_open = false;
         app.content.kind = Some(kind);
         select(app, kind, id);
     };
@@ -564,7 +647,7 @@ fn close_entry(app: &mut DmApp) -> bool {
         return false;
     }
     let c = &mut app.content;
-    c.spell_last = c.selected.take();
+    c.list_last = c.selected.take();
     c.draft = None;
     c.saved = None;
     c.prev = None;
@@ -572,6 +655,31 @@ fn close_entry(app: &mut DmApp) -> bool {
     c.confirm_delete = false;
     c.info.clear();
     true
+}
+
+/// Open a creature on the Creatures screen, on one of its tabs; or its
+/// list, with none. What was open is saved first: when it can't be, it stays
+/// open with the error over it, and this returns false.
+pub(crate) fn open_creature(app: &mut DmApp, to: Option<(&str, CreatureTab)>) -> bool {
+    let mut done = false;
+    other_screen(app, |app| {
+        app.content.error.clear();
+        flush(app);
+        done = app.content.error.is_empty();
+        match to {
+            _ if !done => {}
+            Some((id, tab)) => {
+                app.content.kind = Some(Kind::Creature);
+                select(app, Kind::Creature, id);
+                app.content.creature_tab = tab;
+                app.content.show_toml = false;
+            }
+            None => {
+                close_entry(app);
+            }
+        }
+    });
+    done
 }
 
 /// A spell opened in the list, as the player app shows it: its picture,
@@ -589,35 +697,136 @@ fn read_spell(ui: &mut egui::Ui, lib: &dnd_core::Library, pictures: &mut crate::
     dnd_mapview::read::spell(ui, s, &who.join(", "));
 }
 
-/// The spells that pass the boxes and the search, in order.
-fn spell_rows(app: &DmApp) -> Vec<spell_table::Row> {
+/// A creature opened in the list: its stat block, its lore, or its pictures
+/// when it has any. Returns what was clicked in the lore.
+fn read_creature(ui: &mut egui::Ui, lib: &dnd_core::Library, pictures: &mut crate::ui::tarot::Textures, pick: &mut usize, id: &str) -> Option<crate::ui::creature_lore::Act> {
+    let c = lib.creatures.get(id)?;
+    let key = egui::Id::new(("creature_list_tab", id));
+    let mut tab: CreatureTab = ui.data(|d| d.get_temp(key)).unwrap_or_default();
+    let pics: Vec<&String> = std::iter::once(&c.picture).chain(&c.alt_pictures).filter(|p| !p.is_empty()).collect();
+    let shows = !pics.is_empty() || !c.model.is_none();
+    creature_tabs(ui, &mut tab, shows);
+    ui.data_mut(|d| d.insert_temp(key, tab));
+    match tab {
+        CreatureTab::Lore => return crate::ui::creature_lore::read(ui, c, lib).1,
+        CreatureTab::Pictures if shows => {
+            let dir = lib.source_of(Kind::Creature, id).and_then(|p| p.parent()).map(Path::to_path_buf).unwrap_or_default();
+            let files: Vec<PathBuf> = pics.iter().map(|p| dir.join(p)).collect();
+            big_picture(ui, pictures, &files, pick);
+            if files.len() > 1 {
+                picture_names(ui, &files, pick);
+            }
+            if !c.model.is_none() {
+                ui.label(theme::muted("It has a 3D model too: press Edit to see and turn it."));
+            }
+        }
+        _ => crate::ui::stat_block::read(ui, c, lib),
+    }
+    None
+}
+
+/// The tabs over a creature.
+fn creature_tabs(ui: &mut egui::Ui, tab: &mut CreatureTab, pictures: bool) {
+    ui.horizontal_wrapped(|ui| {
+        ui.selectable_value(tab, CreatureTab::Stats, "Stat block");
+        ui.selectable_value(tab, CreatureTab::Lore, "Lore").on_hover_text("Its history and ways: yours, and what your books tell. Only you see it");
+        if pictures {
+            ui.selectable_value(tab, CreatureTab::Pictures, "Pictures & 3D").on_hover_text("Its pictures, to show to the players, and its 3D model");
+        }
+    });
+}
+
+/// The picture picked, as big as there is room for.
+fn big_picture(ui: &mut egui::Ui, textures: &mut crate::ui::tarot::Textures, pics: &[PathBuf], pick: &mut usize) {
+    *pick = (*pick).min(pics.len().saturating_sub(1));
+    let Some(p) = pics.get(*pick) else { return };
+    match textures.get(ui.ctx(), p) {
+        Some(tex) => {
+            let size = tex.size_vec2();
+            let fit = (ui.available_width().min(460.0) / size.x).min(480.0 / size.y).min(1.0);
+            ui.add(egui::Image::new(&tex).fit_to_exact_size(size * fit).corner_radius(8.0));
+        }
+        None => {
+            ui.colored_label(theme::BAD, format!("No picture at {}", p.display()));
+        }
+    }
+}
+
+/// The pictures by name, to pick one.
+fn picture_names(ui: &mut egui::Ui, pics: &[PathBuf], pick: &mut usize) {
+    ui.horizontal_wrapped(|ui| {
+        for (i, p) in pics.iter().enumerate() {
+            let label = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+            if ui.selectable_label(i == *pick, label).clicked() {
+                *pick = i;
+            }
+        }
+    });
+}
+
+/// The rows of a kind without boxes of its own, made again when anything in
+/// the world changed.
+fn entry_rows(app: &mut DmApp, kind: Kind) -> &[entry_table::Row] {
+    let w = app.world.read().unwrap();
+    if !matches!(&app.content.rows, Some((k, at, _)) if *k == kind && *at == w.revision) {
+        let dir = homebrew_dir(app);
+        let rows = crate::ui::entry_read::rows(&w.library, kind, |id| {
+            let src = w.library.source_of(kind, id).or_else(|| w.library.source_of(Kind::Subclass, id));
+            src.is_some_and(|p| p.starts_with(&dir))
+        });
+        app.content.rows = Some((kind, w.revision, rows));
+    }
+    app.content.rows.as_ref().map(|r| r.2.as_slice()).unwrap_or_default()
+}
+
+/// The spells or creatures that pass the boxes and the search, in order.
+fn list_rows(app: &mut DmApp, kind: Kind) -> Vec<entry_table::Row> {
+    if !matches!(kind, Kind::Spell | Kind::Creature) {
+        let (filter, typed) = (app.content.entries.clone(), app.content.filter.clone());
+        return filter.apply(entry_rows(app, kind), &typed);
+    }
     let w = app.world.read().unwrap();
     let filter = app.content.filter.to_lowercase();
+    let found = |name: &str, id: &str| filter.is_empty() || name.to_lowercase().contains(&filter) || id.contains(&filter);
+    let homebrew = homebrew_dir(app);
+    let homebrew = |id: &str| w.library.source_of(kind, id).is_some_and(|p| p.starts_with(&homebrew));
+    if kind == Kind::Creature {
+        return app.content.beasts.apply(w.library.creatures.values().filter(|c| found(&c.name, &c.id))).into_iter().map(|(g, c)| entry_table::Row::creature(c, g, homebrew(&c.id))).collect();
+    }
     app.content
         .spells
-        .apply(w.library.spells.values())
+        .apply(w.library.spells.values().filter(|s| found(&s.name, &s.id)))
         .into_iter()
-        .filter(|(_, s)| filter.is_empty() || s.name.to_lowercase().contains(&filter) || s.id.contains(&filter))
-        .map(|(g, s)| spell_table::Row::new(s, g, w.library.source_of(Kind::Spell, &s.id).is_some_and(|p| in_homebrew(app, p))))
+        .map(|(g, s)| entry_table::Row::spell(s, g, homebrew(&s.id)))
         .collect()
 }
 
 pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
-    let kind = app.content.kind.unwrap_or(Kind::Species);
+    let kind = match app.content.kind.unwrap_or(Kind::Species) {
+        // they are listed under their classes
+        Kind::Subclass if app.content.selected.is_none() => Kind::Class,
+        k => k,
+    };
     app.content.kind = Some(kind);
 
     // kind tabs
     let creatures = app.content.creatures;
     let tabs = |app: &mut DmApp, ui: &mut egui::Ui| {
-        for k in Kind::ALL.into_iter().filter(|k| *k != Kind::Creature) {
+        for k in Kind::ALL.into_iter().filter(|k| !matches!(k, Kind::Creature | Kind::Subclass)) {
             // the rules have their own tab
             let n = if k == Kind::Extra { dnd_core::rule_book::count(&app.world.read().unwrap().library).1 } else { app.world.read().unwrap().library.count(k) };
-            let selected = kind == k && !app.content.tokens && !app.content.rules && !app.content.review_open && !app.content.conditions_open;
+            let here = kind == k || (kind == Kind::Subclass && k == Kind::Class);
+            let selected = here && !app.content.tokens && !app.content.rules && !app.content.review_open && !app.content.conditions_open;
             let text = egui::RichText::new(format!("{}  {n}", k.label())).color(if selected { egui::Color32::BLACK } else { theme::TEXT });
             if ui.add(egui::Button::new(text).fill(if selected { theme::ORANGE } else { theme::CARD_HI })).clicked() && !selected {
                 flush(app);
                 app.content.tokens = false;
                 app.content.rules = false;
+                if app.content.kind != Some(k) {
+                    app.content.entries = Default::default();
+                    app.content.list_open.clear();
+                    app.content.list_last = None;
+                }
                 app.content.kind = Some(k);
                 app.content.review_open = false;
                 app.content.conditions_open = false;
@@ -628,7 +837,10 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
             }
         }
         // the rules to read: list extras tagged as rules
-        let n = dnd_core::rule_book::count(&app.world.read().unwrap().library).0;
+        let n = {
+            let w = app.world.read().unwrap();
+            dnd_core::rule_book::count(&w.library).0 - w.library.extras.values().filter(|x| dnd_core::rule_book::is_guide(x)).count()
+        };
         let on = app.content.rules;
         let text = egui::RichText::new(format!("Rules  {n}")).color(if on { egui::Color32::BLACK } else { theme::TEXT });
         if ui.add(egui::Button::new(text).fill(if on { theme::ORANGE } else { theme::CARD_HI })).on_hover_text("The SRD's rules, and a book's, to read and search").clicked() && !on {
@@ -723,7 +935,9 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
         // pushing it out of a short window
         egui::TopBottomPanel::bottom("content_new").frame(egui::Frame::new().fill(theme::BG)).show_separator_line(false).show_inside(ui, |ui| {
             ui.separator();
-            let one = one_name(kind);
+            // on the classes' list a subclass can be made too
+            let classes = matches!(kind, Kind::Class | Kind::Subclass);
+            let (kind, one) = if classes { (Kind::Class, "class or subclass") } else { (kind, one_name(kind)) };
             if short {
                 // folded away, so the list keeps some room
                 let open = app.content.new_open;
@@ -768,6 +982,19 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
             });
             ui.add(crate::ui::theme::line_edit(&mut app.content.new_name).hint_text("Name").desired_width(f32::INFINITY));
             ui.add(crate::ui::theme::line_edit(&mut app.content.new_id).hint_text("id (auto from name)").desired_width(f32::INFINITY));
+            if classes {
+                let classes = app.world.read().unwrap().library.list(Kind::Class);
+                ui.horizontal(|ui| {
+                    ui.label("It is");
+                    let name = classes.iter().find(|(id, _)| *id == app.content.new_class).map(|(_, n)| format!("a subclass of {n}"));
+                    theme::short_combo(ui, "new_class", name.unwrap_or_else(|| "a class".into()), ui.available_width(), |ui| {
+                        ui.selectable_value(&mut app.content.new_class, String::new(), "a class");
+                        for (id, n) in &classes {
+                            ui.selectable_value(&mut app.content.new_class, id.clone(), format!("a subclass of {n}"));
+                        }
+                    });
+                });
+            }
             if creatures {
                 if app.content.new_cr.is_empty() {
                     app.content.new_cr = "1".into();
@@ -779,6 +1006,8 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
             }
             if ui.add_enabled(!app.content.book.is_empty(), theme::primary("➕ Create")).clicked() && !app.content.new_name.trim().is_empty() {
                 let (book, name, id) = (app.content.book.clone(), app.content.new_name.clone(), app.content.new_id.clone());
+                let of = Some(app.content.new_class.clone()).filter(|c| classes && !c.is_empty());
+                let kind = if of.is_some() { Kind::Subclass } else { kind };
                 match create_in_book(app, &book, kind, &name, &id) {
                     Ok(path) => {
                         app.content.new_name.clear();
@@ -787,100 +1016,103 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
                         if let (true, Some(Entry::Creature(c))) = (creatures, app.content.draft.as_mut()) {
                             dnd_core::creature_numbers::start(c, &app.content.new_cr, book.as_ref());
                         }
+                        if let (Some(of), Some(Entry::Subclass(s))) = (of, app.content.draft.as_mut()) {
+                            s.class = of;
+                        }
                         app.content.info = format!("Created {}", path.display());
                     }
                     Err(e) => app.content.error = e,
                 }
             }
         });
-        // spells are listed in the large space; only their filters are here
-        if kind == Kind::Spell {
-            let before = app.content.spells.clone();
-            let count = spell_rows(app).len();
+        // the entries are listed in the large space; only their filters are here
+        let before = (app.content.spells.clone(), app.content.beasts.clone(), app.content.entries.clone());
+        let shown = if kind == Kind::Subclass { Kind::Class } else { kind };
+        let count = list_rows(app, shown).len();
+        if matches!(kind, Kind::Spell | Kind::Creature) {
             let world = app.world.clone();
-            theme::edge_scroll(ui, egui::ScrollArea::vertical().id_salt("spell_filters"), |ui| {
-                spell_filters(ui, &mut app.content.spells, &world.read().unwrap().library, count);
-            });
-            if searched || app.content.spells != before {
-                // an open spell gives way to the list just asked for
-                if app.content.selected.is_none() || close_entry(app) {
-                    app.content.spell_scroll = spell_table::Scroll::Top;
+            theme::edge_scroll(ui, egui::ScrollArea::vertical().id_salt("list_filters"), |ui| {
+                let lib = &world.read().unwrap().library;
+                if creatures {
+                    creature_filters(ui, &mut app.content.beasts, lib, count);
+                } else {
+                    spell_filters(ui, &mut app.content.spells, lib, count);
                 }
-            }
-            return;
+            });
+        } else {
+            entry_rows(app, shown);
+            let c = &mut app.content;
+            let (f, rows) = (&mut c.entries, c.rows.as_ref().map(|r| r.2.as_slice()).unwrap_or_default());
+            theme::edge_scroll(ui, egui::ScrollArea::vertical().id_salt("list_filters"), |ui| crate::ui::entry_read::filters(ui, f, shown, rows, count));
         }
-        let filter = app.content.filter.to_lowercase();
-        let (list, hb): (Vec<(String, String)>, Vec<bool>) = {
-            let w = app.world.read().unwrap();
-            let mut list = w.library.list(kind);
-            list.retain(|(id, name)| filter.is_empty() || name.to_lowercase().contains(&filter) || id.contains(&filter));
-            // the rules are on their own tab
-            if kind == Kind::Extra {
-                list.retain(|(id, _)| !w.library.extras.get(id).is_some_and(dnd_core::rule_book::is_rule));
+        if searched || (&app.content.spells, &app.content.beasts, &app.content.entries) != (&before.0, &before.1, &before.2) {
+            // an open entry gives way to the list just asked for
+            if app.content.selected.is_none() || close_entry(app) {
+                app.content.list_scroll = entry_table::Scroll::Top;
             }
-            let hb = list.iter().map(|(id, _)| w.library.source_of(kind, id).map(|p| in_homebrew(app, p)).unwrap_or(false)).collect();
-            (list, hb)
-        };
-        let mut to_select: Option<String> = None;
-        let world = app.world.clone();
-        let world = world.read().unwrap();
-        theme::edge_scroll(ui, egui::ScrollArea::vertical(), |ui| {
-            if list.is_empty() {
-                ui.label(theme::muted("Nothing matches."));
-            }
-            for ((id, name), is_hb) in list.iter().zip(hb) {
-                let sel = app.content.selected.as_deref() == Some(id.as_str());
-                ui.horizontal(|ui| {
-                    if crate::ui::theme::chip(ui, sel, name).on_hover_text(id).clicked() {
-                        to_select = Some(id.clone());
-                    }
-                    if is_hb {
-                        ui.label(theme::accent("⏺").small()).on_hover_text("homebrew");
-                    }
-                    if let Some(c) = world.library.creatures.get(id).filter(|_| creatures) {
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.label(theme::muted(format!("CR {}", c.cr)).small()));
-                    }
-                });
-            }
-        });
-        drop(world);
-        if let Some(id) = to_select {
-            select(app, kind, &id);
         }
     });
 
     egui::CentralPanel::default().show_inside(ui, |ui| {
-        if kind == Kind::Spell {
-            let id = app.content.selected.clone().unwrap_or_default();
-            if !id.is_empty() && ui.button("◀ Back to spells").clicked() && close_entry(app) {
-                app.content.spell_scroll = spell_table::Scroll::ToLast;
-                // opened in the list too, so what was changed can be read
-                app.content.spell_open.insert(id);
-            }
-            if app.content.selected.is_none() {
-                if !app.content.error.is_empty() {
-                    ui.colored_label(theme::BAD, &app.content.error);
-                } else if !app.content.info.is_empty() {
-                    ui.label(theme::muted(&app.content.info).small());
+        let id = app.content.selected.clone().unwrap_or_default();
+        // where a link in a text was followed from, beside the way to the list
+        let from = creatures.then(|| app.jumps.way_back(app.content.selected.as_deref()).map(str::to_string)).flatten();
+        let mut to_list = false;
+        if !id.is_empty() {
+            ui.horizontal_wrapped(|ui| {
+                if let Some(from) = from {
+                    app.jumps.back |= ui.button(format!("◀ {from}")).on_hover_text("Back to where you clicked its name").clicked();
                 }
-                let rows = spell_rows(app);
-                let world = app.world.clone();
-                let c = &mut app.content;
-                let edit = spell_table::show(ui, &rows, &mut c.spell_open, c.spell_last.as_deref(), &mut c.spell_scroll, |ui, id| read_spell(ui, &world.read().unwrap().library, &mut c.pictures, id));
-                if let Some(id) = edit {
-                    select(app, kind, &id);
-                }
+                to_list = ui.button(format!("◀ Back to {}", if kind == Kind::Subclass { "classes".into() } else { kind.label().to_lowercase() })).clicked();
+            });
+        }
+        if to_list && close_entry(app) {
+            app.content.list_scroll = entry_table::Scroll::ToLast;
+            // opened in the list too, so what was changed can be read: a
+            // subclass is under its class
+            let class = app.world.read().unwrap().library.subclasses.get(&id).filter(|_| kind == Kind::Subclass).map(|s| s.class.clone());
+            let row = class.unwrap_or(id);
+            app.content.list_last = Some(row.clone());
+            app.content.list_open.insert(row);
+            if kind == Kind::Subclass {
                 return;
             }
         }
-        let Some(id) = app.content.selected.clone() else {
-            ui.add_space(20.0);
-            ui.vertical_centered(|ui| {
-                ui.label(egui::RichText::new("Pick an entry on the left, or create a new one.").size(16.0));
-                ui.label(theme::muted("Every change is saved to a TOML file automatically. Base content is never modified: your edits become overrides in the homebrew pack."));
+        if app.content.selected.is_none() {
+            if !app.content.error.is_empty() {
+                ui.colored_label(theme::BAD, &app.content.error);
+            } else if !app.content.info.is_empty() {
+                ui.label(theme::muted(&app.content.info).small());
+            }
+            let rows = list_rows(app, kind);
+            let look = crate::ui::entry_read::look(kind);
+            let typed = app.content.filter.clone();
+            let mut subclass = None;
+            let world = app.world.clone();
+            let (c, jumps) = (&mut app.content, &mut app.jumps);
+            let edit = entry_table::show(ui, look, &rows, &mut c.list_open, c.list_last.as_deref(), &mut c.list_scroll, |ui, id| {
+                let lib = &world.read().unwrap().library;
+                if creatures {
+                    if let Some(act) = read_creature(ui, lib, &mut c.pictures, c.list_picture.entry(id.to_string()).or_default(), id) {
+                        let reading = lib.creatures.get(id).map(|c| c.name.clone()).unwrap_or_default();
+                        jumps.clicked(id, reading, act);
+                    }
+                } else if kind == Kind::Spell {
+                    read_spell(ui, lib, &mut c.pictures, id);
+                } else if let Some(s) = crate::ui::entry_read::read(ui, lib, &mut c.pictures, kind, id, &typed) {
+                    subclass = Some(s);
+                }
             });
+            let lost = edit.as_deref().and_then(|id| id.strip_prefix(crate::ui::entry_read::LOST)).map(str::to_string);
+            if let Some(s) = subclass.or(lost) {
+                app.content.kind = Some(Kind::Subclass);
+                select(app, Kind::Subclass, &s);
+            } else if let Some(id) = edit {
+                select(app, kind, &id);
+            }
             return;
-        };
+        }
+        let Some(id) = app.content.selected.clone() else { return };
         if app.content.draft.is_none() {
             select(app, kind, &id);
         }
@@ -911,7 +1143,16 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
         };
 
         // in a narrow window the buttons get a row of their own
-        let narrow = ui.available_width() < if matches!(app.content.draft, Some(Entry::Item(_))) { 1100.0 } else { 640.0 };
+        let narrow = ui.available_width()
+            < match app.content.draft {
+                Some(Entry::Item(_)) => 1100.0,
+                // its buttons, beside a name of any length
+                Some(Entry::Creature(ref c)) => {
+                    let wide = |text: &str, size: f32| ui.painter().layout_no_wrap(text.to_string(), egui::FontId::proportional(size), theme::ORANGE).size().x;
+                    wide(&c.name, 20.0) + wide(&format!("id: {id}"), 14.0) + if is_hb { 740.0 } else { 540.0 }
+                }
+                _ => 640.0,
+            };
         let buttons = |app: &mut DmApp, ui: &mut egui::Ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if app.content.confirm_delete {
@@ -975,6 +1216,10 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
                         }
                     }
                 }
+                if matches!(app.content.draft, Some(Entry::Creature(_))) && ui.button("Apply a template").on_hover_text("Make another creature from this one: a set of changes from your homebrew's templates").clicked() {
+                    app.content.template.toggle(&id);
+                    app.content.creature_tab = CreatureTab::Stats;
+                }
                 if ui.button("Duplicate").clicked() {
                     if let Some(e) = app.content.draft.clone() {
                         let mut n = 2;
@@ -984,7 +1229,7 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
                             n += 1;
                             new_id = format!("{base}_{n}");
                         }
-                        let copy = with_id(e, &new_id);
+                        let copy = with_id(if let Entry::Creature(c) = &e { Entry::Creature(dnd_core::creature_templates::own(c)) } else { e }, &new_id);
                         let path = homebrew_dir(app).join(kind.folder()).join(format!("{new_id}.toml"));
                         if let Err(err) = write_entry(&path, &copy) {
                             app.content.error = err.to_string();
@@ -1003,7 +1248,7 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
             if is_hb {
                 ui.label(theme::accent("homebrew").small());
             } else {
-                ui.label(theme::muted("base pack (edits become a homebrew override)").small());
+                ui.label(theme::muted("base pack").small()).on_hover_text("Edits become a homebrew override: the base pack's own file stays as it is");
             }
             if !narrow {
                 buttons(app, ui);
@@ -1025,21 +1270,73 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
         let showing = app.world.read().unwrap().shown.as_ref().map(|s| s.title.clone());
         let mut show_req: Option<Option<(String, PathBuf)>> = None;
         let dir: Option<PathBuf> = src.as_ref().and_then(|p| p.parent()).map(Path::to_path_buf);
+        if app.content.draft.as_ref().is_some_and(|e| e.kind() == Kind::Creature) && !app.content.show_toml {
+            creature_tabs(ui, &mut app.content.creature_tab, true);
+            ui.add_space(4.0);
+        }
+        // a class's subclasses are a click away while it is changed
+        if let Some(Entry::Class(k)) = &app.content.draft {
+            let mut subs: Vec<(String, String)> = lib_snapshot.subclasses_of(&k.id).iter().map(|s| (s.id.clone(), s.name.clone())).collect();
+            subs.sort_by_key(|s| s.1.to_lowercase());
+            let mut open = None;
+            if !subs.is_empty() {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(theme::accent("Subclasses"));
+                    for (id, name) in &subs {
+                        if ui.small_button(name).on_hover_text("Change this subclass").clicked() {
+                            open = Some(id.clone());
+                        }
+                    }
+                });
+                ui.add_space(4.0);
+            }
+            if let Some(s) = open {
+                flush(app);
+                if app.content.error.is_empty() {
+                    app.content.kind = Some(Kind::Subclass);
+                    select(app, Kind::Subclass, &s);
+                }
+                return;
+            }
+        }
+        let mut from_template: Option<dnd_core::Creature> = None;
         // each entry keeps its own place, so a new one opens at its top
-        crate::ui::theme::edge_scroll(ui, egui::ScrollArea::vertical().id_salt(("entry", &id)), |ui| {
+        crate::ui::theme::edge_scroll(ui, egui::ScrollArea::vertical().id_salt(("entry", &id, app.content.creature_tab)), |ui| {
             let c = &mut app.content;
+            if let (Some(Entry::Creature(cr)), false, true) = (c.draft.as_mut(), c.show_toml, c.creature_tab == CreatureTab::Lore) {
+                if let Some(act) = crate::ui::creature_lore::show(ui, cr, &lib_snapshot) {
+                    app.jumps.clicked(&id, String::new(), act);
+                }
+                return;
+            }
+            if matches!(c.draft, Some(Entry::Creature(_))) && !c.show_toml && c.creature_tab == CreatureTab::Pictures {
+                section(ui, "Pictures");
+                if let Some(draft) = c.draft.as_mut() {
+                    picture_area(ui, draft, dir.as_deref(), &mut c.pictures, &mut c.picture, &mut c.pic_slot, &showing, &mut show_req);
+                }
+                if let Some(Entry::Creature(cr)) = c.draft.as_mut() {
+                    let path = dir.as_deref().and_then(|d| cr.model.path(d));
+                    section(ui, "3D model");
+                    c.model.show(ui, path.as_deref(), &mut cr.model);
+                    ui.label(theme::muted(if cr.model.is_none() { "Drop an STL file on this window to give it a 3D model." } else { "Drop another STL file on this window to change it." }));
+                }
+                return;
+            }
+            if let (Some(Entry::Creature(cr)), false, true) = (c.draft.as_ref(), c.show_toml, c.template.open_for(&id)) {
+                from_template = crate::ui::creature_template::show(ui, &mut c.template, cr, &lib_snapshot);
+                return;
+            }
             // a creature: its stat block to read, the builder, then the fields
             if let (Some(Entry::Creature(cr)), false) = (c.draft.as_mut(), c.show_toml) {
                 crate::ui::stat_block::show(ui, cr, &lib_snapshot);
-                let path = dir.as_deref().and_then(|d| cr.model.path(d));
-                section(ui, "3D model");
-                c.model.show(ui, path.as_deref(), &mut cr.model);
-                ui.label(theme::muted(if cr.model.is_none() { "Drop an STL file on this window to give it a 3D model." } else { "Drop another STL file on this window to change it." }));
                 crate::ui::creature_builder::show(ui, &mut c.builder, cr, &lib_snapshot);
                 ui.separator();
             }
             if let Some(draft) = c.draft.as_mut() {
-                picture_area(ui, draft, dir.as_deref(), &mut c.pictures, &mut c.picture, &mut c.pic_slot, &showing, &mut show_req);
+                // a creature's are on their own tab
+                if draft.kind() != Kind::Creature || c.show_toml {
+                    picture_area(ui, draft, dir.as_deref(), &mut c.pictures, &mut c.picture, &mut c.pic_slot, &showing, &mut show_req);
+                }
 
                 if !c.show_toml {
                     if !draft.audio().is_empty() {
@@ -1064,6 +1361,10 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
                 }
             }
         });
+        if let Some(made) = from_template {
+            keep_made(app, made, dir.as_deref());
+            return;
+        }
         if let Some(req) = show_req {
             app.world.write().unwrap().show_picture(req);
         }
@@ -1186,11 +1487,13 @@ fn drop_picture(app: &mut DmApp, kind: Kind, id: &str, file: &Path) {
         (Slot::NewAlt, Entry::Creature(c)) => {
             c.alt_pictures.push(name.clone());
             app.content.picture = c.alt_pictures.len() + usize::from(!c.picture.is_empty()) - 1;
+            app.content.creature_tab = CreatureTab::Pictures;
         }
         (Slot::ExtraEntry(i), Entry::Extra(x)) if i < x.entries.len() => x.entries[i].picture = name.clone(),
         _ => {
             *draft.picture_mut() = name.clone();
             app.content.picture = 0;
+            app.content.creature_tab = CreatureTab::Pictures;
         }
     }
     app.content.draft = Some(draft);
@@ -1220,6 +1523,7 @@ fn drop_model(app: &mut DmApp, kind: Kind, id: &str, file: &Path) {
     };
     let saved = dir.join(&cr.model.file);
     app.content.draft = Some(Entry::Creature(cr));
+    app.content.creature_tab = CreatureTab::Pictures;
     flush(app);
     app.content.prev = app.content.draft.clone();
     if app.content.error.is_empty() {
@@ -1331,6 +1635,35 @@ fn extra_at_table(ui: &mut egui::Ui, c: &mut ContentState, x: &dnd_core::model::
             });
         });
     });
+}
+
+/// Keep a creature made with a template: a file of its own in the homebrew
+/// folder. Pictures, sounds and a model stay with the first one, unless they
+/// are in the same folder.
+fn keep_made(app: &mut DmApp, mut c: dnd_core::Creature, from: Option<&Path>) {
+    let dir = homebrew_dir(app).join(Kind::Creature.folder());
+    if from != Some(dir.as_path()) {
+        (c.picture, c.alt_pictures, c.audio, c.model) = Default::default();
+    }
+    if c.id.is_empty() {
+        app.content.error = "It needs a name".into();
+        return;
+    }
+    let base = c.id.clone();
+    let mut n = 2;
+    while app.world.read().unwrap().library.get(Kind::Creature, &c.id).is_some() {
+        c.id = format!("{base}_{n}");
+        n += 1;
+    }
+    let (id, name) = (c.id.clone(), c.name.clone());
+    if let Err(e) = write_entry(&dir.join(format!("{id}.toml")), &Entry::Creature(c)) {
+        app.content.error = e.to_string();
+        return;
+    }
+    app.world.write().unwrap().reload_content();
+    app.content.template.open = false;
+    select(app, Kind::Creature, &id);
+    app.set_status(format!("Made {name}"), false);
 }
 
 fn with_id(e: Entry, id: &str) -> Entry {

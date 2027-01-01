@@ -16,7 +16,7 @@
 //! change = "+1d6x5"        # degrees Fahrenheit from the normal
 //! [[wind]]
 //! roll = [1, 20]
-//! wind = "light"           # none | light | strong
+//! wind = "light"           # none | light | moderate | strong
 //! [[precipitation]]
 //! roll = [1, 20]
 //! precipitation = "none"   # none | light | heavy
@@ -45,7 +45,7 @@ pub const TABLE_FILE: &str = "weather.toml";
 /// At or below this (°F) it snows instead of raining.
 pub const FREEZING: i32 = 32;
 
-pub const WINDS: [&str; 3] = ["none", "light", "strong"];
+pub const WINDS: [&str; 4] = ["none", "light", "moderate", "strong"];
 pub const PRECIPITATION: [&str; 3] = ["none", "light", "heavy"];
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -212,6 +212,7 @@ impl Weather {
         let mut parts = vec![format!("{} °F", self.temperature)];
         match self.wind.as_str() {
             "light" => parts.push("light wind".into()),
+            "moderate" => parts.push("moderate wind".into()),
             "strong" => parts.push(if self.desert { "sandstorm".into() } else { "strong wind".into() }),
             _ => parts.push("still".into()),
         }
@@ -235,6 +236,30 @@ impl Effect {
             && (!self.rain || w.rains())
             && (!self.desert || w.desert)
             && (!self.altitude || w.altitude)
+    }
+
+    /// When it happens: "0 °F or colder", "strong wind, in a desert".
+    pub fn when(&self) -> String {
+        let mut v = Vec::new();
+        if let Some(t) = self.cold_at {
+            v.push(format!("{t} °F or colder"));
+        }
+        if let Some(t) = self.heat_at {
+            v.push(format!("{t} °F or hotter"));
+        }
+        if !self.wind.is_empty() {
+            v.push(format!("{} wind", self.wind));
+        }
+        if !self.precipitation.is_empty() {
+            v.push(format!("{} {}", self.precipitation, if self.rain { "rain" } else { "rain or snow" }));
+        }
+        if self.desert {
+            v.push("in a desert".into());
+        }
+        if self.altitude {
+            v.push("at high altitude".into());
+        }
+        v.join(", ")
     }
 
     /// The DC of the save at the end of hour `hour` (1 for the first).
@@ -295,6 +320,17 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_effect_says_when_it_happens() {
+        let e = Effect { cold_at: Some(-5), ..Default::default() };
+        assert_eq!(e.when(), "-5 °F or colder");
+        let e = Effect { wind: "strong".into(), desert: true, ..Default::default() };
+        assert_eq!(e.when(), "strong wind, in a desert");
+        let e = Effect { precipitation: "heavy".into(), ..Default::default() };
+        assert_eq!(e.when(), "heavy rain or snow");
+        assert_eq!(Effect::default().when(), "");
+    }
 
     const FILE: &str = r#"
 name = "Made up"

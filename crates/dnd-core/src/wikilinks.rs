@@ -81,6 +81,10 @@ pub enum Target {
     Audio(String),
     /// One of the campaign's own files, by id (`campaign_files::pieces`).
     File(String),
+    /// A page of the campaign's guide, by id.
+    Page(String),
+    /// Creatures of that name, by id, and what to say of them (`creature_links::link`).
+    Creature { ids: Vec<String>, about: String },
     /// Nothing (yet): no entry has that name.
     Missing,
 }

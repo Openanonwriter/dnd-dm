@@ -413,6 +413,9 @@ pub struct Entity {
     /// folder (`audio/harbour.ogg`), played in the DM app.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub audio: Vec<crate::audio::Track>,
+    /// How the DM's voice is changed for lines it says (Soundboard > Voices).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice: Option<crate::voices::Voice>,
 }
 
 /// Another name an entry goes by: a disguise, a title, a false history.

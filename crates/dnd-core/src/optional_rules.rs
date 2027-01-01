@@ -96,13 +96,10 @@ impl OptionalRules {
     }
 }
 
-/// The side a combatant fights on, for flanking: the player characters, or
-/// everyone else.
+/// The side a combatant fights on: the player characters and what they
+/// called, or everyone else.
 pub(crate) fn side(c: &Combatant) -> u8 {
-    match c.kind {
-        CombatantKind::Pc { .. } => 0,
-        _ => 1,
-    }
+    if c.with_party() { 0 } else { 1 }
 }
 
 /// Can't flank: down, or a condition that stops it acting or seeing.
@@ -235,7 +232,7 @@ impl World {
             (format!("{} fails the save against {} ({why})", c.name, m.name.to_lowercase()), false)
         } else {
             self.rng.about(format!("{}: {}", c.name, m.name));
-            let (d, dtext) = self.d20_mode(o.mode);
+            let (d, dtext) = self.dice_of(id, |w| w.d20_mode(o.mode));
             (format!("{} saves against {}: {dtext} {} = {} vs DC {}", c.name, m.name.to_lowercase(), crate::expr::fmt_bonus(bonus as i64), d + bonus, m.dc), d + bonus >= m.dc)
         };
         let out = self.massive_outcome(id, made, &line);
@@ -256,7 +253,7 @@ impl World {
             let die = x.table_die();
             let faces: u32 = die.trim_start_matches("1d").trim_start_matches('d').parse().unwrap_or(10);
             self.rng.about(format!("{name}: {}", x.name));
-            let r = self.rng.roll_die(faces);
+            let r = self.dice_of(id, |w| w.rng.roll_die(faces));
             match x.entry_for_roll(r).and_then(|i| x.entries.get(i)) {
                 Some(e) => out.push_str(&format!(": failed. {} {r}: {}", x.name, if e.text.is_empty() { e.name.clone() } else { format!("{}. {}", e.name, e.text) })),
                 None => out.push_str(&format!(": failed. {} {r}", x.name)),

@@ -234,6 +234,13 @@ fn players_section(app: &mut DmApp, ui: &mut egui::Ui) {
                 }
             }
         }
+        let fare = {
+            let mut w = app.world.write().unwrap();
+            super::rules_more::fare_menu(ui, &mut w)
+        };
+        if let Some(line) = fare {
+            app.set_status(line, false);
+        }
         if ui.button("✨ Auto-assign by name").on_hover_text("Give each unassigned device the character whose Player (or character) name matches the device's name").clicked() {
             let n = {
                 let mut w = app.world.write().unwrap();
@@ -337,6 +344,97 @@ fn players_section(app: &mut DmApp, ui: &mut egui::Ui) {
     }
 }
 
+/// The setting of the campaign, or giving it one. Nothing without a campaign.
+fn setting_section(app: &mut DmApp, ui: &mut egui::Ui) {
+    if app.no_campaign {
+        ui.label(theme::muted("Pick a campaign to see its setting."));
+        return;
+    }
+    let (id, name) = {
+        let w = app.world.read().unwrap();
+        (w.campaign.setting.clone(), w.setting.as_ref().map(|s| s.name.clone()))
+    };
+    if !id.is_empty() {
+        let name = name.unwrap_or_else(|| format!("{id} (missing)"));
+        if ui.button(format!("🌍 {name}")).on_hover_text("Open it on the Setting page, where the campaign can change to another too").clicked() {
+            app.view = View::Setting;
+        }
+        return;
+    }
+    ui.label(theme::muted("This campaign has no setting: a world with its own calendar, people, places and history."));
+    let settings = save::list_settings(&app.paths.settings_dir);
+    let mut pick = None;
+    ui.horizontal_wrapped(|ui| {
+        if !settings.is_empty() {
+            egui::ComboBox::from_id_salt("dash_setting").selected_text("Add a setting").width(200.0).show_ui(ui, |ui| {
+                for (id, name) in &settings {
+                    if ui.selectable_label(false, name).clicked() {
+                        pick = Some(id.clone());
+                    }
+                }
+            });
+        }
+        if ui.button("➕ New setting").clicked() {
+            crate::ui::setting::start_adding(app);
+            app.view = View::Setting;
+        }
+    });
+    if let Some(id) = pick {
+        crate::ui::setting::switch_to(app, &id);
+    }
+}
+
+/// The modules the campaign runs and where the party is in each, and adding
+/// one. Nothing without a campaign.
+fn module_section(app: &mut DmApp, ui: &mut egui::Ui) {
+    if app.no_campaign {
+        ui.label(theme::muted("Pick a campaign to see its module."));
+        return;
+    }
+    let mut open = None;
+    let mut add = None;
+    {
+        let w = app.world.read().unwrap();
+        for r in &w.campaign.modules {
+            ui.horizontal_wrapped(|ui| {
+                if ui.button(format!("🗺 {}", r.name)).on_hover_text("Open it where the party is, on DM Tools").clicked() {
+                    open = Some(r.module.clone());
+                }
+                let at = match w.module_guide(&r.module) {
+                    Some(g) => {
+                        let done = g.pages.iter().filter(|p| r.mark(&p.id) == Some(dnd_core::modules::Mark::Done)).count();
+                        let at = g.page(&r.at).map(|p| format!("at {} · ", crate::ui::guide::title_of(p))).unwrap_or_default();
+                        format!("{at}{done} of {} done", g.pages.len())
+                    }
+                    None => "not in your books any more".into(),
+                };
+                ui.label(theme::muted(at));
+            });
+        }
+        if w.campaign.modules.is_empty() {
+            ui.label(theme::muted("This campaign runs no module: an adventure from a book, or a guide of yours."));
+        }
+        let more = w.modules_to_open();
+        if !more.is_empty() {
+            egui::ComboBox::from_id_salt("dash_module").selected_text("Add a module").width(200.0).show_ui(ui, |ui| {
+                for (id, name, book) in &more {
+                    if ui.selectable_label(false, name).on_hover_text(book).clicked() {
+                        add = Some(id.clone());
+                    }
+                }
+            });
+        } else if w.campaign.modules.is_empty() {
+            ui.label(theme::muted("There are none to add yet: write one on the Guide screen.").small());
+        }
+    }
+    if let Some(id) = add {
+        app.world.write().unwrap().open_module(&id);
+    }
+    if let Some(id) = open {
+        crate::ui::campaign_files::follow(app, crate::ui::setting::LinkClick::Page(format!("{id}/")));
+    }
+}
+
 pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
     let stale = app.dashboard.scanned_at.map(|t| t.elapsed().as_secs() > 15).unwrap_or(true);
     if stale || app.saved_revision != app.seen_revision && app.dashboard.scanned_at.map(|t| t.elapsed().as_secs() > 3).unwrap_or(true) {
@@ -412,7 +510,7 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
             ui.horizontal(|ui| {
                 ui.label("Running");
                 egui::ComboBox::from_id_salt("dash_campaign").selected_text(egui::RichText::new(shown).strong()).width(260.0).show_ui(ui, |ui| {
-                    if ui.selectable_label(current.is_none(), "None").on_hover_text("No campaign: the Campaign, Setting, Encounters and Map pages wait until one is picked").clicked() && current.is_some() {
+                    if ui.selectable_label(current.is_none(), "None").on_hover_text("No campaign: the Campaign, Encounters and Map pages wait until one is picked").clicked() && current.is_some() {
                         pick = Some(None);
                     }
                     for (title, dir, saved, n) in &rows {
@@ -458,33 +556,11 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
                     app.set_status(format!("New campaign '{nm}' (autosaves to saves/)"), false);
                 }
             });
-            // ---------------- settings: the homebrew worlds campaigns are played in
-            section(ui, "Settings");
-            let settings = save::list_settings(&app.paths.settings_dir);
-            let current_setting = app.world.read().unwrap().campaign.setting.clone();
-            if settings.is_empty() {
-                ui.label(theme::muted("No settings yet. A setting is a homebrew world with its own calendar, people, places and history."));
-            }
-            ui.horizontal_wrapped(|ui| {
-                for (id, name) in &settings {
-                    let mark = if app.no_campaign { "open" } else { "this campaign" };
-                    let text = if *id == current_setting { format!("🌍 {name} · {mark}") } else { format!("🌍 {name}") };
-                    let hover = if app.no_campaign { "Open this setting on the Setting page" } else { "Open the Setting page" };
-                    if ui.button(text).on_hover_text(hover).clicked() {
-                        // with no campaign running, the button picks which setting to work on
-                        if app.no_campaign && *id != current_setting {
-                            crate::ui::setting::switch_to(app, id);
-                        }
-                        app.view = View::Setting;
-                    }
-                }
-            });
-            ui.horizontal(|ui| {
-                if ui.add(theme::primary("➕ Add setting")).clicked() {
-                    crate::ui::setting::start_adding(app);
-                }
-            });
-
+            // ---------------- what the campaign is played in, and runs
+            section(ui, "Setting");
+            setting_section(app, ui);
+            section(ui, "Module");
+            module_section(app, ui);
 
             // ---------------- server
             section(ui, "Players connect to");

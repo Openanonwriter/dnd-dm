@@ -23,6 +23,34 @@ app uses), or play a character beside the others (choosing its moves and
 rolling its own dice like any player). Off unless turned on; the app keeps
 working for people without AI.
 
+## Modules to run
+
+DM Tools > Modules runs an adventure from its pages (see Done). Still to come:
+campaign books the DM owns, added by hand, one at a time, to the private
+homebrew folder.
+
+## Sounds that come with the app
+
+Public domain sounds in the core app, ready to use on the Soundboard: nature
+(rain, wind, a river, a forest at night), towns (a market, a tavern, a smithy),
+fights (swords clashing, arrows, shields) and animals (wolves, horses, birds).
+Only sounds whose source says they are public domain or CC0, so the app can be
+shared and sold, with a list of where each came from. Small files, so the app
+stays quick to download.
+
+## Brushes that come with the app
+
+Add the brushes: drawing brushes in the core app for Draw maps (coasts,
+mountains, forests, towns, dungeon furniture), so it has some before a pack is
+dropped in. Only ones whose licence lets the app be shared and sold.
+
+## Obsidian notes to a setting
+
+Convert Obsidian files to a setting: pick a vault's folder and its notes become
+entries, with their pictures, tags and `[[links]]`, folders sorted into kinds
+(NPCs, places, factions) for the DM to check before anything is made. The
+vault itself is only read.
+
 ## DM remotely
 
 ### Player app audio
@@ -36,6 +64,83 @@ turned that book on.
 
 ## Done
 
+- **Voices:** the Soundboard's Voices tab records a line from the microphone and
+  changes the voice: male or female (fitted to whoever
+  records it), eleven to start from, and sliders for pitch, size, growl,
+  whisper, tremble, flat, second voice, metal and echo. The voice is saved on
+  the NPC's entry, so later lines match, and earlier ones can be made again
+  when it changes. Nothing leaves the computer (`crates/dnd-dm/src/voice.rs`).
+- **Soundboard instruments:** the Soundboard's Instruments tab plays the SRD's
+  ten instruments with the mouse, fingers or the keyboard: a labelled button
+  for each note a real one has, chords on the strings, one breath at a time on
+  the winds, drones on the bagpipes. What is played can be recorded, named and
+  kept as a pad. The app makes the sound itself
+  (`crates/dnd-dm/src/instruments.rs`, `tunes.rs`).
+- **Campaign Guide as a PDF:** the whole guide as a book for the DM, on old
+  paper or on white: cover, contents with page numbers, two columns, chapter
+  openings, boxes, stat blocks, tables, pictures and maps, with links and
+  bookmarks. The app writes the file itself (`crates/dnd-dm/src/pdf.rs` and
+  `guide_pdf.rs`), in free fonts.
+- **Modules:** DM Tools > Modules runs a book's adventure, or the DM's own
+  Campaign Guide, from its pages: fights go to Encounters, maps in play,
+  pictures to the players, treasure to Treasure and XP to the session's XP
+  box. The campaign keeps the place, what is done and the DM's notes, and a
+  session's prep can link to a page.
+- **Guides without a campaign:** the Guide screen lists the DM's guides and
+  makes new ones, each for a setting or for none (`guides/`,
+  `crates/dnd-core/src/own_guides.rs`). Any campaign can run one, and modules
+  can be read with no campaign running. The Dashboard shows the setting and the
+  modules of the campaign that is picked, or offers to add them.
+- **Campaign Guide, on screen:** the campaign's own book on the Guide screen:
+  a table of contents with chapters and pages, search, boxed text, tables,
+  pictures and links, and creatures, items, entries, encounters and maps shown
+  as they are now. The app can lay out chapters from what the campaign has.
+- **XP box:** each session in Campaign notes has a box for the creatures its
+  fights had and other XP. The app adds it up, shares it out and puts it on
+  the sheets when the DM says so; it can be undone. Creatures only named in
+  the notes don't count.
+- **Sidekicks:** DM Tools > Sidekicks makes a weak creature into a companion
+  that levels with the party. The DM or a player runs it; it keeps its hit
+  points, slots and uses between fights, makes death saves, rests, and counts
+  in how hard a fight is. The classes come from a book's `sidekicks.toml`.
+- **Fog and darkness:** thick fog and magical darkness block sight, on the
+  players' maps and for attacks, spells, hiding and opportunity attacks; special
+  senses, light, wind and drifting clouds are played by their text.
+- **Lingering effects:** ground that slows, wounds that can't be healed, holds
+  broken with an action, antimagic, shared damage, casting that hurts, other
+  planes. They are read from the text of spells, actions and lairs, so homebrew
+  works too. Creatures' spell slots are counted.
+- **Creatures' actions in play:** breath weapons, frightful presences, eye
+  rays and legendary actions have a button each on the creature's fight card
+  and beside the map. They are read from the creature's own text, so homebrew
+  works too; players roll their own saves. Uses are counted, recharge is
+  rolled at the start of its turn, and legendary actions refill then.
+- **Summoning and lairs:** creatures that call others do it with a button: the
+  app rolls whether it works and how many come, and they join and leave by
+  themselves. A creature with a lair can be fought in it: the lair acts on
+  initiative 20, each effect by its own rule about repeating, and the fight's
+  difficulty follows. Lairs are part of a creature's homebrew file, or a pack
+  gives one to another pack's creatures.
+- **Creature templates:** *Apply a template* on a creature's page makes a new
+  creature from it (one touched by a dragon, one raised from the dead), with a
+  list of what changes first. Templates are homebrew files, and a pack can add
+  actions to another pack's creatures. Resistance that only holds in the dark
+  follows the map's light, and creatures that are always invisible start so.
+- **Extra damage on creature attacks:** "plus 2d6 fire" is rolled with every hit,
+  as its own type, doubled on a critical hit (or at its highest with the house
+  rule). A hit of several kinds lands at once, so it asks for one concentration
+  save. A druid in a beast's shape rolls it too.
+- **Creature lore:** every creature has a Lore tab in the DM app, for its own
+  history (new homebrew ones too), and packs can carry lore in a
+  `creature_lore.toml`. It shows in fights as well and never goes to players.
+  Other creatures named in the lore, and in the DM's session notes, prep,
+  Files, setting entries and timeline events, are links to them, with a way
+  back. *Works with* over the lore lists the others in it, those whose lore
+  names this one, and the creature's variants and family; the DM adds and
+  takes out creatures there. Its pictures and 3D model have a tab of their own. NPCs in a campaign's
+  own Files can have a stat block to open, as those of the setting do.
+  A pack marked `private = true` stays out of everything the build scripts
+  pack.
 - **New content in play:** races, classes, subclasses, backgrounds and feats
   can all have features that work like the built-in ones, and the Content
   screen has the boxes for it on each (a background's feature had only its
@@ -75,6 +180,18 @@ turned that book on.
   and bonus and warns when an item goes past them. Two attunement
   questions; **Make a variant**; and changing an item to another form,
   another damage type, or joined with another item.
+- **Magic items that work in play:** powers with an action, spells cast
+  without charges, extra damage on a hit, flames and lights switched on and
+  off, all read from the item's own words, so homebrew works the same way.
+  The item form has boxes for use effects, charges, explosives, magazines
+  and burst fire, and shows what the app understood. Still the DM's to run:
+  tables of effects (Wand of Wonder, Deck of Many Things) and arrows of
+  slaying.
+- **Players calling creatures, and new shapes:** spells and items that bring
+  creatures ask the player which and where; the player runs them from the
+  phone, within the spell's own limits, and the DM can take any of them over.
+  Polymorph, Animal Shapes and Shapechange change the sheet and the token,
+  and change them back. All read from the text, so homebrew works too.
 - **Downtime on DM Tools:** lifestyles and the SRD's downtime activities
   (crafting, a profession, recuperating, researching, training) in the
   app's content, and a book's from `homebrew/DMG/downtime.toml`
@@ -95,13 +212,18 @@ turned that book on.
   altitude), the weather at the top of the DM app, telling the players,
   and the hourly saves of extreme cold and heat: the DC climbing, who
   passes for resisting the damage, who has disadvantage for their armor,
-  asking the players and exhaustion for those who fail.
+  asking the players and exhaustion for those who fail. Weather and
+  Downtime list everything on the left and explain the one picked on the
+  right, as traps and hazards do.
 - **Attunement and curses:** at most three attuned items (the player app
   and server hold players to it; the DM can go past it), a warning when an
   item is for someone else ("requires attunement by a paladin"), and cursed
   items: attuning reveals the curse and binds the character to the item
   until the DM removes it. The SRD's cursed items are known by their
   "Curse." paragraph; the DM can curse any carried item by hand.
+- **Guides on DM Tools:** a book's rules for the DM (puzzles, strange
+  places, NPCs who come along) are read and searched there instead of on
+  Content's Rules tab.
 - **Traps and hazards on DM Tools and the map:** the SRD's sample traps
   (in the app's content) and the DMG's dungeon and wilderness hazards (from
   `homebrew/DMG/hazards.toml`) can be read, rolled and placed on the map,
@@ -181,7 +303,9 @@ turned that book on.
   campaign, and *Make current* brings one over.
 - **Quick fixes from using the DM app:** the Spells list filters by school,
   casting time, range, duration, components, concentration and ritual, and
-  sorts by any of them under headings. The spells fill the large space as
+  sorts by any of them under headings. The Creatures screen has
+  the same list, with filters for type and challenge rating (from one to
+  another), sorted by name, rating, type or size. The spells fill the large space as
   rows; clicking one opens it in the list, laid out as in the player app,
   and its *Edit* button opens the form. The setting's Web Graph zooms with
   the mouse wheel and pans by dragging. Setting Files have a narrow list
@@ -209,9 +333,11 @@ turned that book on.
   When only one fits (Dragon Scale Mail) it is used without asking.
 - **Encounter calculator (2014 rules):** a Difficulty box on the DM app's
   Encounters screen weighs the characters in the fight against its
-  creatures as the Dungeon Master's Guide does: each level's Easy / Medium /
-  Hard / Deadly thresholds, the monsters' XP multiplied for their number
-  (one step up for a party under three, down for six or more). It shows
+  creatures: each level's Easy / Medium / Hard / Deadly thresholds, the
+  monsters' XP multiplied for their number (one step up for a small party,
+  down for a big one). The numbers are not in the SRD, so they come from a
+  book's `encounter_difficulty.toml` in your homebrew; without one the box
+  shows only the XP. It shows
   the rating, what it means, the party's thresholds and the XP the fight is
   worth, in all and per character, and updates as fighters come and go.
 - **2014 rules only:** the Goliath and Orc from SRD 5.2.1 (2024 rules) and

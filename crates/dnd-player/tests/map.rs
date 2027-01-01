@@ -50,7 +50,7 @@ fn player_sees_walks_and_opens_doors() {
     // nobody is handed the whole map any more, with or without a device id
     let enc: dnd_core::api::PlayerEncounter = ureq::get(&format!("{url}/api/player/encounter")).call().unwrap().into_json().unwrap();
     assert!(enc.map.cells.is_empty() && enc.map.walls.is_empty());
-    assert!(enc.combatants.iter().find(|c| c.id == "rat").unwrap().pos.is_none(), "the rat's place is not given away");
+    assert!(enc.combatants.iter().all(|c| c.id != "rat"), "a rat out of the party's sight is not listed at all");
     let party: MapView = ureq::get(&format!("{url}/api/player/map")).call().unwrap().into_json().unwrap();
     assert_eq!(party.tile(5, 2), tile::UNKNOWN);
     assert!(!party.dm && party.props.is_empty());
@@ -70,7 +70,7 @@ fn player_sees_walks_and_opens_doors() {
     assert!(v.tokens[0].mine);
 
     // the door is shut: no way through, and the server says why
-    ann.tx.send(Cmd::MapMove { x: 4, y: 2 }).unwrap();
+    ann.tx.send(Cmd::MapMove { x: 4, y: 2, token: String::new() }).unwrap();
     let why = wait_for(&ann, "refusal", |e| match e {
         Evt::MapRefused(w) => Some(w),
         _ => None,
@@ -86,7 +86,7 @@ fn player_sees_walks_and_opens_doors() {
     next_map(&ann);
 
     // walk up to it, open it, and the far room with its rat and chest appears
-    ann.tx.send(Cmd::MapMove { x: 2, y: 2 }).unwrap();
+    ann.tx.send(Cmd::MapMove { x: 2, y: 2, token: String::new() }).unwrap();
     // (a background refresh may deliver an older picture of the map first)
     wait_for(&ann, "the map with Ann moved", |e| match e {
         Evt::Map(m) if m.tokens[0].x == 2 => Some(()),
@@ -111,7 +111,7 @@ fn player_sees_walks_and_opens_doors() {
         w.campaign.encounter.turn = 1;
         w.touch();
     }
-    ann.tx.send(Cmd::MapMove { x: 3, y: 2 }).unwrap();
+    ann.tx.send(Cmd::MapMove { x: 3, y: 2, token: String::new() }).unwrap();
     let why = wait_for(&ann, "not your turn", |e| match e {
         Evt::MapRefused(w) => Some(w),
         _ => None,

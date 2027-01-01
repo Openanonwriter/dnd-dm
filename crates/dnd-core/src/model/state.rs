@@ -87,6 +87,31 @@ pub struct Combatant {
     /// Attacks made this turn (Extra Attack counts them).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub attacks_made: u32,
+    /// Its action is spent this turn (characters only; see `turn_budget`).
+    #[serde(default, skip_serializing_if = "is_no")]
+    pub action_used: bool,
+    /// Its bonus action is spent this turn.
+    #[serde(default, skip_serializing_if = "is_no")]
+    pub bonus_used: bool,
+    /// Spells cast this turn: one with a bonus action, and one that wasn't
+    /// a cantrip cast with an action (a bonus-action spell leaves room for
+    /// that kind of cantrip only).
+    #[serde(default, skip_serializing_if = "is_no")]
+    pub cast_bonus: bool,
+    #[serde(default, skip_serializing_if = "is_no")]
+    pub cast_other: bool,
+    /// Attacked or was hurt since their last turn ended (a rage goes on).
+    #[serde(default, skip_serializing_if = "is_no")]
+    pub rage_fed: bool,
+    /// Turns a rage has lasted.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub rage_turns: u32,
+    /// Took the Ready action: holds an action to take with their reaction.
+    #[serde(default, skip_serializing_if = "is_no")]
+    pub readied: bool,
+    /// Rolled this turn's death save.
+    #[serde(default, skip_serializing_if = "is_no")]
+    pub death_saved: bool,
     /// Its reaction is spent until its next turn (an opportunity attack, Shield).
     #[serde(default, skip_serializing_if = "is_no")]
     pub reaction_used: bool,
@@ -109,12 +134,54 @@ pub struct Combatant {
     /// Once-a-turn damage used this turn: "Divine Strike", "Colossus Slayer".
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub struck: Vec<String>,
+    /// Horde Breaker's extra attack is made this turn.
+    #[serde(default, skip_serializing_if = "is_no")]
+    pub horde_used: bool,
+    /// Volley or Whirlwind Attack this turn ("volley", "whirlwind"), and
+    /// who it has been made against.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub sweep: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub swept: Vec<String>,
+    /// Whom it attacked last this turn, and with which attack (Horde Breaker).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub last_target: String,
+    /// Who attacked it since its last turn began, hit or miss (Giant Killer).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attacked_by: Vec<String>,
+    /// The creature whose melee attack just missed it, and that attack
+    /// (Stand Against the Tide). Not kept.
+    #[serde(skip)]
+    pub missed_by: Option<(String, usize)>,
+    /// Who hit it this turn (Multiattack Defense).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub struck_by: String,
+    /// Loading weapons shot since its turn began: one shot with each action.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fired: Vec<String>,
+    /// Thief's Reflexes: their second turn of the first round is taken.
+    #[serde(default, skip_serializing_if = "is_no")]
+    pub second_turn: bool,
+    /// Beasts and plants that made their save against its Nature's Sanctuary.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sanctuary_passed: Vec<String>,
     /// The hit it just took, for Uncanny Dodge or Deflect Missiles. Not kept.
     #[serde(skip)]
     pub last_hit: Option<crate::passives::Hit>,
-    /// Remaining legendary actions / uses, keyed by feature name.
+    /// Uses spent, by the action's name, and legendary actions spent this
+    /// round (see [`crate::creature_actions`]).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub uses: BTreeMap<String, u32>,
+    /// Creatures' actions that do nothing to it any more (a frightful
+    /// presence it saved against).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub immune_to: Vec<String>,
+    /// What it was, while a spell has it in another shape.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub was: Option<Box<crate::shapes::Was>>,
+    /// Another creature called it to the fight.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summoned: Option<Box<crate::creature_summons::Summoned>>,
     /// Its token picture: unset, the one matching its name; `""`, the drawn
     /// figure; else the token's key (`Token::id`), chosen by the DM.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -130,6 +197,27 @@ pub struct Combatant {
     /// go, can't act, or are out of reach.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub grappled_by: String,
+    /// Which way it faces, in radians (0 = east, a quarter turn = south):
+    /// the way it last stepped.
+    #[serde(default, skip_serializing_if = "is_zero_f32")]
+    pub facing: f32,
+    /// How it moves now, when not walking: "fly", "swim", "climb", "burrow"
+    /// (one of its stat block's speeds).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub move_mode: String,
+    /// The DC to escape that grapple, when a stat block gives one (a
+    /// crocodile's bite); 0: a contest against the grappler.
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
+    pub escape_dc: i32,
+    /// That grapple also restrains, until it ends.
+    #[serde(default, skip_serializing_if = "is_no")]
+    pub grapple_restrains: bool,
+    /// Swallowed whole by this combatant ([`crate::swallow`]), and that
+    /// one's hit points when this one's turn began (damage from inside).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub swallowed_by: String,
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
+    pub swallower_hp: i32,
     /// Hidden (the Hide action): the combatants that didn't notice it,
     /// and its Stealth total. Attacking or casting a spell ends it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -146,11 +234,46 @@ pub struct Combatant {
     /// `crate::optional_rules`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub shock: bool,
+    /// In a session's XP box already (see [`crate::xp_box`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub xp_counted: bool,
+    /// Help waiting on it: for the next attack on it, or its next check
+    /// (see [`crate::sidekick_play`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub helps: Vec<crate::sidekick_play::Helped>,
+    /// The combatant it rides (see [`crate::wilds`]).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub riding: String,
+    /// Looking away from every gaze.
+    #[serde(default, skip_serializing_if = "is_no")]
+    pub averting: bool,
+    /// A mount that acts on its own: it keeps its turn, and its rider
+    /// doesn't steer it.
+    #[serde(default, skip_serializing_if = "is_no")]
+    pub own_mind: bool,
+    /// A shapechanger's present form; empty: any.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub form: String,
+    /// Rounds of air left while holding its breath or suffocating.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub breath: u32,
 }
 
 fn is_zero(v: &u32) -> bool {
     *v == 0
 }
+fn is_zero_f32(v: &f32) -> bool {
+    *v == 0.0
+}
+
+fn is_zero_i32(v: &i32) -> bool {
+    *v == 0
+}
+
+fn is_zero_u32(v: &u32) -> bool {
+    *v == 0
+}
+
 fn is_zero_i64(v: &i64) -> bool {
     *v == 0
 }
@@ -168,6 +291,10 @@ fn yes() -> bool {
 pub const DEAD: &str = "dead";
 
 impl Combatant {
+    /// A player character, or something one called that hasn't turned on them.
+    pub fn with_party(&self) -> bool {
+        matches!(self.kind, CombatantKind::Pc { .. }) || self.summoned.as_ref().is_some_and(|s| !s.pc.is_empty())
+    }
     pub fn is_down(&self) -> bool {
         self.hp <= 0
     }
@@ -229,11 +356,44 @@ pub struct Encounter {
     /// Cutting Words; it lapses when the next turn starts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_attack: Option<crate::passives::Hit>,
+    /// A second turn is being taken out of order (Thief's Reflexes): the
+    /// place in the order the round goes on from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resume: Option<usize>,
+    /// The whole fight is underwater.
+    #[serde(default, skip_serializing_if = "is_no")]
+    pub underwater: bool,
+    /// Creatures called that aren't here yet.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub arriving: Vec<crate::creature_summons::Arrival>,
 }
 
 impl Encounter {
     pub fn sort_by_initiative(&mut self) {
         self.combatants.sort_by(|a, b| b.initiative.cmp(&a.initiative).then_with(|| b.trap.is_empty().cmp(&a.trap.is_empty())).then_with(|| a.name.cmp(&b.name)));
+        // what acts on its caller's turn stands right behind them
+        let follow = |c: &Combatant| c.summoned.as_ref().filter(|s| s.same_turn && s.by != c.id).map(|s| s.by.clone());
+        if !self.combatants.iter().any(|c| follow(c).is_some()) {
+            return;
+        }
+        let (behind, mut rest): (Vec<Combatant>, Vec<Combatant>) = std::mem::take(&mut self.combatants).into_iter().partition(|c| follow(c).is_some());
+        for mut c in behind.into_iter().rev() {
+            match rest.iter().position(|x| Some(&x.id) == follow(&c).as_ref()) {
+                Some(i) => {
+                    c.initiative = rest[i].initiative;
+                    rest.insert(i + 1, c);
+                }
+                None => rest.push(c),
+            }
+        }
+        self.combatants = rest;
+    }
+    /// Sort again in the middle of a fight: the turn stays `now`'s.
+    pub fn resort(&mut self, now: Option<&str>) {
+        self.sort_by_initiative();
+        if let Some(i) = now.and_then(|id| self.combatants.iter().position(|c| c.id == id)) {
+            self.turn = i;
+        }
     }
     pub fn start(&mut self) {
         self.sort_by_initiative();
@@ -266,6 +426,7 @@ impl Encounter {
         self.combatants.get(self.turn)
     }
     pub fn end(&mut self) {
+        self.arriving.clear();
         self.active = false;
         self.round = 0;
         self.turn = 0;
@@ -285,6 +446,10 @@ impl Encounter {
     pub fn remove(&mut self, id: &str) {
         if let Some(i) = self.combatants.iter().position(|c| c.id == id) {
             self.combatants.remove(i);
+            // the turn stays with whoever has it
+            if i < self.turn {
+                self.turn -= 1;
+            }
             if self.turn >= self.combatants.len() {
                 self.turn = 0;
             }
@@ -374,6 +539,11 @@ pub struct CampaignSettings {
     pub massive_damage: bool,
     #[serde(default)]
     pub flanking: bool,
+    /// A house rule: a creature pushed into a wall or another creature
+    /// takes bludgeoning damage as from a fall (1d6 for each 10 feet it
+    /// could not go, 1d6 at least), and so does the creature it hits.
+    #[serde(default)]
+    pub push_collisions: bool,
     /// A creature leaving an enemy's reach offers it an opportunity attack.
     #[serde(default = "yes")]
     pub opportunity_attacks: bool,
@@ -385,10 +555,24 @@ pub struct CampaignSettings {
     /// player's (and the DM's).
     #[serde(default = "yes")]
     pub hide_invisible: bool,
+    /// Fog, magical darkness and the dark hide what is in them: on the
+    /// players' maps, and for attacks and spells (see [`crate::sight`]).
+    #[serde(default = "yes")]
+    pub sight_matters: bool,
     /// A spell with a costly material component needs it in the caster's
     /// inventory, and one the spell consumes is used up.
     #[serde(default = "yes")]
     pub costly_components: bool,
+    /// A spell with a somatic or material component needs a free hand, and
+    /// a material one a component pouch or a focus (see [`crate::scrolls`]).
+    #[serde(default = "yes")]
+    pub spell_components: bool,
+    /// Who could counter a spell is told which spell it is.
+    #[serde(default = "yes")]
+    pub counter_names_spell: bool,
+    /// The DM picks the creatures a player's spell or item calls.
+    #[serde(default)]
+    pub dm_picks_called: bool,
     /// House rule for critical hits: the damage is rolled as normal, and
     /// the extra dice are added at their maximum instead of rolled.
     #[serde(default)]
@@ -442,6 +626,11 @@ pub struct CampaignSettings {
     /// How far a player may walk a token in one go, in feet (0 = their speed).
     #[serde(default)]
     pub player_move_limit: u32,
+    /// A character has one action and one bonus action a turn, on their own
+    /// turn; an action out of turn is a readied one and uses their reaction
+    /// (off = the DM referees it).
+    #[serde(default = "yes")]
+    pub count_actions: bool,
     /// Attacks and spells players make from their app change the target's
     /// hit points straight away (off = they only roll; the DM applies it).
     #[serde(default = "yes")]
@@ -525,8 +714,12 @@ fn default_port() -> u16 {
 impl Default for CampaignSettings {
     fn default() -> Self {
         Self {
+            count_actions: true,
             spell_areas_hurt: true,
             hide_invisible: true,
+            sight_matters: true,
+            spell_components: true,
+            counter_names_spell: true,
             costly_components: true,
             distance_rule: DistanceRule::Chebyshev,
             show_monster_hp_to_players: false,
@@ -539,7 +732,9 @@ impl Default for CampaignSettings {
             initiative_score: false,
             massive_damage: false,
             flanking: false,
+            push_collisions: false,
             opportunity_attacks: true,
+            dm_picks_called: false,
             crit_max_dice: false,
             variant_encumbrance: false,
             players_roll_own_dice: false,
@@ -666,6 +861,16 @@ pub struct Campaign {
     /// Setting entities and events this campaign's players have learned of.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub revealed: Vec<String>,
+    /// Creatures made from the text of a spell or item, by those that were
+    /// called: kept with the campaign, not in any pack.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub called: Vec<super::Creature>,
+    /// The party's sidekicks (see [`crate::sidekicks`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sidekicks: Vec<crate::sidekicks::Sidekick>,
+    /// What players called that waits for the DM to pick the creatures.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub calls: Vec<crate::companions::PendingCall>,
     /// Player devices that have joined, and which character each one plays.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub devices: Vec<Device>,
@@ -678,6 +883,13 @@ pub struct Campaign {
     /// Messages between players and the DM, and whispers.
     #[serde(default, skip_serializing_if = "crate::messages::Post::is_empty")]
     pub post: crate::messages::Post,
+    /// The modules it is running, with the DM's place and notes in them (see
+    /// `crate::modules`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub modules: Vec<crate::modules::Running>,
+    /// The DM's book of the campaign, in `guide/` (see `crate::guide`).
+    #[serde(skip)]
+    pub guide: crate::guide::Guide,
     /// The other maps of the campaign (the one in play is `map`). Each is a
     /// file in `maps/`.
     #[serde(skip)]
@@ -893,7 +1105,7 @@ impl Campaign {
             self.map.id = self.unique_map_id(&self.map.name.clone());
         }
         self.encounter.end();
-        let (pcs, others): (Vec<Combatant>, Vec<Combatant>) = std::mem::take(&mut self.encounter.combatants).into_iter().partition(|c| matches!(c.kind, CombatantKind::Pc { .. }));
+        let (pcs, others): (Vec<Combatant>, Vec<Combatant>) = std::mem::take(&mut self.encounter.combatants).into_iter().partition(|c| c.with_party());
         self.map.parked = others;
         // what surrounds a character goes along with them
         let with_us: Vec<_> = self.map.lasting.iter().filter(|l| l.follows && pcs.iter().any(|c| c.id == l.by)).cloned().collect();
@@ -902,8 +1114,11 @@ impl Campaign {
         self.map.lasting.extend(with_us);
         self.encounter.combatants = pcs;
         self.encounter.combatants.append(&mut self.map.parked);
-        for c in self.encounter.combatants.iter_mut().filter(|c| matches!(c.kind, CombatantKind::Pc { .. })) {
+        for c in self.encounter.combatants.iter_mut().filter(|c| c.with_party()) {
             c.pos = None;
+            if let Some(s) = c.summoned.as_mut() {
+                s.follows = true;
+            }
         }
         self.place_party(size_squares);
         let name = self.map.name.clone();
@@ -956,9 +1171,16 @@ pub struct LegendaryOffer {
     pub hp: i32,
     pub temp_hp: i32,
     pub conditions: Vec<String>,
+    /// Where it stood, before it was pushed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pos: Option<Pos>,
     /// The spell id whose hold a failed save left on it.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub hold: String,
     /// What the save was against, to land as made.
     pub effect: crate::asks::AskEffect,
+    /// Not a success for the asking but a new roll: the save's ability and
+    /// DC (a sidekick's feature).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub again: Option<(String, i32)>,
 }

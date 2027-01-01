@@ -236,7 +236,7 @@ pub fn attack(ui: &mut egui::Ui, a: &mut Attack) {
         ui.add(crate::ui::theme::line_edit(&mut a.damage).desired_width(80.0).hint_text("1d6 + 2"));
         ui.add(crate::ui::theme::line_edit(&mut a.damage_type).desired_width(90.0).hint_text("slashing"));
         ui.label(theme::muted("extra"));
-        ui.add(crate::ui::theme::line_edit(&mut a.extra).desired_width(140.0));
+        ui.add(crate::ui::theme::line_edit(&mut a.extra).desired_width(140.0).hint_text("plus 2d6 fire")).on_hover_text("More damage on every hit, rolled with it: plus 2d6 fire. Anything else you write here is shown as a note.");
     });
 }
 
@@ -514,6 +514,7 @@ pub fn item(ui: &mut egui::Ui, it: &mut Item, lib: &Library) {
     attunement_questions(ui, it, lib);
     chips(ui, "Tags", &mut it.tags, &[]);
     multiline(ui, "Description", &mut it.description, 3);
+    understood(ui, it, lib);
 
     section(ui, "Weapon stats");
     let mut has = it.weapon.is_some();
@@ -548,6 +549,7 @@ pub fn item(ui: &mut egui::Ui, it: &mut Item, lib: &Library) {
             ui.add(crate::ui::theme::line_edit(&mut w.range).desired_width(80.0).hint_text("80/320"));
         });
         chips(ui, "Properties", &mut w.properties, &WEAPON_PROPS);
+        firearm(ui, w);
     }
 
     section(ui, "Armor stats");
@@ -595,6 +597,9 @@ pub fn item(ui: &mut egui::Ui, it: &mut Item, lib: &Library) {
 
     section(ui, "Modifiers while equipped");
     modifiers(ui, &mut it.modifiers);
+    use_effect(ui, it, lib);
+    item_charges(ui, it, lib);
+    explosive(ui, it, lib);
     if !it.rarity.is_empty() || !it.base.is_empty() {
         change_it(ui, it, lib);
     }
@@ -1290,4 +1295,197 @@ fn what_it_does(ui: &mut egui::Ui, salt: impl std::hash::Hash + Copy, effect: &m
     });
     ui.label(theme::muted("While it lasts, on its targets:").small());
     modifiers(ui, &mut e.modifiers);
+}
+
+// ------------------------------------------------------------------ what an item does in play
+
+/// What the app read from the item, and will do in play: seen before the
+/// item is handed out.
+fn understood(ui: &mut egui::Ui, it: &Item, lib: &Library) {
+    // read again only when something changed
+    let key = egui::Id::new("item_understood");
+    let now = format!("{it:?}");
+    let kept: Option<(String, Vec<String>)> = ui.data(|d| d.get_temp(key));
+    let lines = match kept {
+        Some((was, lines)) if was == now => lines,
+        _ => {
+            let lines = dnd_core::item_magic::understood(lib, it);
+            ui.data_mut(|d| d.insert_temp(key, (now, lines.clone())));
+            lines
+        }
+    };
+    row(ui, "In play", |ui| {
+        ui.vertical(|ui| {
+            if lines.is_empty() {
+                ui.label(theme::muted("Nothing beyond its weapon and armor numbers: the rest of its text is yours to play out."));
+            }
+            for l in &lines {
+                ui.label(format!("✔ {l}"));
+            }
+            ui.label(theme::muted("Read from the description and the boxes below. What isn't listed stays text. Word a power as the rules do: \"you can use an action to… each creature in a 30-foot cone must make a DC 15 Constitution saving throw, taking 5d6 thunder damage on a failed save… can't be used again until the next dawn.\"").small());
+        });
+    });
+}
+
+fn damage_type(ui: &mut egui::Ui, salt: &str, v: &mut String, lib: &Library) {
+    egui::ComboBox::from_id_salt(salt).selected_text(if v.is_empty() { "type" } else { v.as_str() }).width(110.0).show_ui(ui, |ui| {
+        ui.selectable_value(v, String::new(), "—");
+        for t in &lib.rules.damage_types {
+            ui.selectable_value(v, t.clone(), t);
+        }
+    });
+}
+
+/// A saving throw and its DC.
+fn save_dc(ui: &mut egui::Ui, save: &mut String, dc: &mut i32) {
+    crate::ui::theme::choice(ui, save, String::new(), "none");
+    for k in ABILITY_KEYS {
+        crate::ui::theme::choice(ui, save, k.to_string(), k.to_uppercase());
+    }
+    if !save.is_empty() {
+        ui.label(theme::muted("DC"));
+        ui.add(egui::DragValue::new(dc).range(1..=30));
+    }
+}
+
+/// Magazines, burst fire and ammunition.
+fn firearm(ui: &mut egui::Ui, w: &mut Weapon) {
+    row(ui, "Reload", |ui| {
+        ui.add(egui::DragValue::new(&mut w.reload).range(0..=200)).on_hover_text("Shots before it must be reloaded; 0: it needs no reloading");
+        ui.label(theme::muted("shots"));
+        ui.label(theme::muted("ammunition"));
+        ui.add(theme::line_edit(&mut w.ammo).desired_width(90.0).hint_text("by itself")).on_hover_text("A word in its ammunition's name, such as bolt. Empty: worked out from the weapon. Only for a weapon with the ammunition property.");
+        ui.label(theme::muted("proficiency"));
+        ui.add(theme::line_edit(&mut w.proficiency).desired_width(90.0).hint_text("by category")).on_hover_text("A proficiency of its own, such as firearms");
+    });
+    row(ui, "Burst fire", |ui| {
+        let mut has = w.burst_fire.is_some();
+        if ui.checkbox(&mut has, "sprays an area").changed() {
+            w.burst_fire = has.then(|| dnd_core::model::BurstFire { cube: 10, save: "dex".into(), dc: 15, shots: 10 });
+        }
+        if let Some(b) = w.burst_fire.as_mut() {
+            ui.add(egui::DragValue::new(&mut b.cube).range(5..=60).speed(5).suffix(" ft cube"));
+            save_dc(ui, &mut b.save, &mut b.dc);
+            ui.add(egui::DragValue::new(&mut b.shots).range(1..=100).suffix(" shots"));
+        }
+    });
+}
+
+/// What using it up does: a potion, a kit.
+fn use_effect(ui: &mut egui::Ui, it: &mut Item, lib: &Library) {
+    section(ui, "Used up (a potion, a kit)");
+    let mut has = it.on_use.is_some();
+    if ui.checkbox(&mut has, "Using it does something").on_hover_text("A button on the player's phone: one fewer, and what is set here happens. The player rolls its dice.").changed() {
+        it.on_use = has.then(Default::default);
+    }
+    let Some(u) = it.on_use.as_mut() else { return };
+    row(ui, "Button", |ui| {
+        ui.add(theme::line_edit(&mut u.verb).desired_width(90.0).hint_text("by itself")).on_hover_text("Its word, such as Drink or Apply");
+        ui.checkbox(&mut u.others, "works on others within 5 feet");
+        ui.label(theme::muted("uses in one"));
+        ui.add(egui::DragValue::new(&mut u.uses).range(0..=100)).on_hover_text("Uses before one is gone (a healer's kit has 10); 0 or 1: a single use");
+    });
+    row(ui, "Hit points", |ui| {
+        ui.label(theme::muted("heals"));
+        ui.add(theme::line_edit(&mut u.heal).desired_width(80.0).hint_text("2d4 + 2"));
+        ui.label(theme::muted("temporary"));
+        ui.add(theme::line_edit(&mut u.temp_hp).desired_width(80.0).hint_text("none"));
+        ui.checkbox(&mut u.stabilize, "stabilizes the dying");
+    });
+    row(ui, "Harm", |ui| {
+        ui.add(theme::line_edit(&mut u.damage).desired_width(80.0).hint_text("none"));
+        damage_type(ui, "use_dmg", &mut u.damage_type, lib);
+        ui.label(theme::muted("save"));
+        save_dc(ui, &mut u.save, &mut u.dc);
+        if !u.save.is_empty() {
+            ui.checkbox(&mut u.repeat_save, "again each turn");
+        }
+    });
+    row(ui, "Conditions", |ui| {
+        ui.add(theme::line_edit(&mut u.condition).desired_width(150.0).hint_text("none")).on_hover_text("Such as invisible. With a save, only on a failed one.");
+        ui.label(theme::muted("ends"));
+        ui.add(theme::line_edit(&mut u.cures).desired_width(150.0).hint_text("none")).on_hover_text("Conditions it ends, such as poisoned, blinded");
+    });
+    row(ui, "Lasts", |ui| {
+        ui.add(theme::line_edit(&mut u.duration).desired_width(110.0).hint_text("1 hour"));
+        ui.label(theme::muted("as the spell"));
+        id_combo(ui, "use_spell", &mut u.spell, &lib.list(Kind::Spell), "— none —");
+    });
+    row(ui, "While it lasts", |ui| {
+        ui.vertical(|ui| modifiers(ui, &mut u.modifiers));
+    });
+    text(ui, "Note", &mut u.note);
+}
+
+/// Charges, how they come back, and the spells they cast.
+fn item_charges(ui: &mut egui::Ui, it: &mut Item, lib: &Library) {
+    section(ui, "Charges");
+    let mut has = it.charges.is_some();
+    row(ui, "", |ui| {
+        if ui.checkbox(&mut has, "Set its charges here").on_hover_text("Otherwise they are read from the description (\"This wand has 7 charges\u{2026}\")").changed() {
+            // start from what the description says
+            it.charges = has.then(|| dnd_core::item_use::charges_of(lib, it).unwrap_or_default());
+        }
+    });
+    let Some(c) = it.charges.as_mut() else { return };
+    row(ui, "Charges", |ui| {
+        ui.add(egui::DragValue::new(&mut c.max).range(0..=100));
+        ui.label(theme::muted("back at dawn"));
+        ui.add(theme::line_edit(&mut c.regain).desired_width(90.0).hint_text("none")).on_hover_text("Such as 1d6 + 1, or all");
+        ui.label(theme::muted("save DC"));
+        ui.add(egui::DragValue::new(&mut c.dc).range(0..=30)).on_hover_text("0: the wielder's own");
+        ui.checkbox(&mut c.destroy, "a 1 on a d20 destroys it").on_hover_text("Rolled when the last charge is spent");
+    });
+    let mut gone = None;
+    for (i, s) in c.spells.iter_mut().enumerate() {
+        row(ui, if i == 0 { "Casts" } else { "" }, |ui| {
+            id_combo(ui, ("charge_spell", i), &mut s.spell, &lib.list(Kind::Spell), "— spell —");
+            ui.checkbox(&mut s.at_will, "at will");
+            if !s.at_will {
+                ui.checkbox(&mut s.per_level, "a charge per level");
+                if s.per_level {
+                    ui.label(theme::muted("up to level"));
+                    ui.add(egui::DragValue::new(&mut s.max_level).range(0..=9));
+                } else {
+                    ui.add(egui::DragValue::new(&mut s.cost).range(1..=50).suffix(" ch."));
+                    ui.checkbox(&mut s.upcast, "more raise its level");
+                }
+            }
+            ui.label(theme::muted("cast at level"));
+            ui.add(egui::DragValue::new(&mut s.level).range(0..=9)).on_hover_text("0: the spell's own");
+            if ui.small_button("✖").clicked() {
+                gone = Some(i);
+            }
+        });
+    }
+    if let Some(i) = gone {
+        c.spells.remove(i);
+    }
+    row(ui, "", |ui| {
+        if ui.button("+ spell").clicked() {
+            c.spells.push(dnd_core::model::ChargeSpell { cost: 1, ..Default::default() });
+        }
+    });
+}
+
+/// Thrown, and it bursts.
+fn explosive(ui: &mut egui::Ui, it: &mut Item, lib: &Library) {
+    section(ui, "Explosive");
+    let mut has = it.explosive.is_some();
+    if ui.checkbox(&mut has, "Thrown, and it bursts").changed() {
+        it.explosive = has.then(|| dnd_core::model::Explosive { range: 60, radius: 20, save: "dex".into(), dc: 15, damage: "3d6".into(), damage_type: "fire".into(), save_half: true, ..Default::default() });
+    }
+    let Some(e) = it.explosive.as_mut() else { return };
+    row(ui, "Thrown", |ui| {
+        ui.add(egui::DragValue::new(&mut e.range).range(0..=1000).speed(5).suffix(" ft"));
+        ui.label(theme::muted("bursts"));
+        ui.add(egui::DragValue::new(&mut e.radius).range(5..=200).speed(5).suffix(" ft radius"));
+    });
+    row(ui, "Damage", |ui| {
+        ui.add(theme::line_edit(&mut e.damage).desired_width(80.0));
+        damage_type(ui, "boom_dmg", &mut e.damage_type, lib);
+        save_dc(ui, &mut e.save, &mut e.dc);
+        ui.checkbox(&mut e.save_half, "half on a save");
+    });
+    text(ui, "Note", &mut e.note);
 }

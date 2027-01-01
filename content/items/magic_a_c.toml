@@ -14,6 +14,7 @@ This suit of armor is reinforced with adamantine, one of the hardest substances 
 [[items]]
 id = "ammunition_plus_1"
 name = "Ammunition, +1"
+bonus = 1
 kind = "ammunition"
 rarity = "uncommon"
 base = "ammunition"
@@ -25,6 +26,7 @@ You have a bonus to attack and damage rolls made with this piece of magic ammuni
 [[items]]
 id = "ammunition_plus_2"
 name = "Ammunition, +2"
+bonus = 2
 kind = "ammunition"
 rarity = "rare"
 base = "ammunition"
@@ -36,6 +38,7 @@ You have a bonus to attack and damage rolls made with this piece of magic ammuni
 [[items]]
 id = "ammunition_plus_3"
 name = "Ammunition, +3"
+bonus = 3
 kind = "ammunition"
 rarity = "very rare"
 base = "ammunition"
@@ -618,8 +621,11 @@ If you aren't a dwarf, you gain the following additional benefits while wearing 
 * You have darkvision out to a range of 60 feet.
 * You can speak, read, and write Dwarvish.'''
 modifiers = [
+  { target = "ability.con", op = "add", value = "2", note = "to a maximum of 20" },
   { target = "skill.persuasion", op = "advantage", note = "with dwarves" },
+  { target = "save.all", op = "advantage", note = "against poison" },
   { target = "resistance.poison", op = "grant" },
+  { target = "darkvision", op = "max", value = "60" },
   { target = "proficiency.language.dwarvish", op = "grant" },
 ]
 

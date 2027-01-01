@@ -8,8 +8,8 @@ weapon_proficiencies = ["simple"]
 subclass_level = 1
 subclass_label = "Divine Domain"
 multiclass_prerequisite = "Wisdom 13"
-starting_equipment = ["mace or warhammer", "scale_mail, leather_armor or chain_mail", "light_crossbow + 20 bolts or simple weapon", "priest's pack or explorer's pack", "shield, holy symbol"]
-description = "A priestly champion who wields divine magic in service of a higher power."
+starting_equipment = ["mace or warhammer", "scale_mail, leather_armor or chain_mail", "light_crossbow + crossbow_bolts_20 or simple weapon", "priest's pack or explorer's pack", "shield, holy symbol"]
+description = "A servant of a god who casts divine spells, heals, and fights in armor."
 
 [skill_choices]
 count = 2

@@ -9,8 +9,8 @@ subclass_level = 3
 subclass_label = "Martial Archetype"
 asi_levels = [4, 6, 8, 12, 14, 16, 19]
 multiclass_prerequisite = "Strength 13 or Dexterity 13"
-starting_equipment = ["chain_mail or leather_armor + longbow + 20 arrows", "martial weapon + shield or two martial weapons", "light_crossbow + 20 bolts or two handaxes", "dungeoneer's pack or explorer's pack"]
-description = "A master of martial combat, skilled with a variety of weapons and armor."
+starting_equipment = ["chain_mail or leather_armor + longbow + arrows_20", "martial weapon + shield or two martial weapons", "light_crossbow + crossbow_bolts_20 or two handaxes", "dungeoneer's pack or explorer's pack"]
+description = "A trained warrior, at home with every weapon and armor, who attacks more often than anyone."
 
 [skill_choices]
 count = 2

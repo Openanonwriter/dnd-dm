@@ -27,6 +27,7 @@ feet_per_square = 5
 # grid = false          # draw no grid (a town or region drawn to a scale bar)
 fog = "vision"            # off | manual | vision
 darkness = 1.0            # 0 daylight, 0.5 dim, 1 pitch black
+# open_air = true         # strong wind in the day's weather clears fog here
 cells = [
   "#######",
   "#..#..#",

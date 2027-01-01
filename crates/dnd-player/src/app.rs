@@ -213,10 +213,19 @@ pub struct PlayerApp {
     pub table: Vec<dnd_core::TableEntry>,
     /// Normal, advantage or disadvantage for the next d20.
     pub mode: dnd_core::play::RollMode,
+    /// The sheet roll being made (`skill:stealth`): the server works out its bonus.
+    pub roll_key: String,
     /// What rides on the next attack (Sneak Attack, Divine Smite, Reckless Attack).
     pub attack_opts: dnd_core::play::AttackOpts,
     /// Opportunity attacks offered, targets' cover, the reaction.
     pub tactics: dnd_core::tactics::Tactics,
+    /// The creatures our character called.
+    pub companions: Vec<dnd_core::companions::CompanionView>,
+    /// A spell or item that calls some, being decided.
+    pub calls: Option<ui::calls::Calling>,
+    /// What is aimed on the map is an action of one of them: it, the
+    /// action, and which way of it.
+    pub deed_aim: Option<(String, String, usize)>,
     /// Offers answered (taken or let go), not shown again.
     pub let_go: Vec<u64>,
     /// A hit they chose to take without a reaction (so its card stays away).
@@ -347,6 +356,7 @@ impl PlayerApp {
         let client = Client::spawn(egui_ctx.clone());
         let mut app = Self {
             url_input: config.server_url.clone(),
+            roll_key: String::new(),
             code_input: config.join_code.clone(),
             name_input: config.player_name.clone(),
             seat: None,
@@ -428,6 +438,9 @@ impl PlayerApp {
             mode: Default::default(),
             attack_opts: Default::default(),
             tactics: Default::default(),
+            companions: Vec::new(),
+            calls: None,
+            deed_aim: None,
             let_go: Vec::new(),
             hit_taken: None,
             cast_item: String::new(),
@@ -1950,6 +1963,12 @@ impl PlayerApp {
                         }
                     }
                     self.map = Some(*m);
+                    // DND_PLAYER_CALL=<spell id>:<slot>: for pictures, what it calls
+                    if let (Ok(call), None) = (std::env::var("DND_PLAYER_CALL"), &self.calls) {
+                        let (id, slot) = call.split_once(':').unwrap_or((&call, "0"));
+                        let name = self.spell_named(id).map(|s| s.name).unwrap_or_default();
+                        ui::calls::ask(self, id.to_string(), slot.parse().unwrap_or(0), String::new(), name);
+                    }
                 }
                 Evt::MapPicture { name, bytes } => self.map_ui.picture_bytes = Some((name, bytes)),
                 Evt::Walked(feet) => self.map_ui.last_walk = format!("You walked {feet} ft."),
@@ -1961,6 +1980,8 @@ impl PlayerApp {
                 Evt::Table(t) => self.table = t,
                 Evt::Asks(a) => self.ui_state.asks.arrived(a),
                 Evt::Tactics(t) => self.tactics = t,
+                Evt::Calls { key, view } => ui::calls::answered(self, &key, view),
+                Evt::Companions(c) => self.companions = c,
                 Evt::Messages(m) => self.ui_state.messages.arrived(m),
                 Evt::Journal { id, info } => {
                     if self.journal.0 != id || self.journal.1 != *info {
@@ -1974,6 +1995,7 @@ impl PlayerApp {
                     if self.map_ui.aiming.as_ref().is_some_and(|a| a.sent) {
                         self.map_ui.aiming = None;
                     }
+                    self.calls = self.calls.take().filter(|c| !c.sent);
                     self.dice_log.insert(0, r.text.clone());
                     self.dice_log.truncate(30);
                     self.ui_state.result = Some((r.total, r.hit, r.text, Instant::now()));
@@ -1991,6 +2013,9 @@ impl PlayerApp {
                     // nothing was spent: put it somewhere else
                     if let Some(a) = &mut self.map_ui.aiming {
                         a.sent = false;
+                    }
+                    if let Some(c) = &mut self.calls {
+                        c.sent = false;
                     }
                     // "HTTP 409: it is not your turn" -> the reason only
                     let why = e.split_once(": ").map(|x| x.1.to_string()).unwrap_or(e);
@@ -2126,6 +2151,21 @@ impl PlayerApp {
 
     /// Do something through the server (attack, cast, rest...). Edits still
     /// waiting on this device go first so the two cannot cross.
+    /// Something given back on the sheet by hand (hit points, a slot, a
+    /// use): the DM's server does it. Away from the DM, or on a sheet kept
+    /// only here, it is done on this device's copy.
+    pub fn mark(&mut self, action: &str, arg: String) {
+        if self.online && self.viewing_local.is_none() {
+            self.act(Cmd::Do { action: action.into(), arg });
+            return;
+        }
+        let hp_max = self.sheet.as_ref().map(|s| s.hp_max).unwrap_or(1);
+        let done = self.character.as_mut().map(|ch| dnd_core::levelup::mark(ch, hp_max, action, &arg));
+        if let Some(Err(e)) = done {
+            self.set_status(e, true);
+        }
+    }
+
     pub fn act(&mut self, cmd: Cmd) {
         if !self.online {
             self.set_status("Not connected to the DM", true);
@@ -2145,6 +2185,13 @@ impl PlayerApp {
         if let Some(name) = dnd_core::feature_effects::feature_of(id) {
             let line = self.sheet.as_ref()?.features.iter().find(|f| f.name == name && f.effect.is_some())?;
             return dnd_core::feature_effects::as_spell(line, None);
+        }
+        // an item's own power, or an action of a creature we called
+        if id.starts_with(dnd_core::item_magic::PREFIX) {
+            return self.sheet.as_ref()?.inventory.iter().flat_map(|i| &i.casts).filter_map(|c| c.power.as_deref()).find(|s| s.id == id).cloned();
+        }
+        if self.deed_aim.is_some() {
+            return self.companions.iter().flat_map(|c| &c.deeds).flat_map(|d| &d.ways).filter_map(|w| w.spell.as_deref()).find(|s| s.id == id).cloned();
         }
         self.builder_lib.as_ref()?.spells.get(id).cloned()
     }
@@ -2175,7 +2222,9 @@ impl PlayerApp {
             }
             self.mode = dnd_core::odds::odds(&conditions, s.exhaustion, Some(&s), false, &dnd_core::odds::Call { roll: key, ..Default::default() }).with(picked).mode;
         }
+        self.roll_key = key.to_string();
         self.roll(formula, label);
+        self.roll_key.clear();
         self.mode = picked;
     }
 
@@ -2183,7 +2232,7 @@ impl PlayerApp {
         // at the table the DM's machine rolls, so everyone sees the same dice
         if self.online && self.character.is_some() && self.seat.as_ref().map(|s| s.character.is_some()).unwrap_or(false) {
             let mode = self.mode;
-            self.act(Cmd::Roll { formula: formula.to_string(), label: label.to_string(), mode });
+            self.act(Cmd::Roll { formula: formula.to_string(), label: label.to_string(), mode, key: self.roll_key.clone() });
             return;
         }
         // rolled here: away from the table, or before joining one. A d20 roll
@@ -2423,6 +2472,9 @@ impl eframe::App for PlayerApp {
             ui::asks::card(self, ctx);
             ui::react::card(self, ctx);
             ui::react::hit_card(self, ctx);
+            ui::react::counter_card(self, ctx);
+            ui::calls::opportunity(self, ctx);
+            ui::calls::window(self, ctx);
             ui::notes::news(self, ctx);
         }
         // the Export pop-up, over whichever screen it was opened from
@@ -2448,7 +2500,7 @@ mod tests {
     fn built_in_content_loads() {
         let o: BuilderOptions = serde_json::from_slice(BUNDLED_BUILDER).expect("built-in builder content parses");
         assert!(!o.species.is_empty() && !o.classes.is_empty() && !o.backgrounds.is_empty());
-        assert!(!o.rules.standard_array.is_empty());
+        assert!(o.rules.standard_array.is_empty() && o.rules.point_buy.costs.is_empty(), "the SRD 5.1 has neither");
         let lib = dnd_core::builder::library_from_options(&o);
         assert_eq!(lib.classes.len(), o.classes.len());
     }
@@ -2614,6 +2666,69 @@ mod tests {
         assert!(dnd_core::export::stat_block_html(&s, &lib).contains("Brannoc"));
         // the DM's copy of a character this device never opened: said plainly
         assert!(app.export_parts(&ExportWhat::Dm("nobody".into()), &lib).unwrap_err().contains("Open its sheet once"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Picking what a spell calls, running it, and giving a shape; and an
+    /// item's own cone, which is aimed on the map like a spell's.
+    #[test]
+    fn a_player_calls_creatures_and_gives_a_shape() {
+        use dnd_core::grid::Pos;
+        let dir = scratch_dir("calls");
+        let (world, _server, url) = table();
+        let token = {
+            let mut w = world.write().unwrap();
+            for id in ["conjure_animals", "polymorph"] {
+                w.library.spells.get_mut(id).unwrap().classes = vec!["wizard".into()];
+            }
+            let mut ch = dnd_core::Character::new("ann", "Ann");
+            ch.species = "human".into();
+            ch.classes = vec![dnd_core::model::ClassLevel { class: "wizard".into(), level: 9, ..Default::default() }];
+            ch.hp.current = 40;
+            ch.spells.known = vec!["conjure_animals".into(), "polymorph".into()];
+            ch.spells.prepared = ch.spells.known.clone();
+            ch.inventory.push(dnd_core::model::InventoryItem { item: "horn_of_blasting".into(), qty: 1, equipped: true, ..Default::default() });
+            w.campaign.characters.push(ch);
+            let mut a = w.combatant_from_character("ann").unwrap();
+            a.pos = Some(Pos::new(5, 5));
+            a.visible = true;
+            let id = a.id.clone();
+            w.campaign.encounter.combatants.push(a);
+            w.touch();
+            id
+        };
+        let mut app = PlayerApp::with_context(&egui::Context::default(), dir.join("phone"));
+        join(&mut app, &url, "Ann");
+        frames(&mut app, "a seat", |a| a.seat.is_some());
+        {
+            let mut w = world.write().unwrap();
+            let dev = w.campaign.devices[0].id.clone();
+            assert!(w.campaign.assign_device(&dev, Some("ann")));
+            w.touch();
+        }
+        frames(&mut app, "her sheet", |a| a.sheet.as_ref().is_some_and(|s| s.inventory.iter().any(|i| !i.casts.is_empty())));
+        let power = app.sheet.as_ref().unwrap().inventory.iter().flat_map(|i| i.casts.clone()).next().unwrap().spell;
+        assert!(power.starts_with("power:") && app.spell_named(&power).is_some_and(|s| dnd_core::spellfx::aimed(&s)), "the horn's cone can be aimed");
+
+        ui::calls::ask(&mut app, "conjure_animals".into(), 3, String::new(), "Conjure Animals".into());
+        frames(&mut app, "what can come", |a| a.calls.as_ref().is_some_and(|c| c.view.is_some()));
+        let c = app.calls.as_mut().unwrap();
+        let v = c.view.clone().unwrap();
+        c.offer = v.offers.iter().position(|o| o.count == "2").unwrap();
+        assert!(v.offers[c.offer].creatures.iter().any(|b| b.id == "dire_wolf"));
+        c.picks = vec!["dire_wolf".into()];
+        ui::calls::send(&mut app, None);
+        frames(&mut app, "two wolves to run", |a| a.companions.len() == 2 && a.companions.iter().all(|c| !c.attacks.is_empty()));
+        let wolf = app.companions[0].id.clone();
+        app.act(Cmd::Companion(Box::new(dnd_core::companions::CompanionReq { id: wolf, action: "dismiss".into(), ..Default::default() })));
+        frames(&mut app, "one sent away", |a| a.companions.len() == 1);
+
+        app.targets = vec![token];
+        ui::calls::ask(&mut app, "polymorph".into(), 4, String::new(), "Polymorph".into());
+        frames(&mut app, "the shapes", |a| a.calls.as_ref().and_then(|c| c.view.as_ref()).is_some_and(|v| v.shape && !v.no_target));
+        app.calls.as_mut().unwrap().picks = vec!["cat".into()];
+        ui::calls::send(&mut app, None);
+        frames(&mut app, "a cat", |a| a.sheet.as_ref().and_then(|s| s.beast_form.as_ref()).is_some_and(|f| f.name == "Cat" && f.spell == "Polymorph"));
         let _ = std::fs::remove_dir_all(dir);
     }
 

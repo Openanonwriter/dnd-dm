@@ -13,29 +13,71 @@ use crate::World;
 /// (Aid: `5 * (slot - 1)`).
 pub fn hold_of(spell: &Spell, slot: u32, dc: i32) -> Option<SpellOn> {
     let conditions: Vec<String> = spell.condition.split(',').map(|c| c.trim().to_lowercase()).filter(|c| !c.is_empty()).collect();
-    if conditions.is_empty() && spell.modifiers.is_empty() && spell.mark.trim().is_empty() {
+    let act = spell.act.as_deref().cloned().unwrap_or_default();
+    let rules = crate::lingering::rules_of(spell);
+    if conditions.is_empty() && spell.modifiers.is_empty() && spell.mark.trim().is_empty() && rules.is_empty() {
         return None;
     }
+    let (free_by, free_dc) = crate::lingering::free_of(&spell.description).map(|(by, n)| (by, if n > 0 { n } else { dc })).unwrap_or_default();
     let modifiers = spell
         .modifiers
         .iter()
         .map(|m| Modifier { value: with_slot(&m.value, slot), condition: m.condition.clone(), source: spell.name.clone(), ..m.clone() })
         .collect();
     Some(SpellOn {
-        spell: spell.id.clone(),
+        // a creature's action goes by its name: the same one twice doesn't add up
+        spell: if spell.act.is_some() { format!("{}{}", crate::creature_actions::PREFIX, crate::model::Character::slug(&spell.name)) } else { spell.id.clone() },
         name: spell.name.clone(),
         concentration: spell.concentration,
-        rounds_left: crate::spellfx::rounds(spell),
+        rounds_left: crate::spellfx::rounds(spell).or_else(|| rounds_said(spell)).filter(|_| !act.their_turn),
+        until_turn_end: act.my_turn,
+        own_turns: act.their_turn.then_some(1),
+        ends_on_damage: act.ends_on_damage,
+        plain: spell.act.is_some() && !act.magic,
+        worse: act.worse,
+        later_dc: act.hardens,
+        rules,
+        free_by,
+        free_dc,
         conditions,
         modifiers,
         repeat_save: if spell.repeat_save { spell.save.trim().to_lowercase() } else { String::new() },
+        repeat_damage: if spell.repeat_save { repeat_damage(spell, slot) } else { String::new() },
         dc,
         mark: spell.mark.trim().to_string(),
         ..Default::default()
     })
 }
 
+/// How long an instantaneous spell's hold lasts, when its text says:
+/// "incapacitated until the start of your next turn", "stuck for 1 minute".
+fn rounds_said(spell: &Spell) -> Option<u32> {
+    if spell.act.is_some() || !spell.duration.trim().to_lowercase().starts_with("instant") {
+        return None;
+    }
+    if spell.description.contains("until the start of your next turn") {
+        return Some(1);
+    }
+    let said = crate::creature_actions::time_in(&spell.description)?;
+    crate::spellfx::rounds(&Spell { duration: said, ..Default::default() })
+}
+
 /// `slot` in a formula, as the number it was cast with.
+/// "must succeed on a Wisdom saving throw or take 4d10 psychic damage", said
+/// of each of the target's turns: the dice (more with a higher slot) and type.
+fn repeat_damage(spell: &Spell, slot: u32) -> String {
+    let text = spell.description.to_lowercase();
+    let Some(s) = text.split(". ").find(|s| s.contains("each of the target's turns") && s.contains("saving throw or take ")) else { return String::new() };
+    let rest = &s[s.find("saving throw or take ").unwrap_or(0) + "saving throw or take ".len()..];
+    let mut words = rest.split_whitespace();
+    let (Some(dice), Some(kind)) = (words.next(), words.next()) else { return String::new() };
+    let Some((n, die)) = dice.split_once('d').and_then(|(n, d)| Some((n.parse::<u32>().ok()?, d.parse::<u32>().ok()?))) else { return String::new() };
+    // "the damage increases by 1d10 for each slot level above 4th"
+    let up = spell.higher_levels.to_lowercase();
+    let more = up.find("increases by ").and_then(|at| up[at + "increases by ".len()..].split('d').next()?.trim().parse::<u32>().ok()).filter(|_| up.contains("for each slot level above")).unwrap_or(0);
+    format!("{}d{die} {}", n + more * slot.saturating_sub(spell.level), kind.trim_matches(|c: char| !c.is_alphabetic()))
+}
+
 fn with_slot(value: &str, slot: u32) -> String {
     let mut out = String::new();
     let mut word = String::new();
@@ -88,6 +130,24 @@ fn has_dice(value: &str) -> bool {
 pub(crate) fn creature_dice(c: &Combatant, targets: &[&str]) -> String {
     let dice: Vec<String> = c.spell_effects.iter().flat_map(|e| &e.modifiers).filter(|m| m.op == ModOp::Add && targets.contains(&m.target.as_str()) && has_dice(&m.value)).map(|m| m.value.trim().to_string()).collect();
     join_dice(&dice)
+}
+
+/// Dice a creature's spells add to its damage. A damage type in the note is
+/// damage of its own; the rest is the weapon's.
+pub(crate) fn creature_damage(c: &Combatant, targets: &[&str]) -> Vec<crate::sheet::ExtraDamage> {
+    let one = |m: &Modifier, source: &str| {
+        let kind = m.note.trim().to_lowercase();
+        let damage_type = if crate::creature_book::DAMAGE_TYPES.contains(&kind.as_str()) { kind } else { String::new() };
+        crate::sheet::ExtraDamage { dice: m.value.trim().to_string(), damage_type, source: source.to_string(), on_20: false }
+    };
+    let all = c.spell_effects.iter().flat_map(|e| e.modifiers.iter().map(move |m| (m, e.name.as_str())));
+    let (typed, plain): (Vec<_>, Vec<_>) = all.filter(|(m, _)| m.op == ModOp::Add && targets.contains(&m.target.as_str()) && has_dice(&m.value)).map(|(m, s)| one(m, s)).partition(|x| !x.damage_type.is_empty());
+    let mut out = typed;
+    let dice = join_dice(&plain.into_iter().map(|x| x.dice).collect::<Vec<_>>());
+    if !dice.is_empty() {
+        out.push(crate::sheet::ExtraDamage { dice, damage_type: String::new(), source: "spells".into(), on_20: false });
+    }
+    out
 }
 
 /// "1d4 + -1d4" read right: "1d4 - 1d4".
@@ -182,6 +242,10 @@ impl World {
     pub fn put_effect(&mut self, combatant: &str, mut e: SpellOn) -> String {
         let Some(c) = self.campaign.encounter.find(combatant) else { return String::new() };
         let name = c.name.clone();
+        // the slot the spell was just cast with
+        if e.level == 0 && e.spell == self.cast_level.0 {
+            e.level = self.cast_level.1;
+        }
         let old: Vec<u64> = self.effects_on(combatant).iter().filter(|x| x.spell == e.spell).map(|x| x.id).collect();
         for id in old {
             self.end_effect_quietly(id);
@@ -192,10 +256,11 @@ impl World {
                 added.push(k.clone());
             }
         }
-        if !e.conditions.is_empty() && added.is_empty() && e.modifiers.is_empty() && e.mark.is_empty() {
+        if !e.conditions.is_empty() && added.is_empty() && e.modifiers.is_empty() && e.mark.is_empty() && e.rules.is_empty() {
             return format!(" ({name} is immune)");
         }
         e.conditions = added.clone();
+        self.effect_starts(combatant, &mut e);
         e.id = self.next_effect_id();
         let hp_up = hp_bonus(&e);
         match self.pc_of(combatant) {
@@ -231,7 +296,11 @@ impl World {
     /// End a spell on someone, by hand or for a reason (`why`): its
     /// conditions and numbers go with it. A line for the log.
     pub fn end_effect(&mut self, id: u64, why: &str) -> Option<String> {
+        let bearer = self.campaign.encounter.combatants.iter().map(|c| c.id.clone()).find(|c| self.effects_on(c).iter().any(|e| e.id == id));
         let (target, e) = self.end_effect_quietly(id)?;
+        if let Some(b) = bearer {
+            self.grow_immune(&b, &e.then_immune);
+        }
         let line = if why.is_empty() { format!("{} ends on {target}", e.name) } else { format!("{} ends on {target} ({why})", e.name) };
         let known = self.library.spells.get(&e.spell).is_none_or(|s| !s.hidden);
         if known {
@@ -241,6 +310,13 @@ impl World {
         }
         self.touch();
         Some(line)
+    }
+
+    /// It is immune to that action of that creature from now on.
+    pub(crate) fn grow_immune(&mut self, combatant: &str, key: &str) {
+        if let Some(c) = self.campaign.encounter.find_mut(combatant).filter(|c| !key.is_empty() && !c.immune_to.iter().any(|k| k == key)) {
+            c.immune_to.push(key.to_string());
+        }
     }
 
     /// [`Self::end_effect`] without a word: who it was on, and what it was.
@@ -264,6 +340,10 @@ impl World {
                 }
             }
             self.sync_combatant_from_pc(&pc);
+            match self.pc_combatant(&pc) {
+                Some(cid) => self.effect_ended(&cid, &e),
+                None => self.campaign.characters[i].spell_effects.extend(e.aside.clone()),
+            }
             return Some((name, e));
         }
         let c = self.campaign.encounter.combatants.iter_mut().find(|c| c.spell_effects.iter().any(|e| e.id == id))?;
@@ -276,7 +356,9 @@ impl World {
             c.hp_max -= up;
             c.hp = c.hp.min(c.hp_max);
         }
-        Some((c.name.clone(), e))
+        let (id, name) = (c.id.clone(), c.name.clone());
+        self.effect_ended(&id, &e);
+        Some((name, e))
     }
 
     /// Every spell on anyone, with who it is on.
@@ -293,7 +375,7 @@ impl World {
     }
 
     /// Its caster still holds it, if it needs holding.
-    fn effect_held(&self, e: &SpellOn) -> bool {
+    pub(crate) fn effect_held(&self, e: &SpellOn) -> bool {
         if !e.concentration {
             return true;
         }
@@ -351,7 +433,30 @@ impl World {
         let Some(now) = self.campaign.encounter.current().map(|c| c.id.clone()) else { return };
         let first = self.campaign.encounter.turn == 0;
         let here: Vec<String> = self.campaign.encounter.combatants.iter().map(|c| c.id.clone()).collect();
-        self.age_effects(move |w, e| w.cast_by(e, &now) || (first && e.by_pc.is_empty() && !here.contains(&e.by)), if back { -1 } else { 1 });
+        self.age_effects(move |w, e| if e.clock.is_empty() { w.cast_by(e, &now) || (first && e.by_pc.is_empty() && !here.contains(&e.by)) } else { e.clock == now || (first && !here.contains(&e.clock)) }, if back { -1 } else { 1 });
+    }
+
+    /// A failed save at the end of a turn that hurts (Phantasmal Killer):
+    /// the damage is dealt. What to say of it.
+    pub(crate) fn repeat_hurts(&mut self, combatant: &str, id: u64) -> Option<String> {
+        let e = self.effects_on(combatant).into_iter().find(|e| e.id == id && !e.repeat_damage.is_empty())?;
+        let (dice, kind) = e.repeat_damage.split_once(' ').unwrap_or((e.repeat_damage.as_str(), ""));
+        self.rng.about(format!("{}: damage", e.name));
+        let n = expr::roll(dice, &Env::new(), &mut self.rng).map(|r| r.int() as i32).unwrap_or(0);
+        let (dealt, _) = self.deal_damage_as(combatant, n, kind, !e.plain);
+        Some(format!("{dealt} {kind} damage from {}", e.name))
+    }
+
+    /// A failed second save: what began to turn to stone is stone.
+    pub(crate) fn grows_worse(&mut self, combatant: &str, id: u64) -> Option<String> {
+        let e = self.effects_on(combatant).into_iter().find(|e| e.id == id && !e.worse.is_empty())?;
+        self.end_effect_quietly(id)?;
+        let name = self.campaign.encounter.find(combatant).map(|c| c.name.clone()).unwrap_or_default();
+        let line = format!("{}: {name} is now {}", e.name, e.worse);
+        let conditions = e.worse.split(", ").map(str::to_string).collect();
+        self.put_effect(combatant, SpellOn { conditions, worse: String::new(), repeat_save: String::new(), rounds_left: None, own_turns: None, until_turn_end: false, ..e });
+        self.campaign.say("", line.clone(), "spell");
+        Some(line)
     }
 
     /// The end of `combatant`'s turn: it saves again against what holds it.
@@ -361,8 +466,8 @@ impl World {
         for e in held {
             let roll = format!("save:{}", e.repeat_save);
             let text = self.spell_of(&e.spell).map(|s| s.description).unwrap_or_default();
-            let call = crate::odds::Call { roll: &roll, known: true, magic: true, text: &text, ..Default::default() };
-            if let Some(pc) = self.pc_of(combatant) {
+            let call = crate::odds::Call { roll: &roll, known: true, magic: !e.plain, text: &text, ..Default::default() };
+            if let Some(pc) = self.roller(combatant) {
                 let ask = crate::asks::AskEffect { combatant: combatant.into(), source: format!("{}: the end of your turn", e.name), kind: "repeat".into(), ends: e.id, ..Default::default() };
                 self.ask_for(&pc, &roll, Some(e.dc), &call, ask);
                 continue;
@@ -383,7 +488,9 @@ impl World {
             if total >= e.dc {
                 self.end_effect(e.id, &format!("{} saved with {total}", c.name));
             } else {
-                self.campaign.log(format!("{} fails its save against {} ({total})", c.name, e.name));
+                let hurt = self.repeat_hurts(combatant, e.id).map(|h| format!(" · {h}")).unwrap_or_default();
+                self.campaign.log(format!("{} fails its save against {} ({total}){hurt}", c.name, e.name));
+                self.grows_worse(combatant, e.id);
             }
         }
     }
@@ -396,7 +503,7 @@ impl World {
 
     /// Hunter's Mark: what the attacker's hits on this target add.
     pub(crate) fn marks_on(&self, target: &str, attacker: &str) -> Vec<crate::sheet::ExtraDamage> {
-        self.effects_on(target).into_iter().filter(|e| !e.mark.is_empty() && self.cast_by(e, attacker)).map(|e| crate::sheet::ExtraDamage { dice: e.mark.clone(), damage_type: String::new(), source: e.name.clone() }).collect()
+        self.effects_on(target).into_iter().filter(|e| !e.mark.is_empty() && self.cast_by(e, attacker)).map(|e| crate::sheet::ExtraDamage { dice: e.mark.clone(), damage_type: String::new(), source: e.name.clone(), on_20: false }).collect()
     }
 
     /// A concentration spell cast: what this caster held before ends, even an
@@ -412,4 +519,28 @@ impl World {
 /// Hit points a spell adds to the maximum (Aid), in numbers.
 fn hp_bonus(e: &SpellOn) -> i32 {
     e.modifiers.iter().filter(|m| m.target == "hp.max" && m.op == ModOp::Add).filter_map(|m| expr::eval_int(&m.value, &Env::new()).ok()).sum::<i64>() as i32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_spells_dice_on_a_creatures_hit_keep_their_damage_type() {
+        let m = |value: &str, note: &str| Modifier { target: "damage.all".into(), op: ModOp::Add, value: value.into(), note: note.into(), ..Default::default() };
+        let on = |name: &str, m: Modifier| SpellOn { name: name.into(), modifiers: vec![m], ..Default::default() };
+        let c = Combatant { spell_effects: vec![on("Glowing Edge", m("2d8", "Necrotic")), on("Big Arms", m("1d4", "")), on("Small Arms", m("-1d4", "while small"))], ..Default::default() };
+        let got: Vec<_> = creature_damage(&c, &["damage.all"]).into_iter().map(|x| (x.dice, x.damage_type, x.source)).collect();
+        assert_eq!(got, [("2d8", "necrotic", "Glowing Edge"), ("1d4 - 1d4", "", "spells")].map(|(a, b, c)| (a.to_string(), b.to_string(), c.to_string())));
+        assert!(creature_damage(&c, &["damage.melee"]).is_empty());
+    }
+
+    /// An instantaneous spell's condition lasts as long as its text says.
+    #[test]
+    fn an_instant_spell_tells_how_long() {
+        let sp = |t: &str| Spell { duration: "Instantaneous".into(), description: t.into(), ..Default::default() };
+        assert_eq!(rounds_said(&sp("The target is stunned until the start of your next turn.")), Some(1));
+        assert_eq!(rounds_said(&sp("A creature that fails is slowed for 1 minute.")), Some(10));
+        assert_eq!(rounds_said(&sp("A creature takes 2d6 cold damage.")), None);
+    }
 }

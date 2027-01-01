@@ -1532,7 +1532,13 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
     // ------------------------------------------------------------ abilities (Stats tab)
     let ui = sect(page, &mut hidden, tab == CreateTab::Stats);
     theme::section(ui, "Ability scores");
-    let methods = [("standard_array".to_string(), "Standard array".to_string()), ("point_buy".to_string(), "Point buy".to_string()), ("rolled".to_string(), "Rolled".to_string())];
+    // the array and the point-buy table come from a book, when the DM has one
+    let has_array = !opts.rules.standard_array.is_empty();
+    let mut methods = vec![("standard_array".to_string(), if has_array { "Standard array" } else { "Set scores" }.to_string())];
+    if !opts.rules.point_buy.costs.is_empty() {
+        methods.push(("point_buy".to_string(), "Point buy".to_string()));
+    }
+    methods.push(("rolled".to_string(), "Rolled".to_string()));
     let mut method = app.draft.ability_method.clone();
     dnd_mapview::help::label_term(ui, theme::muted("How do you want your scores?").small(), "ability_method");
     if chips(ui, &mut method, &methods) {
@@ -1551,7 +1557,8 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
     let mut pool: Option<Vec<i32>> = None;
     match method.as_str() {
         "standard_array" => {
-            ui.label(theme::muted(format!("Starts from {}. Set each score anywhere from {} to {}.", opts.rules.standard_array.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(", "), builder::SCORE_MIN, builder::SCORE_MAX)).small());
+            let from = if has_array { format!("Starts from {}. ", opts.rules.standard_array.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(", ")) } else { String::new() };
+            ui.label(theme::muted(format!("{from}Set each score anywhere from {} to {}.", builder::SCORE_MIN, builder::SCORE_MAX)).small());
         }
         "point_buy" => {
             let scores: Vec<i32> = app.draft.base_abilities.iter().map(|(_, v)| v).collect();

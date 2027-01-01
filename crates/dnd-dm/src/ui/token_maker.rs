@@ -260,7 +260,7 @@ struct Who {
 fn everyone(app: &DmApp) -> Vec<Who> {
     let w = app.world.read().unwrap();
     let mut all: Vec<Who> = w.campaign.characters.iter().map(|c| Who { id: c.id.clone(), name: c.name.clone(), character: true }).collect();
-    let mut creatures: Vec<Who> = w.library.creatures.iter().map(|(id, c)| Who { id: id.clone(), name: c.name.clone(), character: false }).collect();
+    let mut creatures: Vec<Who> = w.library.creatures.iter().filter(|(id, _)| !dnd_core::calling::made(id)).map(|(id, c)| Who { id: id.clone(), name: c.name.clone(), character: false }).collect();
     creatures.sort_by_key(|c| c.name.to_lowercase());
     all.extend(creatures);
     all

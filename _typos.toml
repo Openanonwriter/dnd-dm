@@ -15,3 +15,9 @@ sav = "sav"
 iy = "iy"
 # the speech engine's name for it (from_mmaped_safetensors)
 mmaped = "mmaped"
+# a table in a font file, where its glyphs are
+loca = "loca"
+# the end of "Once" and "once", looked for in an item's text
+nce = "nce"
+# bold on, then an "a", in the guide's text test
+ba = "ba"

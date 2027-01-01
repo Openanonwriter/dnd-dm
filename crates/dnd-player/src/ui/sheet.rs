@@ -96,6 +96,17 @@ pub fn show(app: &mut PlayerApp, ctx: &egui::Context) {
                     });
                 });
             });
+        } else if let Some(b) = crate::ui::calls::on_turn(app).filter(|_| app.tab != Tab::Party) {
+            egui::Frame::new().fill(theme::ORANGE_FAINT).stroke(egui::Stroke::new(1.0_f32, theme::ORANGE)).corner_radius(theme::R_CTRL).inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.set_min_height(40.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(egui::RichText::new(format!("{}'s turn", b.name)).strong().size(18.0).color(theme::ORANGE));
+                    if app.tab != Tab::Combat && ui.button("Its actions").clicked() {
+                        app.tab = Tab::Combat;
+                    }
+                });
+            });
         } else if let Some((round, who)) = fight.filter(|_| !app.my_turn()) {
             // the same height as the "Your turn" banner, so the page does not jump when turns change
             egui::Frame::new().fill(theme::CARD).stroke(egui::Stroke::new(1.0_f32, theme::LINE)).corner_radius(theme::R_CTRL).inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
@@ -114,7 +125,7 @@ pub fn show(app: &mut PlayerApp, ctx: &egui::Context) {
 
     // ---- bottom bar: at most six places, the rest behind "More"
     egui::TopBottomPanel::bottom("tabs").frame(egui::Frame::new().fill(theme::BG).inner_margin(egui::Margin { left: 4, right: 4, top: 4, bottom: 4 + inset_bottom as i8 })).show(ctx, |ui| {
-        let caster = app.sheet.as_ref().map(|s| !s.spellcasting.is_empty()).unwrap_or(true);
+        let caster = app.sheet.as_ref().map(|s| !s.spellcasting.is_empty() || !s.spells_granted.is_empty()).unwrap_or(true);
         let mut nav: Vec<(Tab, &str, &str)> = vec![(Tab::Stats, Tab::Stats.icon(), Tab::Stats.label()), (Tab::Combat, Tab::Combat.icon(), "Combat")];
         if caster {
             nav.push((Tab::Spells, Tab::Spells.icon(), "Spells"));
@@ -207,6 +218,11 @@ pub fn show(app: &mut PlayerApp, ctx: &egui::Context) {
         if let Some(y) = std::env::var("DND_PLAYER_SCROLL").ok().and_then(|v| v.parse::<f32>().ok()) {
             area = area.vertical_scroll_offset(y);
         }
+        // DND_PLAYER_SCROLL=<points> starts scrolled down (screenshots)
+        let area = match std::env::var("DND_PLAYER_SCROLL").ok().and_then(|v| v.parse::<f32>().ok()) {
+            Some(y) => area.vertical_scroll_offset(y),
+            None => area,
+        };
         theme::page_scroll(ui, area, 12, |ui| {
             // offline: everything on the page can be read and scrolled, nothing can be pressed
             // but the dice. Settings stay usable (switch game, text size); the Features page
@@ -583,6 +599,8 @@ fn signed(b: i32) -> String {
 fn hp_block(app: &mut PlayerApp, ui: &mut egui::Ui) {
     let hp_max = app.sheet.as_ref().map(|s| s.hp_max).unwrap_or(1);
     let mut death_save = false;
+    // given back by hand: the DM's server does it (`PlayerApp::mark`)
+    let mut mark: Option<(&str, i32)> = None;
     // the DM keeps to themself how it goes at 0 hit points
     let secret = app.seat.as_ref().is_some_and(|s| s.hide_death_saves);
     let Some(ch) = app.character.as_mut() else { return };
@@ -621,10 +639,10 @@ fn hp_block(app: &mut PlayerApp, ui: &mut egui::Ui) {
                 ui.vertical(|ui| {
                     ui.horizontal(|ui| {
                         if ui.add(theme::big_button("+5")).clicked() {
-                            ch.hp.current = (ch.hp.current + 5).min(hp_max);
+                            mark = Some(("heal", 5));
                         }
                         if ui.add(theme::big_button("+1")).clicked() {
-                            ch.hp.current = (ch.hp.current + 1).min(hp_max);
+                            mark = Some(("heal", 1));
                         }
                     });
                     ui.horizontal(|ui| {
@@ -648,10 +666,10 @@ fn hp_block(app: &mut PlayerApp, ui: &mut egui::Ui) {
                 apply_damage(ch, app.ui_state.damage_amount);
             }
             if ui.button("💚 Heal").clicked() {
-                ch.hp.current = (ch.hp.current + app.ui_state.damage_amount).min(hp_max);
+                mark = Some(("heal", app.ui_state.damage_amount));
             }
             if ui.button("Temp").clicked() {
-                ch.hp.temp = ch.hp.temp.max(app.ui_state.damage_amount);
+                mark = Some(("temp_hp", app.ui_state.damage_amount));
             }
         });
         let dying = ch.hp.current <= 0 || ch.death_saves.successes > 0 || ch.death_saves.failures > 0;
@@ -672,15 +690,16 @@ fn hp_block(app: &mut PlayerApp, ui: &mut egui::Ui) {
             ui.label(egui::RichText::new("pass").small().color(theme::GOOD));
             for i in 0..3 {
                 let mut on = ch.death_saves.successes > i;
-                if ui.checkbox(&mut on, "").changed() {
-                    ch.death_saves.successes = if on { i + 1 } else { i };
+                // one marked stays marked: healing, or the DM, clears them
+                if ui.checkbox(&mut on, "").changed() && on {
+                    ch.death_saves.successes = i + 1;
                 }
             }
             ui.label(egui::RichText::new(" fail").small().color(theme::BAD));
             for i in 0..3 {
                 let mut on = ch.death_saves.failures > i;
-                if ui.checkbox(&mut on, "").changed() {
-                    ch.death_saves.failures = if on { i + 1 } else { i };
+                if ui.checkbox(&mut on, "").changed() && on {
+                    ch.death_saves.failures = i + 1;
                 }
             }
         });
@@ -714,6 +733,9 @@ fn hp_block(app: &mut PlayerApp, ui: &mut egui::Ui) {
     if death_save {
         app.act(Cmd::Do { action: "death_save".into(), arg: String::new() });
     }
+    if let Some((action, n)) = mark.filter(|(_, n)| *n > 0) {
+        app.mark(action, n.to_string());
+    }
 }
 
 fn apply_damage(ch: &mut Character, amt: i32) {
@@ -727,19 +749,67 @@ fn apply_damage(ch: &mut Character, amt: i32) {
 // ------------------------------------------------------------------ Combat
 
 /// A feature's uses as dots, filled while left: tap one to spend up to it,
-/// tap a spent one to get it back.
-fn uses_dots(ui: &mut egui::Ui, ch: &mut dnd_core::Character, name: &str, max: u32) {
+/// tap a spent one to get one back (true: the DM's server gives it,
+/// `PlayerApp::mark` with "use_back").
+#[must_use]
+fn uses_dots(ui: &mut egui::Ui, ch: &mut dnd_core::Character, name: &str, max: u32) -> bool {
     let used = ch.uses.get(name).copied().unwrap_or(0).min(max);
+    let mut back = false;
     for k in 0..max {
         let spent = k < used;
         if ui.add(egui::Button::new(egui::RichText::new(if spent { "○" } else { "⏺" }).size(22.0).color(if spent { theme::MUTED } else { theme::ORANGE })).frame(false)).clicked() {
-            let now = if spent { k } else { k + 1 };
-            if now == 0 {
-                ch.uses.remove(name);
+            if spent {
+                back = true;
             } else {
-                ch.uses.insert(name.to_string(), now);
+                ch.uses.insert(name.to_string(), k + 1);
             }
         }
+    }
+    back
+}
+
+/// Where the pick of a weapon's own magic is kept until the attack.
+fn strike_key(attack: &str) -> egui::Id {
+    egui::Id::new(("item_strike", attack.to_string()))
+}
+
+/// An attack's options with what was picked of its weapon's magic (the
+/// staff's charges); `spend`: the attack is made, the pick is over.
+pub fn with_strike(ctx: &egui::Context, opts: dnd_core::play::AttackOpts, attack: &str, spend: bool) -> dnd_core::play::AttackOpts {
+    let (item_strike, item_charges): (u32, u32) = ctx.data(|d| d.get_temp(strike_key(attack))).unwrap_or_default();
+    if spend {
+        ctx.data_mut(|d| d.remove::<(u32, u32)>(strike_key(attack)));
+    }
+    dnd_core::play::AttackOpts { item_strike, item_charges, ..opts }
+}
+
+/// What a weapon's magic can add to the next hit, for the player to pick.
+fn strike_picks(ui: &mut egui::Ui, a: &dnd_core::sheet::AttackLine) {
+    if !a.strikes.iter().any(|s| s.chosen) {
+        return;
+    }
+    let key = strike_key(&a.name);
+    let (mut pick, mut n): (u32, u32) = ui.data(|d| d.get_temp(key)).unwrap_or_default();
+    let before = (pick, n);
+    ui.horizontal_wrapped(|ui| {
+        for (i, s) in a.strikes.iter().enumerate().filter(|(_, s)| s.chosen) {
+            let me = i as u32 + 1;
+            let mut on = pick == me;
+            let price = if s.cost > 0 { format!(" ({} ch.)", if s.most > s.cost { format!("{}\u{2013}{}", s.cost, s.most) } else { s.cost.to_string() }) } else { String::new() };
+            let name = if a.name.contains(&s.name) { dnd_core::item_magic::say(s) } else { format!("{}: {}", s.name, dnd_core::item_magic::say(s)) };
+            let why = if s.cost > 0 { "No charges left for it" } else { "Used: it is back at dawn" };
+            if ui.add_enabled(s.ready, egui::Checkbox::new(&mut on, format!("{name}{price}"))).on_hover_text("On this weapon's next hit. Nothing is spent on a miss.").on_disabled_hover_text(why).changed() {
+                pick = if on { me } else { 0 };
+                n = s.cost;
+            }
+            if on && s.most > s.cost {
+                let top = s.most.min(a.item_charges.unwrap_or(s.most)).max(s.cost);
+                ui.add(egui::DragValue::new(&mut n).range(s.cost..=top).suffix(" ch."));
+            }
+        }
+    });
+    if (pick, n) != before {
+        ui.data_mut(|d| d.insert_temp(key, (pick, n)));
     }
 }
 
@@ -750,10 +820,28 @@ pub fn attack_options(app: &mut PlayerApp, ui: &mut egui::Ui, s: &Sheet) {
     let stunning = s.features.iter().any(|f| f.name == "Stunning Strike");
     let once: Vec<&str> = ["Divine Strike", "Colossus Slayer"].into_iter().filter(|f| dnd_core::passives::has(s, f)).collect();
     let open_hand = dnd_core::passives::has(s, "Open Hand Technique");
-    if s.sneak_dice == 0 && !s.reckless && !s.smite && inspired.is_none() && !stunning && once.is_empty() && !open_hand {
-        return;
-    }
+    let hows = dnd_core::class_features::attack_kinds(s);
+    let quiver = dnd_core::passives::has(s, "Quivering Palm");
+    let hurl = dnd_core::passives::has(s, "Hurl Through Hell");
     ui.horizontal_wrapped(|ui| {
+        ui.checkbox(&mut app.attack_opts.knock_out, "Knock out").on_hover_text("A melee attack that takes a creature to 0 hit points leaves it unconscious and stable instead of dead.");
+        if !hows.is_empty() {
+            use dnd_core::play::AttackHow;
+            egui::ComboBox::from_id_salt("attack_how").selected_text(app.attack_opts.how.label()).show_ui(ui, |ui| {
+                ui.selectable_value(&mut app.attack_opts.how, AttackHow::Normal, AttackHow::Normal.label());
+                for h in &hows {
+                    ui.selectable_value(&mut app.attack_opts.how, *h, h.label()).on_hover_text(h.tip());
+                }
+            })
+            .response
+            .on_hover_text("What your next attack is: one of the Attack action's, or one a feature gives you.");
+        }
+        if quiver {
+            ui.checkbox(&mut app.attack_opts.quiver, "Quivering Palm (3 ki)").on_hover_text("On your next unarmed strike that hits: lethal vibrations you can end later with an action (Use Quivering Palm): a Constitution save, or it drops to 0 hit points; 10d10 necrotic if it saves.");
+        }
+        if hurl {
+            ui.checkbox(&mut app.attack_opts.hurl, "Hurl Through Hell").on_hover_text("On your next hit, once between long rests: the creature vanishes until the end of your next turn and, unless it is a fiend, takes 10d10 psychic damage.");
+        }
         if s.sneak_dice > 0 {
             ui.checkbox(&mut app.attack_opts.sneak, format!("Sneak Attack {}d6", s.sneak_dice)).on_hover_text("Once a turn, on a hit with a finesse or ranged weapon, when you have advantage or an ally is next to the target (and no disadvantage). The table checks; untick to hold it back.");
         }
@@ -810,15 +898,17 @@ fn combat_tab(app: &mut PlayerApp, ui: &mut egui::Ui) {
             ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
                 ui.label(egui::RichText::new(format!("🐾 You are a {}", f.name)).strong().size(17.0));
-                ui.label(theme::muted(format!("{} hour{} left · AC {} · {}/{} hit points", f.hours_left, if f.hours_left == 1 { "" } else { "s" }, s.ac, s.hp_current, s.hp_max)).small());
+                let left = if f.spell.is_empty() { format!("{} hour{} left", f.hours_left, if f.hours_left == 1 { "" } else { "s" }) } else { f.spell.clone() };
+                ui.label(theme::muted(format!("{left} · AC {} · {}/{} hit points", s.ac, s.hp_current, s.hp_max)).small());
             });
             let own = app.character.as_ref().and_then(|c| c.wild_shape.as_ref()).map(|w| w.own_hp).unwrap_or(0);
             ui.label(theme::muted(format!("Your own {own} hit points wait: at 0 you change back and the rest of the damage carries over.{}", if f.can_cast { "" } else { " No spells in this shape." })).small());
-            if !offline && ui.add(theme::primary("Change back")).on_hover_text("A bonus action on your turn").clicked() {
+            if !offline && f.spell.is_empty() && ui.add(theme::primary("Change back")).on_hover_text("A bonus action on your turn").clicked() {
                 app.act(Cmd::Use { feature: "Wild Shape".into(), target: String::new(), amount: 0, choice: "revert".into() });
             }
         });
     }
+    crate::ui::calls::cards(app, ui);
     section(ui, "Attacks");
     crate::ui::spells::mode_row(app, ui);
     if !offline {
@@ -853,6 +943,9 @@ fn combat_tab(app: &mut PlayerApp, ui: &mut egui::Ui) {
                             ui.add(egui::Label::new(theme::muted(names.join(" · ")).small()).wrap());
                         });
                     }
+                    if !offline {
+                        strike_picks(ui, &a);
+                    }
                     // reload and burst fire, with the DM's app
                     if (a.shots.is_some() || a.burst_fire.is_some()) && !offline {
                         ui.horizontal_wrapped(|ui| {
@@ -877,7 +970,7 @@ fn combat_tab(app: &mut PlayerApp, ui: &mut egui::Ui) {
                         let ok = a.reach == dnd_core::range::Reach::default() || dist.map(|d| a.reach.judge(d).is_some()).unwrap_or(true);
                         if ui.add_enabled(ok, theme::primary("Attack")).on_disabled_hover_text(format!("Out of range: reaches {}", a.reach.describe())).clicked() {
                             let mode = app.mode;
-                            let opts = app.attack_opts;
+                            let opts = with_strike(ui.ctx(), app.attack_opts, &a.name, true);
                             app.act(Cmd::Attack { attack: i, target: t.clone(), mode, opts });
                             // a smite and a reckless turn are picked again for the next one
                             app.attack_opts.smite = 0;
@@ -885,6 +978,7 @@ fn combat_tab(app: &mut PlayerApp, ui: &mut egui::Ui) {
                             app.attack_opts.stun = false;
                             app.attack_opts.inspire = false;
                             app.attack_opts.open_hand = dnd_core::play::OpenHand::No;
+                            app.attack_opts.riders_spent();
                         }
                     } else {
                         if ui.add(theme::primary(&format!("Hit {}", bonus(a.bonus)))).clicked() {
@@ -949,6 +1043,7 @@ fn combat_tab(app: &mut PlayerApp, ui: &mut egui::Ui) {
     if !usable.is_empty() {
         section(ui, "Items to use");
         let near = within_reach(app);
+        let far = within_feet(app, 20);
         let mut send = None;
         for l in usable {
             theme::card().show(ui, |ui| {
@@ -960,7 +1055,7 @@ fn combat_tab(app: &mut PlayerApp, ui: &mut egui::Ui) {
                         facts.push(format!("{left}/{max} uses"));
                     }
                     ui.label(theme::muted(facts.join(" · ")).small());
-                    if let Some(c) = use_buttons(ui, l, !offline, &near) {
+                    if let Some(c) = use_buttons(ui, l, !offline, if l.use_verb == "Throw" { &far } else { &near }) {
                         send = Some(c);
                     }
                 });
@@ -997,13 +1092,17 @@ fn combat_rest(app: &mut PlayerApp, ui: &mut egui::Ui, s: &Sheet) {
                     ui.add(egui::Label::new(theme::muted(summary).small()).wrap());
                 }
                 // a feature that runs out: its uses, tap to spend or get one back
+                let mut back = false;
                 if let (Some(max), Some(ch)) = (f.uses.filter(|u| *u > 0), app.character.as_mut()) {
                     ui.horizontal_wrapped(|ui| {
-                        uses_dots(ui, ch, &f.name, max as u32);
+                        back = uses_dots(ui, ch, &f.name, max as u32);
                         if !f.recharge.is_empty() {
                             ui.label(theme::muted(format!("back after a {}", f.recharge.replace('_', " "))).small());
                         }
                     });
+                }
+                if back {
+                    app.mark("use_back", f.name.clone());
                 }
                 if app.online {
                     crate::ui::uses::use_row(app, ui, s, &f.name);
@@ -1016,16 +1115,22 @@ fn combat_rest(app: &mut PlayerApp, ui: &mut egui::Ui, s: &Sheet) {
     let limited: Vec<(String, u32, String)> = s.features.iter().filter(|f| f.action.is_empty()).filter_map(|f| f.uses.filter(|u| *u > 0).map(|u| (f.name.clone(), u as u32, f.recharge.replace('_', " ")))).collect();
     if !limited.is_empty() {
         section(ui, "Limited uses");
+        let mut back = None;
         if let Some(ch) = app.character.as_mut() {
             for (name, max, recharge) in &limited {
                 ui.horizontal(|ui| {
-                    uses_dots(ui, ch, name, *max);
+                    if uses_dots(ui, ch, name, *max) {
+                        back = Some(name.clone());
+                    }
                     ui.label(name);
                     if !recharge.is_empty() {
                         ui.label(theme::muted(format!("back after a {recharge}")).small());
                     }
                 });
             }
+        }
+        if let Some(name) = back {
+            app.mark("use_back", name);
         }
         if app.online {
             for (name, _, _) in &limited {
@@ -1060,6 +1165,8 @@ fn combat_rest(app: &mut PlayerApp, ui: &mut egui::Ui, s: &Sheet) {
     // spells on the character: what they do, and for how long
     if !s.spell_effects.is_empty() {
         section(ui, "Spells on you");
+        let fighting = app.online && app.encounter.as_ref().is_some_and(|e| e.active);
+        let mut free = None;
         for e in &s.spell_effects {
             theme::card().show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -1068,7 +1175,13 @@ fn combat_rest(app: &mut PlayerApp, ui: &mut egui::Ui, s: &Sheet) {
                 if !what.is_empty() {
                     ui.add(egui::Label::new(theme::muted(what).small()).wrap());
                 }
+                if !e.free_by.is_empty() && ui.add_enabled(fighting, egui::Button::new(format!("Break free ({})", e.free_words()))).on_hover_text("Takes your action, on your turn").clicked() {
+                    free = Some(e.id);
+                }
             });
+        }
+        if let Some(id) = free {
+            app.act(Cmd::Do { action: "break_free".into(), arg: id.to_string() });
         }
     }
     crate::ui::spells::concentration_row(app, ui);
@@ -1126,12 +1239,17 @@ fn change(ui: &mut egui::Ui, label: &str, from: &mut u32, n: u32, to: &mut u32) 
 /// Creatures within 5 feet of the character (everyone, without a map to
 /// go by): who an item can be used on besides them. (id, name)
 fn within_reach(app: &PlayerApp) -> Vec<(String, String)> {
+    within_feet(app, 5)
+}
+
+/// The combatants within so many feet of the player's own.
+fn within_feet(app: &PlayerApp, feet: u32) -> Vec<(String, String)> {
     let me = app.my_token();
     let Some(enc) = &app.encounter else { return Vec::new() };
     enc.combatants
         .iter()
         .filter(|c| Some(&c.id) != me.as_ref() && c.id != app.config.character_id)
-        .filter(|c| me.as_ref().and_then(|m| app.map.as_ref()?.distance_ft(m, &c.id)).is_none_or(|d| d <= 5))
+        .filter(|c| me.as_ref().and_then(|m| app.map.as_ref()?.distance_ft(m, &c.id)).is_none_or(|d| d <= feet))
         .map(|c| (c.id.clone(), c.name.clone()))
         .collect()
 }
@@ -1140,6 +1258,23 @@ fn within_reach(app: &PlayerApp) -> Vec<(String, String)> {
 /// it works on others: what was tapped.
 fn use_buttons(ui: &mut egui::Ui, line: &dnd_core::sheet::InventoryLine, online: bool, near: &[(String, String)]) -> Option<Cmd> {
     let mut out = None;
+    // a flask: thrown at someone within 20 feet
+    if line.use_verb == "Throw" {
+        ui.add_enabled_ui(online && !near.is_empty(), |ui| {
+            ui.menu_button("Throw at…", |ui| {
+                for (id, name) in near {
+                    if ui.button(name).clicked() {
+                        out = Some(Cmd::Do { action: "use_item".into(), arg: format!("{},{id}", line.item) });
+                        ui.close_menu();
+                    }
+                }
+            })
+            .response
+            .on_hover_text("Your action: a ranged attack with an improvised weapon (your Dexterity modifier, no proficiency) at a creature within 20 feet. One fewer")
+            .on_disabled_hover_text("No one within 20 feet, or the DM's app is away");
+        });
+        return out;
+    }
     let hint = if line.use_verb == "Drink" { "An action in a fight. One fewer; you roll its dice" } else { "An action in a fight. Uses one up; you roll its dice" };
     if ui.add_enabled(online, theme::primary(&line.use_verb)).on_hover_text(hint).on_disabled_hover_text("Needs the DM's app").clicked() {
         out = Some(Cmd::Do { action: "use_item".into(), arg: line.item.clone() });
@@ -1164,15 +1299,34 @@ fn use_buttons(ui: &mut egui::Ui, line: &dnd_core::sheet::InventoryLine, online:
 
 /// Cast a spell from an item: aimed on the map first when it has an
 /// area and we are on it, else sent with the picked targets.
-fn cast_from_item(app: &mut PlayerApp, spell: String, charges: u32, item: String) {
+fn cast_from_item(app: &mut PlayerApp, spell: String, charges: u32, item: String, power: Option<Box<dnd_core::Spell>>) {
+    // what calls creatures: which ones, before it is used
+    let lib = app.content_lib.as_ref().or(app.builder_lib.as_ref());
+    let calls = match &power {
+        Some(p) => app.sheet.as_ref().is_some_and(|s| s.inventory.iter().flat_map(|i| &i.casts).any(|c| c.calls && c.spell == p.id)).then(|| p.name.clone()),
+        None => lib.and_then(|l| l.spells.get(&spell)).filter(|s| dnd_core::calling::may_call(s)).map(|s| s.name.clone()),
+    };
+    if let Some(name) = calls.filter(|_| app.online) {
+        return crate::ui::calls::ask(app, spell, charges, item, name);
+    }
+    app.deed_aim = None;
     let (targets, mode) = (app.targets.clone(), app.mode);
     let me = app.my_token();
-    let area = app.content_lib.as_ref().or(app.builder_lib.as_ref()).and_then(|l| l.spells.get(&spell)).filter(|s| dnd_core::spellfx::area_of(s).is_some()).cloned();
+    let area = power.map(|p| *p).or_else(|| app.content_lib.as_ref().or(app.builder_lib.as_ref()).and_then(|l| l.spells.get(&spell)).cloned()).filter(dnd_core::spellfx::aimed);
     let on_map = app.map.as_ref().zip(me.as_ref()).filter(|(m, me)| m.tokens.iter().any(|t| &t.id == *me)).map(|(m, me)| (m.clone(), me.clone()));
     match (area, on_map, app.online) {
         (Some(sp), Some((map, me)), true) => {
+            // the level those charges cast it at
+            let level = app.content_lib.as_ref().or(app.builder_lib.as_ref()).and_then(|l| {
+                let c = dnd_core::item_use::charges_of(l, l.items.get(&item)?)?;
+                let cs = c.spells.iter().find(|s| s.spell == sp.id)?;
+                dnd_core::item_use::cast_cost(cs, &sp, charges).ok().map(|c| c.0)
+            });
             app.cast_item = item;
             app.map_ui.aiming = Some(dnd_mapview::aim::Aiming::new(&sp, charges, &me, &map, targets.first().map(String::as_str)));
+            if let Some(a) = &mut app.map_ui.aiming {
+                a.level = Some(level.unwrap_or(sp.level));
+            }
             app.tab = Tab::Party;
         }
         _ => app.act(Cmd::Cast { spell, slot: charges, targets, mode, aim: None, item, opts: Default::default() }),
@@ -1209,8 +1363,9 @@ fn items_tab(app: &mut PlayerApp, ui: &mut egui::Ui) {
         }
     }
     let near = within_reach(app);
+    let far = within_feet(app, 20);
     let mut send: Option<Cmd> = None;
-    let mut cast: Option<(String, u32, String)> = None;
+    let mut cast: Option<(String, u32, String, Option<Box<dnd_core::Spell>>)> = None;
     let lib = app.builder_lib.as_ref();
     // what the DM's app last had
     let had = app.synced.as_ref().map(|c| c.inventory.clone()).unwrap_or_default();
@@ -1222,7 +1377,7 @@ fn items_tab(app: &mut PlayerApp, ui: &mut egui::Ui) {
     let mut attuned = ch.inventory.iter().filter(|i| i.attuned).count();
     let casts = !s.spellcasting.is_empty();
     let fits: Vec<Option<bool>> = ch.inventory.iter().map(|inv| match (lib, lines.get(&inv.item)) {
-        (Some(lib), Some(l)) if !l.attunement_by.is_empty() => dnd_core::attunement::fits(lib, ch, &l.attunement_by, casts),
+        (Some(lib), Some(l)) if !l.attunement_by.is_empty() && !dnd_core::passives::has(&s, "Use Magic Device") => dnd_core::attunement::fits(lib, ch, &l.attunement_by, casts),
         _ => None,
     }).collect();
     let mut remove = None;
@@ -1259,23 +1414,20 @@ fn items_tab(app: &mut PlayerApp, ui: &mut egui::Ui) {
                     ui.label(egui::RichText::new(format!("Only {} can attune to it.", line.attunement_by)).color(theme::BAD).small());
                 }
             }
+            // on a line of its own: the buttons below fill a phone's width
+            let mut facts = vec![kind.clone()];
+            if let Some((left, max)) = line.charges {
+                let word = if line.casts.is_empty() && !line.use_verb.is_empty() { "uses" } else { "charges" };
+                facts.push(format!("{} {left}/{max} {word}", "●".repeat(left.min(10) as usize)));
+            }
+            if let Some(n) = line.ammo {
+                facts.push(format!("{n} left"));
+            }
+            if !inv.notes.is_empty() {
+                facts.push(inv.notes.clone());
+            }
+            ui.label(theme::muted(facts.join(" · ")).small());
             ui.horizontal(|ui| {
-                let room = theme::Room::new(ui, ("item", i));
-                ui.vertical(|ui| {
-                    room.limit(ui);
-                    let mut facts = vec![kind.clone()];
-                    if let Some((left, max)) = line.charges {
-                        let word = if line.casts.is_empty() && !line.use_verb.is_empty() { "uses" } else { "charges" };
-                        facts.push(format!("{} {left}/{max} {word}", "●".repeat(left.min(10) as usize)));
-                    }
-                    if let Some(n) = line.ammo {
-                        facts.push(format!("{n} left"));
-                    }
-                    if !inv.notes.is_empty() {
-                        facts.push(inv.notes.clone());
-                    }
-                    ui.label(theme::muted(facts.join(" · ")).small());
-                });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     // count with plus and minus; at zero the row offers to remove itself
                     // (once the character has played, up again only to what the DM has noted)
@@ -1309,15 +1461,14 @@ fn items_tab(app: &mut PlayerApp, ui: &mut egui::Ui) {
                         }
                         dnd_mapview::help::term(ui, "attuned");
                     }
-                    room.note(ui);
                 });
             });
             // what it does in play: drunk or used, its charges' spells, a dawn's charges back
             let usable = !line.use_verb.is_empty() && inv.qty > 0;
-            if usable || !line.casts.is_empty() || line.dawn {
+            if usable || !line.casts.is_empty() || line.dawn || line.switch {
                 ui.horizontal_wrapped(|ui| {
                     if usable {
-                        if let Some(c) = use_buttons(ui, &line, online, &near) {
+                        if let Some(c) = use_buttons(ui, &line, online, if line.use_verb == "Throw" { &far } else { &near }) {
                             send = Some(c);
                         }
                     }
@@ -1330,10 +1481,28 @@ fn items_tab(app: &mut PlayerApp, ui: &mut egui::Ui) {
                             ui.data_mut(|d| d.insert_temp(key, n));
                         }
                         let dc = if c.dc > 0 { format!(" · DC {}", c.dc) } else { String::new() };
-                        let spend = if n == 0 { "No charges".to_string() } else { format!("Spends {n} {} of {left}", if n == 1 { "charge" } else { "charges" }) };
-                        let hint = format!("An action. {spend}{dc}; your targets are the ones picked on the Combat tab");
-                        if ui.add_enabled(online && left >= n && inv.qty > 0, theme::primary(&format!("Cast {}", c.name))).on_hover_text(hint).on_disabled_hover_text(if left < n { "Not enough charges" } else { "Needs the DM's app" }).clicked() {
-                            cast = Some((c.spell.clone(), n, inv.item.clone()));
+                        let spend = if n == 0 { if c.limit.is_empty() { "As often as you like".to_string() } else { c.limit.clone() } } else { format!("Spends {n} {} of {left}", if n == 1 { "charge" } else { "charges" }) };
+                        let what = if c.what.is_empty() { String::new() } else { format!("{}. ", c.what) };
+                        let hint = format!("{what}{}. {spend}{dc}; your targets are the ones picked on the Combat tab", if c.bonus { "A bonus action" } else { "An action" });
+                        let label = match &c.power {
+                            Some(_) if c.name == line.name => "Use its power".to_string(),
+                            Some(_) => c.name.clone(),
+                            None => format!("Cast {}", c.name),
+                        };
+                        let why = if c.used { c.limit.clone() } else if left < n { "Not enough charges".into() } else { "Needs the DM's app".into() };
+                        if ui.add_enabled(online && left >= n && inv.qty > 0 && !c.used, theme::primary(&label)).on_hover_text(hint).on_disabled_hover_text(why).clicked() {
+                            cast = Some((c.spell.clone(), n, inv.item.clone(), c.power.clone()));
+                        }
+                        // what it does, to read before pressing
+                        if !c.what.is_empty() || !c.limit.is_empty() {
+                            let say: Vec<&str> = [c.what.as_str(), c.limit.as_str()].into_iter().filter(|x| !x.is_empty()).collect();
+                            ui.label(theme::muted(say.join(" · ")).small());
+                        }
+                    }
+                    if line.switch {
+                        let hold = line.lit || line.equipped || line.kind != "weapon";
+                        if ui.add_enabled(online && hold, egui::Button::new(if line.lit { "Switch off" } else { "Switch on" })).on_hover_text("Its flames or its light. The light shows on the map; a weapon goes out when you put it away.").on_disabled_hover_text(if online { "Take it in hand first" } else { "Needs the DM's app" }).clicked() {
+                            send = Some(Cmd::Do { action: "item_switch".into(), arg: inv.item.clone() });
                         }
                     }
                     if line.dawn && ui.add_enabled(online, egui::Button::new(format!("Dawn: roll {} charges back", line.regain))).on_hover_text("A long rest counts as a dawn: you roll what comes back").clicked() {
@@ -1410,8 +1579,8 @@ fn items_tab(app: &mut PlayerApp, ui: &mut egui::Ui) {
     if let Some(c) = send {
         app.act(c);
     }
-    if let Some((spell, n, item)) = cast {
-        cast_from_item(app, spell, n, item);
+    if let Some((spell, n, item, power)) = cast {
+        cast_from_item(app, spell, n, item, power);
     }
 }
 

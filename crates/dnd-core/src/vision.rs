@@ -4,7 +4,7 @@
 
 use crate::grid::Pos;
 use crate::model::{tile, MapState, Seg};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 type P = (f32, f32);
 
@@ -76,6 +76,13 @@ impl<T: Copy + Default> Grid<T> {
 /// How well lit each square is: 0 dark, 1 dim, 2 bright. `carried` are
 /// lights held by creatures: (position, bright feet, dim feet).
 pub fn light_grid(map: &MapState, segs: &[Seg], carried: &[(P, u32, u32)]) -> Grid<u8> {
+    light_grid_with(map, segs, carried, &[])
+}
+
+/// [`light_grid`] with lights that shine one way only (a bullseye lantern):
+/// where, bright and dim feet, and the way it points in radians. A cone is
+/// as wide at a point as that point is far.
+pub fn light_grid_with(map: &MapState, segs: &[Seg], carried: &[(P, u32, u32)], cones: &[(P, u32, u32, f32)]) -> Grid<u8> {
     let mut g = Grid::<u8>::new(map.width, map.height);
     let ambient = if map.darkness < 0.34 {
         2
@@ -91,9 +98,10 @@ pub fn light_grid(map: &MapState, segs: &[Seg], carried: &[(P, u32, u32)]) -> Gr
         return g;
     }
     let fps = map.feet_per_square.max(1) as f32;
-    let mut sources: Vec<(P, f32, f32)> = map.lights.iter().filter(|l| l.on).map(|l| ((l.x, l.y), l.bright as f32 / fps, l.dim.max(l.bright) as f32 / fps)).collect();
-    sources.extend(carried.iter().map(|(p, b, d)| (*p, *b as f32 / fps, (*d).max(*b) as f32 / fps)));
-    for (o, bright, dim) in sources {
+    let mut sources: Vec<(P, f32, f32, Option<f32>)> = map.lights.iter().filter(|l| l.on).map(|l| ((l.x, l.y), l.bright as f32 / fps, l.dim.max(l.bright) as f32 / fps, None)).collect();
+    sources.extend(carried.iter().map(|(p, b, d)| (*p, *b as f32 / fps, (*d).max(*b) as f32 / fps, None)));
+    sources.extend(cones.iter().map(|(p, b, d, a)| (*p, *b as f32 / fps, (*d).max(*b) as f32 / fps, Some(*a))));
+    for (o, bright, dim, way) in sources {
         let near = nearby(segs, o, dim);
         let r = dim.ceil() as i32 + 1;
         for y in (o.1 as i32 - r)..=(o.1 as i32 + r) {
@@ -101,7 +109,16 @@ pub fn light_grid(map: &MapState, segs: &[Seg], carried: &[(P, u32, u32)]) -> Gr
                 if !map.in_bounds(x, y) {
                     continue;
                 }
-                let d = ((x as f32 + 0.5 - o.0).powi(2) + (y as f32 + 0.5 - o.1).powi(2)).sqrt();
+                let (vx, vy) = (x as f32 + 0.5 - o.0, y as f32 + 0.5 - o.1);
+                let d = (vx * vx + vy * vy).sqrt();
+                // one way only: within the cone (its holder's own square is lit)
+                if let Some(a) = way.filter(|_| d > 0.75) {
+                    let along = vx * a.cos() + vy * a.sin();
+                    let across = (vx * a.sin() - vy * a.cos()).abs();
+                    if along <= 0.0 || across > along / 2.0 + 0.5 {
+                        continue;
+                    }
+                }
                 let level = if d <= bright + 0.01 {
                     2
                 } else if d <= dim + 0.01 {
@@ -119,22 +136,36 @@ pub fn light_grid(map: &MapState, segs: &[Seg], carried: &[(P, u32, u32)]) -> Gr
 }
 
 /// Someone looking at the map.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Eye {
     pub at: P,
     /// How far it sees without light, in feet.
     pub darkvision: u32,
+    /// How far it perceives without eyes: blindsight, tremorsense.
+    pub blindsight: u32,
+    pub truesight: u32,
+    /// Its darkvision works in magical darkness too.
+    pub sees_in_magic: bool,
+    /// Blind beyond its blindsight.
+    pub only_blindsight: bool,
+}
+
+/// Neither fog nor magical darkness is in the way.
+pub(crate) fn sees_through(e: &Eye, to: P, murk: &Grid<u8>, fps: f32) -> bool {
+    let d = (to.0 - e.at.0).hypot(to.1 - e.at.1);
+    d <= 0.8 || d <= e.blindsight as f32 / fps + 0.01 || crate::sight::murky(murk, e, to, fps).is_none()
 }
 
 /// Squares the eyes can see right now. Open squares need a clear line and
 /// either light or darkvision; rock shows when an open square next to it does.
-pub fn visible_cells(map: &MapState, segs: &[Seg], light: &Grid<u8>, eyes: &[Eye]) -> Grid<bool> {
+pub fn visible_cells(map: &MapState, segs: &[Seg], light: &Grid<u8>, eyes: &[Eye], murk: &Grid<u8>) -> Grid<bool> {
     let mut g = Grid::<bool>::new(map.width, map.height);
     let fps = map.feet_per_square.max(1) as f32;
     let far = (map.width.max(map.height) as f32).min(80.0);
+    let fog = murk.data.iter().any(|m| *m >= crate::sight::DARK);
     for e in eyes {
         let near = nearby(segs, e.at, far);
-        let dv = e.darkvision as f32 / fps;
+        let dv = e.darkvision.max(e.truesight).max(e.blindsight) as f32 / fps;
         let r = far.ceil() as i32;
         let (ex, ey) = (e.at.0.floor() as i32, e.at.1.floor() as i32);
         for y in (ey - r).max(0)..=(ey + r).min(map.height as i32 - 1) {
@@ -143,8 +174,9 @@ pub fn visible_cells(map: &MapState, segs: &[Seg], light: &Grid<u8>, eyes: &[Eye
                     continue;
                 }
                 let d = ((x as f32 + 0.5 - e.at.0).powi(2) + (y as f32 + 0.5 - e.at.1).powi(2)).sqrt();
-                let lit = light.get(x, y) > 0 || d <= dv + 0.01 || d <= 1.6;
-                if lit && d <= far && sees_cell(e.at, x, y, &near) {
+                let felt = d <= e.blindsight as f32 / fps + 0.01;
+                let lit = felt || (!e.only_blindsight && (light.get(x, y) > 0 || d <= dv + 0.01)) || d <= 1.6;
+                if lit && (!fog || sees_through(e, (x as f32 + 0.5, y as f32 + 0.5), murk, fps)) && d <= far && sees_cell(e.at, x, y, &near) {
                     g.set(x, y, true);
                 }
             }
@@ -225,6 +257,35 @@ fn step_ok(map: &MapState, segs: &[Seg], from: Pos, to: Pos, side: i32) -> bool 
 /// doors. Returns the squares stepped on (without the start) and the cost in
 /// squares: diagonals cost 1, difficult terrain costs double.
 pub fn find_path(map: &MapState, from: Pos, to: Pos, side: u32, max_cost: u32) -> Option<(Vec<Pos>, u32)> {
+    find_path_over(map, from, to, side, max_cost, &HashMap::new())
+}
+
+/// [`find_path`] where some squares cost more (webs, mud, thorns): how much
+/// each. A square slow for two reasons counts the worse.
+pub fn find_path_over(map: &MapState, from: Pos, to: Pos, side: u32, max_cost: u32, slow: &HashMap<Pos, u32>) -> Option<(Vec<Pos>, u32)> {
+    find_path_walk(map, from, to, side, max_cost, &Walk { slow: slow.clone(), ..Default::default() })
+}
+
+/// What stands in a walker's way besides the map itself.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Walk {
+    /// Squares that cost more (webs, mud, thorns): how many times.
+    pub slow: HashMap<Pos, u32>,
+    /// Squares of creatures it can't pass (an enemy near its own size).
+    pub blocked: HashSet<Pos>,
+    /// Squares of creatures it can pass, as difficult terrain (an ally, an
+    /// enemy two sizes larger or smaller).
+    pub crowded: HashSet<Pos>,
+    /// How diagonals count at this table.
+    pub rule: crate::model::DistanceRule,
+}
+
+/// [`find_path`] past creatures and over slow ground, with diagonals
+/// counted by the table's rule: every second one double (alternating), or
+/// one and a half squares each (true distance). The cost is in squares,
+/// rounded up.
+pub fn find_path_walk(map: &MapState, from: Pos, to: Pos, side: u32, max_cost: u32, walk: &Walk) -> Option<(Vec<Pos>, u32)> {
+    use crate::model::DistanceRule;
     let side = side.max(1) as i32;
     if from == to {
         return Some((Vec::new(), 0));
@@ -233,13 +294,19 @@ pub fn find_path(map: &MapState, from: Pos, to: Pos, side: u32, max_cost: u32) -
         return None;
     }
     let segs = map.move_blockers();
-    let mut cost: HashMap<Pos, u32> = HashMap::new();
-    let mut prev: HashMap<Pos, Pos> = HashMap::new();
-    let mut queue: VecDeque<Pos> = VecDeque::new();
-    cost.insert(from, 0);
-    queue.push_back(from);
-    while let Some(p) = queue.pop_front() {
-        let here = cost[&p];
+    // counted in half squares; with the alternating rule, an odd number of
+    // diagonals so far is part of where it stands
+    type At = (Pos, bool);
+    let most = max_cost.saturating_mul(2);
+    let mut cost: HashMap<At, u32> = HashMap::new();
+    let mut prev: HashMap<At, At> = HashMap::new();
+    let mut queue: VecDeque<At> = VecDeque::new();
+    cost.insert((from, false), 0);
+    queue.push_back((from, false));
+    let crowds = !walk.blocked.is_empty() || !walk.crowded.is_empty() || !walk.slow.is_empty();
+    while let Some(at) = queue.pop_front() {
+        let (p, odd) = at;
+        let here = cost[&at];
         for dy in -1..=1 {
             for dx in -1..=1 {
                 if dx == 0 && dy == 0 {
@@ -249,28 +316,47 @@ pub fn find_path(map: &MapState, from: Pos, to: Pos, side: u32, max_cost: u32) -
                 if !map.in_bounds(n.x, n.y) {
                     continue;
                 }
-                let step = if tile::difficult(map.tile(n.x, n.y)) { 2 } else { 1 };
-                let c = here + step;
-                if c > max_cost || cost.get(&n).map(|old| *old <= c).unwrap_or(false) {
+                let diagonal = dx != 0 && dy != 0;
+                let (base, next_odd) = match walk.rule {
+                    DistanceRule::Chebyshev => (2, false),
+                    DistanceRule::Alternating if diagonal => (if odd { 4 } else { 2 }, !odd),
+                    DistanceRule::Alternating => (2, odd),
+                    DistanceRule::Euclidean => (if diagonal { 3 } else { 2 }, false),
+                };
+                let mut times = if tile::difficult(map.tile(n.x, n.y)) { 2 } else { 1 };
+                if crowds {
+                    let mine = crate::grid::footprint(n, side as u32);
+                    if mine.iter().any(|q| walk.blocked.contains(q)) {
+                        continue;
+                    }
+                    times = mine.iter().filter_map(|q| walk.slow.get(q).copied()).fold(times, u32::max);
+                    if mine.iter().any(|q| walk.crowded.contains(q)) {
+                        times = times.max(2);
+                    }
+                }
+                let c = here + base * times;
+                let to_key = (n, next_odd);
+                if c > most || cost.get(&to_key).map(|old| *old <= c).unwrap_or(false) {
                     continue;
                 }
                 if !step_ok(map, &segs, p, n, side) {
                     continue;
                 }
-                cost.insert(n, c);
-                prev.insert(n, p);
-                queue.push_back(n);
+                cost.insert(to_key, c);
+                prev.insert(to_key, at);
+                queue.push_back(to_key);
             }
         }
     }
-    let total = *cost.get(&to)?;
+    let end = [(to, false), (to, true)].into_iter().filter(|k| cost.contains_key(k)).min_by_key(|k| cost[k])?;
+    let total = cost[&end].div_ceil(2);
     let mut path = vec![to];
-    let mut at = to;
+    let mut at = end;
     while let Some(p) = prev.get(&at) {
-        if *p == from {
+        if p.0 == from && cost[p] == 0 {
             break;
         }
-        path.push(*p);
+        path.push(p.0);
         at = *p;
     }
     path.reverse();
@@ -299,7 +385,7 @@ mod tests {
     fn see(m: &MapState, from: P, dv: u32) -> Grid<bool> {
         let segs = m.sight_blockers();
         let light = light_grid(m, &segs, &[]);
-        visible_cells(m, &segs, &light, &[Eye { at: from, darkvision: dv }])
+        visible_cells(m, &segs, &light, &[Eye { at: from, darkvision: dv, ..Default::default() }], &Grid::new(m.width, m.height))
     }
 
     #[test]

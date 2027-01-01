@@ -20,6 +20,9 @@ pub struct Aim {
     /// turn = south, down the map).
     #[serde(default)]
     pub angle: f32,
+    /// Which of its effects, for a spell with a choice of them (see [`ways`]).
+    #[serde(default)]
+    pub way: u8,
 }
 
 /// Whoever casts: the top-left square and the side length in squares.
@@ -46,11 +49,67 @@ pub struct Placed {
 
 /// The widest area worth putting on a map, in feet. Bigger ones (a mile of
 /// changed weather) are cast without.
-const WIDEST: u32 = 300;
+const WIDEST: u32 = 360;
 
 /// The area of a spell that can be put on the map.
 pub fn area_of(spell: &Spell) -> Option<&Area> {
     spell.area.as_ref().filter(|a| a.size > 0 && a.size <= WIDEST)
+}
+
+/// It is put on the map before it is cast.
+pub fn aimed(spell: &Spell) -> bool {
+    area_of(spell).is_some() || !ways(spell).is_empty()
+}
+
+/// The effects a spell offers ("you create either fireworks or smoke"), each
+/// with its own area: name and text. Empty for every other spell.
+pub fn ways(spell: &Spell) -> Vec<(String, String)> {
+    let mut lines = spell.description.lines().filter(|l| !l.trim().is_empty());
+    let intro = crate::creature_actions::tidy(lines.next().unwrap_or(""));
+    let Some((_, offers)) = intro.split_once("either ") else { return Vec::new() };
+    let list: Vec<(String, String)> = lines.filter_map(|l| l.split_once(". ")).filter(|(n, _)| offers.contains(&n.trim().to_lowercase())).map(|(n, t)| (n.trim().to_string(), t.trim().to_string())).collect();
+    if list.len() > 1 && list.iter().all(|(_, t)| spread(t).is_some()) { list } else { Vec::new() }
+}
+
+/// "In a 20-foot radius", "each creature within 10 feet of the target".
+fn spread(text: &str) -> Option<u32> {
+    use crate::creature_actions::{number, tidy};
+    let t = tidy(text);
+    let radius = ["-foot radius", "-foot-radius"].iter().find_map(|w| t.split_once(w)).and_then(|(a, _)| a.rsplit(' ').next()).and_then(number);
+    radius.or_else(|| t.split_once("each creature within ").and_then(|(_, r)| number(r)))
+}
+
+/// The spell as it is aimed: the effect chosen, at the size its slot gives it.
+pub fn as_aimed(spell: &Spell, aim: &Aim, slot: u32) -> Spell {
+    let list = ways(spell);
+    let Some((_, text)) = list.get(aim.way as usize).or(list.first()) else { return grown(spell.clone(), slot) };
+    let t = crate::creature_actions::tidy(text);
+    let mut s = Spell { description: text.clone(), ..spell.clone() };
+    s.area = spread(text).map(|size| Area { shape: "sphere".into(), size, width: None });
+    if let Some(a) = ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"].iter().find(|a| t.contains(&format!("{a} saving throw"))) {
+        s.save = a[..3].into();
+        let mut on = Vec::new();
+        crate::creature_actions::conditions_in(&t, &mut on);
+        s.condition = on.join(", ");
+    }
+    s.duration = if t.contains("your next turn") { "1 round".into() } else { crate::creature_actions::time_in(&t).unwrap_or(s.duration) };
+    s.stays = Some(crate::sight::murk_of(&s) > 0);
+    s
+}
+
+/// The spell with the size its slot gives it ("the radius of the fog increases
+/// by 20 feet for each slot level above 1st").
+fn grown(mut spell: Spell, slot: u32) -> Spell {
+    let t = crate::creature_actions::tidy(&spell.higher_levels);
+    let more = ["radius of the ", "the cube ", "size of the cube "].iter().find_map(|w| t.split_once(w)).and_then(|(_, r)| r.split_once("increases by ")).filter(|(_, r)| r.contains("for each slot level above")).and_then(|(_, r)| crate::creature_actions::number(r).filter(|n| r.trim_start_matches(|c: char| c.is_ascii_digit()).starts_with(" feet") && *n > 0));
+    if let (Some(n), Some(a)) = (more, spell.area.as_mut()) {
+        if slot > spell.level {
+            a.size = (a.size + n * (slot - spell.level)).min(WIDEST);
+            // (once is enough)
+            spell.higher_levels.clear();
+        }
+    }
+    spell
 }
 
 /// It starts at its caster ("Self", "Self (15-foot cone)", any cone).
@@ -70,6 +129,12 @@ pub fn picks_targets(spell: &Spell) -> bool {
     ["of your choice", "you choose", "that you designate"].iter().any(|w| d.contains(w))
 }
 
+/// A blessing on those its caster picks around them, who can be one of them:
+/// nothing in it is rolled against anyone.
+fn holds_its_caster(spell: &Spell) -> bool {
+    picks_targets(spell) && !spell.attack && spell.save.is_empty() && spell.damage.is_empty()
+}
+
 /// It does something to the creatures in its area that the app rolls.
 pub fn touches_creatures(spell: &Spell) -> bool {
     !spell.save.is_empty() || !spell.damage.is_empty() || !spell.heal.is_empty() || spell.attack
@@ -81,8 +146,17 @@ pub fn aim_reach(spell: &Spell, percent: u32) -> Reach {
 }
 
 /// Feet from the caster to the square a spell is aimed at.
-pub fn aim_distance(caster: Stand, aim: &Aim, feet_per_square: u32, rule: DistanceRule) -> u32 {
-    (grid::footprint_distance(&grid::footprint(caster.pos, caster.side), &[Pos::new(aim.x, aim.y)], rule) * feet_per_square as f64).floor().max(0.0) as u32
+/// A spell aimed at a grid intersection, not a square: a sphere or a
+/// cylinder put at a point.
+pub fn at_corner(spell: &Spell) -> bool {
+    !starts_at_caster(spell) && area_of(spell).is_some_and(|a| !matches!(a.shape.as_str(), "cube" | "cone" | "line"))
+}
+
+/// Feet from the caster to where a spell is aimed: to the square, or for
+/// one put at a corner of the grid, to the nearest square touching it.
+pub fn aim_distance(spell: &Spell, caster: Stand, aim: &Aim, feet_per_square: u32, rule: DistanceRule) -> u32 {
+    let at: Vec<Pos> = if at_corner(spell) { vec![Pos::new(aim.x, aim.y), Pos::new(aim.x - 1, aim.y), Pos::new(aim.x, aim.y - 1), Pos::new(aim.x - 1, aim.y - 1)] } else { vec![Pos::new(aim.x, aim.y)] };
+    (grid::footprint_distance(&grid::footprint(caster.pos, caster.side), &at, rule) * feet_per_square as f64).floor().max(0.0) as u32
 }
 
 /// Squares along a line through `at` whichever way it points, from `span.0`
@@ -141,18 +215,44 @@ pub fn place(spell: &Spell, caster: Stand, aim: &Aim, map: &MapState, rule: Dist
         // a wall: half to each side of the point
         "line" => line(at, dir, (-squares as f64 / 2.0, squares as f64 / 2.0), a.width.unwrap_or(5) as f64 / fps as f64),
         _ if own => grid::footprint(caster.pos, caster.side).into_iter().flat_map(|p| grid::cells_in_sphere(p, a.size, fps, rule)).collect(),
-        _ => grid::cells_in_sphere(at, a.size, fps, rule),
+        // a point in space is a grid intersection (the top-left corner of the
+        // square aimed at): 20 feet each way is 40 feet across
+        _ => {
+            // a hair towards the caster, so a wall through the point shields its far side
+            let (dx, dy) = (cx - aim.x as f32, cy - aim.y as f32);
+            let m = (dx * dx + dy * dy).sqrt().max(1e-3);
+            origin = (aim.x as f32 + dx / m * 0.05, aim.y as f32 + dy / m * 0.05);
+            grid::cells_in_sphere_at_corner(at, a.size, fps, rule)
+        }
     };
+
     cells.sort();
     cells.dedup();
-    if own {
+    if own && !holds_its_caster(spell) {
         let me = grid::footprint(caster.pos, caster.side);
         cells.retain(|c| !me.contains(c));
     }
     cells.retain(|c| !matches!(map.tile(c.x, c.y), tile::ROCK | tile::UNKNOWN));
-    if !spell.description.to_lowercase().contains("around corners") {
-        let segs = vision::nearby(&map.sight_blockers(), origin, squares as f32 * 1.5 + caster.side as f32);
-        cells.retain(|c| vision::los(origin, (c.x as f32 + 0.5, c.y as f32 + 0.5), &segs));
+    let segs = vision::nearby(&map.sight_blockers(), origin, squares as f32 * 1.5 + caster.side as f32);
+    let centre = |c: &Pos| (c.x as f32 + 0.5, c.y as f32 + 0.5);
+    let direct: Vec<Pos> = cells.iter().copied().filter(|c| vision::los(origin, centre(c), &segs)).collect();
+    if spell.description.to_lowercase().contains("around corners") {
+        // it flows on from what it reaches, square to square, but not through a wall
+        let all: std::collections::HashSet<Pos> = cells.iter().copied().collect();
+        let mut reached: std::collections::HashSet<Pos> = direct.iter().copied().collect();
+        let mut queue: std::collections::VecDeque<Pos> = direct.into_iter().collect();
+        while let Some(p) = queue.pop_front() {
+            for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                let n = Pos::new(p.x + dx, p.y + dy);
+                if all.contains(&n) && !reached.contains(&n) && vision::los(centre(&p), centre(&n), &segs) {
+                    reached.insert(n);
+                    queue.push_back(n);
+                }
+            }
+        }
+        cells.retain(|c| reached.contains(c));
+    } else {
+        cells = direct;
     }
     Some(Placed { cells, origin })
 }
@@ -365,6 +465,9 @@ pub struct Lasting {
     /// stays until it is ended.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rounds_left: Option<u32>,
+    /// Its rounds are counted on this one's turn (a lair's, initiative 20).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub clock: String,
     /// It starts at its caster and goes where they go.
     #[serde(default)]
     pub follows: bool,
@@ -387,6 +490,19 @@ pub struct Lasting {
     /// Combatants it has hurt this turn: once a turn each.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub struck: Vec<String>,
+    /// It goes at the end of its caster's turn, not the start.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub until_turn_end: bool,
+    /// Squares a wind has cleared of it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cleared: Vec<Pos>,
+    /// Turns the day's wind has blown on it.
+    #[serde(default, skip_serializing_if = "no_turns")]
+    pub blown: u32,
+}
+
+fn no_turns(n: &u32) -> bool {
+    *n == 0
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -456,6 +572,9 @@ pub fn stays(spell: &Spell) -> bool {
     if let Some(s) = spell.stays {
         return s;
     }
+    if hail(spell) {
+        return true;
+    }
     let time = spell.duration.to_lowercase();
     if time.trim().is_empty() || time.contains("instant") || time.contains("round") || time.contains("trigger") {
         return false;
@@ -473,6 +592,12 @@ pub fn stays(spell: &Spell) -> bool {
     // something its caster throws each turn (Melf's meteors)
     let thrown = own && !spell.damage.is_empty();
     place || !(on_creatures || thrown)
+}
+
+/// Over at once, but the ground stays hard going until the end of its
+/// caster's next turn (Ice Storm).
+fn hail(spell: &Spell) -> bool {
+    spell.act.is_none() && spell.description.to_lowercase().contains("difficult terrain until the end of your next turn")
 }
 
 /// Its caster can put it somewhere else later (Moonbeam), or turn it (Gust
@@ -509,9 +634,17 @@ impl World {
 
     /// Its area now.
     pub(crate) fn lasting_area(&self, l: &Lasting) -> Option<Placed> {
-        let spell = &self.spell_of(&l.spell)?;
+        let spell = &self.spell_laid(l)?;
         let stand = self.stand(&l.by).unwrap_or(l.stand);
-        place(spell, stand, &l.aim, &self.campaign.map, self.campaign.settings.distance_rule)
+        let mut placed = place(spell, stand, &l.aim, &self.campaign.map, self.campaign.settings.distance_rule)?;
+        if !l.cleared.is_empty() {
+            placed.cells.retain(|c| !l.cleared.contains(c));
+        }
+        // along the walls, not all the way there
+        Some(match spell.act.as_ref().and_then(|a| a.walls) {
+            Some((far, reach)) => Placed { cells: self.by_the_walls(stand, far, reach), ..placed },
+            None => placed,
+        })
     }
 
     /// A spell was cast: end what its caster held before, and leave its area
@@ -526,13 +659,16 @@ impl World {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
         let last = std::iter::once(&self.campaign.map).chain(&self.campaign.maps).flat_map(|m| &m.lasting).map(|l| l.id).max().unwrap_or(0);
         let spared = self.spared_by(by, spell);
+        let id = now.max(last + 1);
         self.campaign.map.lasting.push(Lasting {
-            id: now.max(last + 1),
+            id,
             spell: spell.id.clone(),
             name: spell.name.clone(),
             by: by.to_string(),
             concentration: spell.concentration,
-            rounds_left: rounds(spell),
+            rounds_left: rounds(spell).or(hail(spell).then_some(1)),
+            until_turn_end: hail(spell) || spell.act.as_ref().is_some_and(|a| a.here && a.my_turn),
+            clock: self.clock_of(by, spell),
             follows: starts_at_caster(spell),
             aim: *aim,
             stand,
@@ -541,7 +677,10 @@ impl World {
             ability_mod: cast.2,
             spared,
             struck: Vec::new(),
+            cleared: Vec::new(),
+            blown: 0,
         });
+        self.areas_meet(id);
     }
 
     /// Take away the spells nobody holds any more. Runs with every change.
@@ -550,6 +689,24 @@ impl World {
         let lost: Vec<String> = self.campaign.encounter.combatants.iter().filter(|c| out_cold(c) && !c.concentrating_on.is_empty()).map(|c| c.id.clone()).collect();
         for id in lost {
             self.drop_concentration(&id);
+        }
+        // nor can a raging barbarian: starting a rage ends it
+        let raging: Vec<(String, String)> = self
+            .campaign
+            .encounter
+            .combatants
+            .iter()
+            .filter(|c| !c.concentrating_on.is_empty() || c.conditions.iter().any(|x| x == "concentrating"))
+            .filter(|c| matches!(&c.kind, CombatantKind::Pc { id } if self.is_raging(id)))
+            .map(|c| (c.id.clone(), c.name.clone()))
+            .collect();
+        for (id, name) in raging {
+            self.drop_concentration(&id);
+            self.campaign.log(format!("{name} rages: their concentration ends"));
+        }
+        // (out of a fight too)
+        for ch in self.campaign.characters.iter_mut().filter(|c| c.conditions.iter().any(|x| x == "raging")) {
+            ch.conditions.retain(|x| x != "concentrating");
         }
         // nor can someone incapacitated: it ends, and the log says why
         let held: Vec<(String, String)> = self
@@ -569,6 +726,7 @@ impl World {
         for (id, why) in held {
             self.lose_concentration(&id, &why);
         }
+        self.death_clouds();
         let stands: Vec<(String, Stand)> = self.campaign.map.lasting.iter().filter_map(|l| Some((l.by.clone(), self.stand(&l.by)?))).collect();
         for l in &mut self.campaign.map.lasting {
             if let Some((_, s)) = stands.iter().find(|(b, _)| *b == l.by) {
@@ -683,6 +841,9 @@ impl World {
         if amount <= 0 || out_cold(&c) || (c.concentrating_on.is_empty() && !c.conditions.iter().any(|x| x == "concentrating")) {
             return None;
         }
+        if self.power_at(id, "focus").is_some() {
+            return None;
+        }
         let dc = (amount / 2).max(10);
         let spell = if c.concentrating_on.is_empty() { "a spell".to_string() } else { c.concentrating_on.clone() };
         let call = crate::odds::Call { roll: "save:con", known: true, text: "concentration", ..Default::default() };
@@ -695,7 +856,7 @@ impl World {
         let o = self.combatant_odds(id, &call);
         let bonus = self.save_bonus(id, "con");
         self.rng.about(format!("{}: concentration save", c.name));
-        let (d, dtext) = self.d20_mode(o.mode);
+        let (d, dtext) = self.dice_of(id, |w| w.d20_mode(o.mode));
         let total = d + bonus;
         if total >= dc {
             Some(format!(" · concentration save {dtext} {} = {total} against DC {dc}: holds", crate::expr::fmt_bonus(bonus as i64)))
@@ -740,7 +901,7 @@ impl World {
     /// of theirs that can be moved.
     pub fn move_spell(&mut self, id: u64, to: (f32, f32), by: Option<&str>) -> Result<String, String> {
         let l = self.campaign.map.lasting.iter().find(|l| l.id == id).cloned().ok_or("that spell has ended")?;
-        let spell = self.spell_of(&l.spell).ok_or("no such spell")?;
+        let spell = self.spell_laid(&l).ok_or("no such spell")?;
         if let Some(b) = by {
             if b != l.by {
                 return Err("that isn't your spell".into());
@@ -765,7 +926,9 @@ impl World {
         }
         if let Some(x) = self.campaign.map.lasting.iter_mut().find(|x| x.id == id) {
             x.aim = aim;
+            x.cleared.clear();
         }
+        self.areas_meet(id);
         self.touch();
         Ok(format!("{} moves", l.name))
     }
@@ -780,8 +943,13 @@ impl World {
         let Some(now) = self.campaign.encounter.current().map(|c| c.id.clone()) else { return };
         let first = self.campaign.encounter.turn == 0;
         let here: Vec<String> = self.campaign.encounter.combatants.iter().map(|c| c.id.clone()).collect();
-        let due = |l: &Lasting| l.by == now || (first && !here.contains(&l.by));
+        let due = |l: &Lasting| {
+            let clock = if l.clock.is_empty() { &l.by } else { &l.clock };
+            *clock == now || (first && !here.contains(clock))
+        };
+        let theirs: Vec<u64> = self.campaign.map.lasting.iter().filter(|l| due(l)).map(|l| l.id).collect();
         self.age_spells(due, if back { -1 } else { 1 });
+        self.clouds_move(&theirs, back);
         self.effect_rounds(back);
     }
 
@@ -799,7 +967,7 @@ impl World {
         for l in self.campaign.map.lasting.iter_mut().filter(|l| due(l)) {
             if let Some(n) = &mut l.rounds_left {
                 *n = (*n as i64 - rounds).clamp(0, u32::MAX as i64) as u32;
-                if *n == 0 {
+                if *n == 0 && !l.until_turn_end {
                     over.push(l.clone());
                 }
             }
@@ -815,10 +983,10 @@ impl World {
 
     /// The spells that stay, as far as this viewer sees them; `me` is the
     /// viewer's own combatant.
-    pub(crate) fn lasting_for(&self, dm: bool, me: Option<&str>, sees: impl Fn(&str) -> bool, sees_cell: impl Fn(Pos) -> bool) -> Vec<LastingView> {
+    pub(crate) fn lasting_for(&self, dm: bool, me: Option<&str>, sees: impl Fn(&str) -> bool, sees_cell: impl Fn(Pos, bool) -> bool) -> Vec<LastingView> {
         let list = self.campaign.map.lasting.iter().filter(|l| self.held(l, &[]));
         list.filter_map(|l| {
-            let spell = &self.spell_of(&l.spell)?;
+            let spell = &self.spell_laid(l)?;
             let mut a = self.lasting_area(l)?;
             let (mine, caster) = (dm || me == Some(l.by.as_str()), dm || sees(&l.by));
             if !dm {
@@ -826,7 +994,9 @@ impl World {
                 if l.follows && !mine && !self.campaign.encounter.find(&l.by).is_some_and(|c| c.visible) {
                     return None;
                 }
-                a.cells.retain(|c| sees_cell(*c));
+                // (fog is seen, though nothing in it is)
+                let fog = self.hides(spell);
+                a.cells.retain(|c| sees_cell(*c, fog));
                 if !caster && l.follows && !a.cells.is_empty() {
                     let n = a.cells.len() as f32;
                     a.origin = (a.cells.iter().map(|c| c.x as f32 + 0.5).sum::<f32>() / n, a.cells.iter().map(|c| c.y as f32 + 0.5).sum::<f32>() / n);
@@ -918,13 +1088,24 @@ mod tests {
     }
 
     #[test]
+    fn a_blessing_around_its_caster_can_have_them_in_it() {
+        let mut s = spell("Self", "sphere", 10);
+        s.description = "Creatures of your choice in that radius glow.".into();
+        assert!(cells(&s, Aim::default(), &[]).contains(&ME.pos));
+        // not one that hurts, nor one that takes everybody
+        s.save = "wis".into();
+        assert!(!cells(&s, Aim::default(), &[]).contains(&ME.pos));
+        assert!(!cells(&spell("Self", "sphere", 10), Aim::default(), &[]).contains(&ME.pos));
+    }
+
+    #[test]
     fn areas_land_where_they_are_aimed() {
-        // a 20 ft sphere: 4 squares each way from its middle
-        let ball = cells(&spell("150 feet", "sphere", 20), Aim { x: 30, y: 10, angle: 0.0 }, &[]);
-        assert_eq!(ball.len(), 81);
+        // a 20 ft sphere: 4 squares each way from the corner it is put at
+        let ball = cells(&spell("150 feet", "sphere", 20), Aim { x: 30, y: 10, angle: 0.0, way: 0 }, &[]);
+        assert_eq!(ball.len(), 64);
         assert!(ball.contains(&Pos::new(26, 6)) && !ball.contains(&Pos::new(25, 10)));
         // a 15 ft cube 3 squares wide around the square pointed at
-        let cube = cells(&spell("60 feet", "cube", 15), Aim { x: 5, y: 5, angle: 0.0 }, &[]);
+        let cube = cells(&spell("60 feet", "cube", 15), Aim { x: 5, y: 5, angle: 0.0, way: 0 }, &[]);
         assert_eq!((cube.len(), cube[0], cube[8]), (9, Pos::new(4, 4), Pos::new(6, 6)));
         // one from its caster stands against them
         let wave = cells(&spell("Self (15-foot cube)", "cube", 15), Aim { angle: std::f32::consts::FRAC_PI_2, ..Default::default() }, &[]);
@@ -941,7 +1122,7 @@ mod tests {
         let cone = cells(&spell("Self (15-foot cone)", "cone", 15), Aim::default(), &[]);
         assert!(cone.contains(&Pos::new(11, 10)) && cone.contains(&Pos::new(13, 11)) && !cone.contains(&Pos::new(10, 10)) && !cone.contains(&Pos::new(9, 10)));
         // a wall lies across its point
-        let wall = cells(&spell("120 feet", "line", 60), Aim { x: 20, y: 20, angle: 0.0 }, &[]);
+        let wall = cells(&spell("120 feet", "line", 60), Aim { x: 20, y: 20, angle: 0.0, way: 0 }, &[]);
         assert!(wall.contains(&Pos::new(15, 20)) && wall.contains(&Pos::new(25, 20)) && wall.iter().all(|c| c.y == 20), "{wall:?}");
     }
 
@@ -949,9 +1130,12 @@ mod tests {
     fn walls_stop_an_area_that_doesnt_go_round_corners() {
         let wall = [Wall { x1: 32.0, y1: 0.0, x2: 32.0, y2: 40.0, ..Default::default() }];
         let mut s = spell("150 feet", "sphere", 20);
-        assert!(cells(&s, Aim { x: 30, y: 10, angle: 0.0 }, &wall).iter().all(|c| c.x < 32));
+        assert!(cells(&s, Aim { x: 30, y: 10, angle: 0.0, way: 0 }, &wall).iter().all(|c| c.x < 32));
+        // one that spreads goes round the end of a wall, not through one with no gap
         s.description = "The fire spreads around corners.".into();
-        assert!(cells(&s, Aim { x: 30, y: 10, angle: 0.0 }, &wall).iter().any(|c| c.x > 32));
+        assert!(cells(&s, Aim { x: 30, y: 10, angle: 0.0, way: 0 }, &wall).iter().all(|c| c.x < 32));
+        let short = [Wall { x1: 32.0, y1: 0.0, x2: 32.0, y2: 10.0, ..Default::default() }];
+        assert!(cells(&s, Aim { x: 30, y: 10, angle: 0.0, way: 0 }, &short).iter().any(|c| c.x >= 32 && c.y < 9));
     }
 
     #[test]
@@ -1009,7 +1193,7 @@ mod tests {
     fn lay(w: &mut World, by: &str, id: &str, x: i32) {
         let s = w.library.spells[id].clone();
         w.campaign.encounter.find_mut(by).unwrap().concentrating_on = s.name.clone();
-        w.lay_spell(Some(by), &s, Some(&Aim { x, y: 10, angle: 0.0 }), (0, 0, 0));
+        w.lay_spell(Some(by), &s, Some(&Aim { x, y: 10, angle: 0.0, way: 0 }), (0, 0, 0));
         w.touch();
     }
 
@@ -1018,7 +1202,7 @@ mod tests {
         let mut w = table();
         let dm = |w: &World| w.map_view(&crate::view::Viewer::Dm).lasting;
         lay(&mut w, "mage", "fog", 20);
-        assert_eq!(dm(&w)[0].cells.len(), 25);
+        assert_eq!(dm(&w)[0].cells.len(), 16);
         // saved with the map
         let text = toml::to_string(&w.campaign.map).unwrap();
         assert_eq!(toml::from_str::<MapState>(&text).unwrap().lasting, w.campaign.map.lasting);
@@ -1135,7 +1319,7 @@ mod tests {
         // a hidden caster: the fog is there, not whose or what
         w.campaign.encounter.find_mut("mage").unwrap().visible = false;
         let l = w.map_view(&me).lasting;
-        assert!(l[0].name.is_empty() && l[0].spell.is_empty() && l[0].cells.len() == 25);
+        assert!(l[0].name.is_empty() && l[0].spell.is_empty() && l[0].cells.len() == 16);
         // and what surrounds it would give it away
         lay(&mut w, "mage", "halo", 0);
         assert!(w.map_view(&me).lasting.is_empty());

@@ -94,6 +94,9 @@ pub struct MapMoveReq {
     pub device_id: String,
     pub x: i32,
     pub y: i32,
+    /// A creature they called, in place of their own token.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub token: String,
 }
 
 /// A player opening or closing the door nearest to a point (in squares).
@@ -343,6 +346,10 @@ impl BuilderOptions {
 pub struct TableRollReq {
     pub device_id: String,
     pub formula: String,
+    /// A roll from the sheet (`skill:stealth`, `save:con`): the server works
+    /// out its bonus, and `formula` is not used.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub key: String,
     #[serde(default)]
     pub label: String,
     #[serde(default)]
@@ -555,8 +562,9 @@ impl Character {
             if dead {
                 v.current = self.hp.current;
             }
-            // the maximum is worked out, or the DM's
+            // the maximum is worked out, or the DM's; a life drain is the server's
             v.max_override = self.hp.max_override;
+            v.max_lost = self.hp.max_lost;
             self.hp = v;
         }
         if let Some(v) = p.death_saves {
@@ -567,6 +575,8 @@ impl Character {
         if let Some(mut v) = p.spells {
             // which spells a character knows is decided by `play::choose_spells`
             v.known = std::mem::take(&mut self.spells.known);
+            // slots made from sorcery points are made by the server (Font of Magic)
+            v.extra_slots = std::mem::take(&mut self.spells.extra_slots);
             self.spells = v;
         }
         if let Some(v) = p.uses {

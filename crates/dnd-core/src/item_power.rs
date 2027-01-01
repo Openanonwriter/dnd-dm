@@ -128,7 +128,7 @@ pub fn spells_named(lib: &Library, text: &str) -> Vec<(String, u32)> {
         }
         // a one-word name ("dawn", "fear") only right by "cast" or "spell"
         let one_word = !name.contains(' ');
-        if sentences.iter().any(|t| if one_word { cast_word(t, &name) } else { has_words(t, &name) }) {
+        if sentences.iter().any(|t| if one_word { cast_word(t, &name) || listed(t, &name) } else { has_words(t, &name) }) {
             found.push((s.name.clone(), s.level));
         }
     }
@@ -148,6 +148,14 @@ fn cast_word(text: &str, name: &str) -> bool {
     let words: Vec<&str> = text.split(|c: char| !c.is_alphanumeric() && c != '\'').filter(|w| !w.is_empty()).collect();
     words.iter().enumerate().any(|(i, w)| {
         *w == name && (words[i.saturating_sub(3)..i].iter().any(|b| b.starts_with("cast")) || words.get(i + 1).is_some_and(|n| n.starts_with("spell")))
+    })
+}
+
+/// A name in a list of spells: "one of the following spells: fear, slow, or
+/// web".
+fn listed(text: &str, name: &str) -> bool {
+    text.split_once("following spells").and_then(|(_, r)| r.split_once(':')).is_some_and(|(_, r)| {
+        r.split([',', '(']).flat_map(|p| p.split(" or ")).any(|p| p.trim().trim_start_matches("or ").trim_start_matches("and ").trim() == name)
     })
 }
 

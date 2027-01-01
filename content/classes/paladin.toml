@@ -9,7 +9,7 @@ subclass_level = 3
 subclass_label = "Sacred Oath"
 multiclass_prerequisite = "Strength 13 and Charisma 13"
 starting_equipment = ["martial weapon + shield or two martial weapons", "five javelins or simple melee weapon", "priest's pack or explorer's pack", "chain_mail + holy symbol"]
-description = "A holy warrior bound to a sacred oath."
+description = "An armored warrior sworn to an oath, who smites foes, heals with a touch and casts divine spells."
 
 [skill_choices]
 count = 2
@@ -116,13 +116,14 @@ modifiers = [{ target = "attack.smite", op = "grant" }]
 [[features]]
 name = "Divine Health"
 action = "passive"
+modifiers = [{ target = "immunity.disease", op = "grant" }]
 level = 3
 description = '''
 By 3rd level, the divine magic flowing through you makes you immune to disease.
 
  ### Sacred Oath
 
-When you reach 3rd level, you swear the oath that binds you as a paladin forever. Up to this time you have been in a preparatory stage, committed to the path but not yet sworn to it. Now you choose the Oath of Devotion, the Oath of the Ancients, or the Oath of Vengeance, all detailed at the end of the class description.
+When you reach 3rd level, you swear the oath that binds you as a paladin forever. Up to this time you have been in a preparatory stage, committed to the path but not yet sworn to it. Now you choose an oath, such as the Oath of Devotion.
 
 Your choice grants you features at 3rd level and again at 7th, 15th, and 20th level. Those features include oath spells and the Channel Divinity feature.
 

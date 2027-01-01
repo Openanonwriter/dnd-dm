@@ -30,9 +30,8 @@ fn level_20_elf_monk_exports() {
         asi(8, &[("dex", 1), ("wis", 1)]),
         asi(12, &[("wis", 2)]),
         asi(16, &[("wis", 2)]),
-        Advancement { level: 19, feat: Some("skilled".into()), ..asi(19, &[]) },
+        asi(19, &[("con", 2)]),
     ];
-    ch.choices.insert("Skilled".into(), vec!["skill_arcana".into(), "skill_nature".into(), "skill_survival".into()]);
     ch.skill_proficiencies = vec!["acrobatics".into(), "stealth".into()];
     ch.languages = vec!["Sylvan".into()];
     ch.choices.insert("Cantrip".into(), vec!["fire_bolt".into()]);

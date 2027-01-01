@@ -10,7 +10,7 @@ subclass_level = 3
 subclass_label = "Bard College"
 multiclass_prerequisite = "Charisma 13"
 starting_equipment = ["rapier, longsword or simple weapon", "diplomat's pack or entertainer's pack", "lute or musical instrument", "leather_armor + dagger"]
-description = "An inspiring magician whose power echoes the music of creation."
+description = "A performer whose music and words carry magic: a caster, a helper and a jack of all trades."
 
 [skill_choices]
 count = 3

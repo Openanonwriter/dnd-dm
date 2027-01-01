@@ -43,6 +43,12 @@ pub struct TokenView {
     /// The viewer may move this token.
     #[serde(default)]
     pub mine: bool,
+    /// Called by the viewer's character, and may be moved by them now.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub runs: bool,
+    /// Called by one of the party.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ally: bool,
     /// DM only: players cannot see it.
     #[serde(default)]
     pub hidden: bool,
@@ -115,17 +121,28 @@ pub struct MapView {
     /// How diagonals count, to show who an area catches before it is cast.
     #[serde(default)]
     pub distance_rule: DistanceRule,
+    /// Squares that slow the viewer's own character (webs, mud), and what a
+    /// foot costs there.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub slow: Vec<(Pos, u32)>,
+    /// Squares of creatures the viewer's character can't walk through, and
+    /// of those it can squeeze past as difficult terrain.
+    #[serde(default)]
+    pub blocked: Vec<Pos>,
+    #[serde(default)]
+    pub crowded: Vec<Pos>,
 }
 
 impl MapView {
-    /// Feet between two tokens, edge to edge, counting diagonals as one
-    /// square (two tokens side by side are 5 ft apart).
+    /// Feet between two tokens, edge to edge, by the table's rule for
+    /// diagonals (two tokens side by side are 5 ft apart).
     pub fn distance_ft(&self, a: &str, b: &str) -> Option<u32> {
         let find = |id: &str| self.tokens.iter().find(|t| t.id == id);
         let (a, b) = (find(a)?, find(b)?);
         let gap = |a0: i32, asz: u32, b0: i32, bsz: u32| (a0 - (b0 + bsz as i32 - 1)).max(b0 - (a0 + asz as i32 - 1)).max(0);
-        let squares = gap(a.x, a.size, b.x, b.size).max(gap(a.y, a.size, b.y, b.size)).max(if a.id == b.id { 0 } else { 1 });
-        Some(squares as u32 * self.feet_per_square.max(1))
+        let (dx, dy) = (gap(a.x, a.size, b.x, b.size), gap(a.y, a.size, b.y, b.size));
+        let squares = crate::grid::distance_squares(Pos::new(0, 0), Pos::new(dx, dy), self.distance_rule).max(if a.id == b.id { 0.0 } else { 1.0 });
+        Some((squares * self.feet_per_square.max(1) as f64).floor() as u32)
     }
     pub fn tile(&self, x: i32, y: i32) -> char {
         if x < 0 || y < 0 {
@@ -163,9 +180,12 @@ fn rows<T: Copy + Default>(g: &Grid<T>, f: impl Fn(T) -> char) -> Vec<String> {
 
 impl World {
     fn eyes(&self, viewer: &Viewer) -> Vec<Eye> {
-        let rules = &self.library.rules;
         let pcs = || self.campaign.encounter.combatants.iter().filter(|c| matches!(c.kind, CombatantKind::Pc { .. }));
-        let eye = |c: &Combatant| center(c, rules).map(|at| Eye { at, darkvision: c.darkvision });
+        // through another's senses (Gaze of Two Minds, a familiar's): their eyes, not one's own
+        let eye = |c: &Combatant| match self.eyes_from(c).and_then(|o| self.campaign.encounter.find(&o)) {
+            Some(o) => self.eye_of(o),
+            None => self.eye_of(c),
+        };
         if let Viewer::Character(id) = viewer {
             let own: Vec<Eye> = pcs().filter(|c| matches!(&c.kind, CombatantKind::Pc { id: pc } if pc == id)).filter_map(eye).collect();
             if !own.is_empty() {
@@ -175,18 +195,53 @@ impl World {
         pcs().filter_map(eye).collect()
     }
 
-    fn lights_and_sight(&self) -> (Vec<Seg>, Grid<u8>) {
+    /// How well lit a combatant's space is: 0 dark, 1 dim, 2 bright. None
+    /// when it isn't on a map.
+    pub(crate) fn light_on(&self, c: &Combatant) -> Option<u8> {
+        let (x, y) = center(c, &self.library.rules)?;
+        let map = &self.campaign.map;
+        if map.width == 0 || map.height == 0 {
+            return None;
+        }
+        Some(self.lights_and_sight().1.get(x as i32, y as i32))
+    }
+
+    pub(crate) fn lights_and_sight(&self) -> (Vec<Seg>, Grid<u8>) {
         let map = &self.campaign.map;
         let rules = &self.library.rules;
         let segs = map.sight_blockers();
-        let carried: Vec<((f32, f32), u32, u32)> =
+        let mut carried: Vec<((f32, f32), u32, u32)> =
             self.campaign.encounter.combatants.iter().filter(|c| c.light > 0).filter_map(|c| center(c, rules).map(|p| (p, c.light, c.light * 2))).collect();
-        let light = vision::light_grid(map, &segs, &carried);
+        // what characters carry: torches, blades aflame
+        // (a bullseye lantern shines the way its holder faces)
+        let mut cones: Vec<((f32, f32), u32, u32, f32)> = Vec::new();
+        for c in &self.campaign.encounter.combatants {
+            let (Some((b, d)), Some(p)) = (self.item_light(c), center(c, rules)) else { continue };
+            if self.item_light_cone(c) {
+                cones.push((p, b, d, c.facing));
+            } else {
+                carried.push((p, b, d));
+            }
+        }
+        // an object made to shine (Light), with whoever carries it
+        for c in &self.campaign.encounter.combatants {
+            for e in self.effects_on(&c.id) {
+                let glow = e.rules.iter().find_map(|r| r.strip_prefix(crate::sight::GLOW)).and_then(|r| r.split_once(' ')).and_then(|(b, d)| Some((b.parse::<u32>().ok()?, d.parse::<u32>().ok()?)));
+                if let (Some((b, d)), Some(p)) = (glow, center(c, rules)) {
+                    carried.push((p, b, d));
+                }
+            }
+        }
+        // spells that shine (only where it isn't bright already)
+        if map.darkness >= 0.34 {
+            carried.extend(self.shining());
+        }
+        let light = vision::light_grid_with(map, &segs, &carried, &cones);
         (segs, light)
     }
 
     /// 0 never seen, 1 remembered, 2 in view, for every square.
-    fn seen_grid(&self, viewer: &Viewer, segs: &[Seg], light: &Grid<u8>) -> Grid<u8> {
+    fn seen_grid(&self, viewer: &Viewer, segs: &[Seg], light: &Grid<u8>, murk: &Grid<u8>) -> Grid<u8> {
         let map = &self.campaign.map;
         let mut g = Grid::<u8>::new(map.width, map.height);
         match map.fog {
@@ -199,11 +254,20 @@ impl World {
                 }
             }
             FogMode::Vision => {
-                let now = vision::visible_cells(map, segs, light, &self.eyes(viewer));
+                let now = vision::visible_cells(map, segs, light, &self.eyes(viewer), murk);
                 for y in 0..g.height {
                     for x in 0..g.width {
                         g.set(x, y, if now.get(x, y) { 2 } else if map.is_explored(x, y) { 1 } else { 0 });
                     }
+                }
+            }
+        }
+        // a map all in view: fog still hides what is in it and behind it
+        if map.fog != FogMode::Vision {
+            let hidden = self.behind_murk(&self.eyes(viewer), murk);
+            for (v, h) in g.data.iter_mut().zip(&hidden.data) {
+                if *h && *v == 2 {
+                    *v = 1;
                 }
             }
         }
@@ -217,7 +281,7 @@ impl World {
             return false;
         }
         let (segs, light) = self.lights_and_sight();
-        let now = vision::visible_cells(&self.campaign.map, &segs, &light, &self.eyes(&Viewer::Party));
+        let now = vision::visible_cells(&self.campaign.map, &segs, &light, &self.eyes(&Viewer::Party), &self.murk(None));
         let mut changed = false;
         for y in 0..now.height {
             for x in 0..now.width {
@@ -230,6 +294,25 @@ impl World {
         changed
     }
 
+    /// The table's last lines as players read them: a creature none of the
+    /// party can see right now (invisible, hidden) isn't named.
+    pub fn table_for_players(&self, last: usize) -> Vec<crate::model::TableEntry> {
+        let unseen: Vec<String> = self.campaign.encounter.combatants.iter().filter(|c| !matches!(c.kind, CombatantKind::Pc { .. }) && c.visible && self.unseen_by(c, &Viewer::Party)).map(|c| c.name.clone()).filter(|n| !n.trim().is_empty()).collect();
+        let mut out: Vec<crate::model::TableEntry> = self.campaign.table.iter().rev().filter(|e| !e.text.is_empty()).take(last).map(|e| e.for_players()).collect();
+        for e in &mut out {
+            for n in &unseen {
+                if e.who == *n {
+                    e.who = "Someone unseen".into();
+                }
+                if e.text.contains(n.as_str()) {
+                    e.text = e.text.replace(n.as_str(), "someone unseen");
+                }
+            }
+        }
+        out.reverse();
+        out
+    }
+
     /// A combatant this viewer can't see: unticked by the DM, invisible
     /// (unless the DM turned that off), or hidden from their character.
     /// The DM sees everyone; a player always sees their own character.
@@ -240,7 +323,7 @@ impl World {
         if !c.visible {
             return true;
         }
-        if matches!((&c.kind, viewer), (CombatantKind::Pc { id }, Viewer::Character(v)) if id == v) {
+        if matches!((&c.kind, viewer), (CombatantKind::Pc { id }, Viewer::Character(v)) if id == v) || matches!((&c.summoned, viewer), (Some(s), Viewer::Character(v)) if s.pc == *v) {
             return false;
         }
         let has = |k: &str| c.conditions.iter().any(|x| x == k);
@@ -265,17 +348,21 @@ impl World {
     pub(crate) fn sees_clearly(&self, observer: &str, target: &str) -> bool {
         let e = &self.campaign.encounter;
         let (Some(o), Some(t)) = (e.find(observer), e.find(target)) else { return true };
+        if self.senses_past(o, t, "blinded") {
+            return true;
+        }
         if o.conditions.iter().any(|x| x == "blinded") {
             return false;
         }
         let rules = &self.library.rules;
         let map = &self.campaign.map;
-        let (Some(at), Some(tp)) = (center(o, rules), t.pos) else { return true };
-        if map.width == 0 || map.cells.is_empty() {
+        let (Some(eye), Some(tp)) = (self.eye_of(o), t.pos) else { return true };
+        // (an unpainted map still has fog and darkness)
+        if map.width == 0 || (map.cells.is_empty() && map.lasting.is_empty() && map.darkness == 0.0) {
             return true;
         }
         let (segs, light) = self.lights_and_sight();
-        let seen = vision::visible_cells(map, &segs, &light, &[Eye { at, darkvision: o.darkvision }]);
+        let seen = vision::visible_cells(map, &segs, &light, &[eye], &self.murk(Some(observer)));
         crate::grid::footprint(tp, rules.size_squares(&t.size).max(1)).iter().any(|q| seen.get(q.x, q.y))
     }
 
@@ -286,7 +373,11 @@ impl World {
         let dm = *viewer == Viewer::Dm;
         let (segs, light) = self.lights_and_sight();
         // the DM is shown the party's fog, drawn see-through
-        let seen = self.seen_grid(if dm { &Viewer::Party } else { viewer }, &segs, &light);
+        let who = if dm { &Viewer::Party } else { viewer };
+        let murk = self.murk(None);
+        let seen = self.seen_grid(who, &segs, &light, &murk);
+        // the same with the fog gone: where the fog itself shows
+        let clear = if murk.data.iter().any(|m| *m > 0) { self.seen_grid(who, &segs, &light, &Grid::new(map.width, map.height)) } else { seen.clone() };
         let known = |x: i32, y: i32| dm || seen.get(x, y) > 0;
         let near_known = |x: f32, y: f32| {
             dm || [(-0.02, -0.02), (0.02, -0.02), (-0.02, 0.02), (0.02, 0.02)].iter().any(|(dx, dy)| seen.get((x + dx).floor() as i32, (y + dy).floor() as i32) > 0)
@@ -329,13 +420,16 @@ impl World {
                     _ => None,
                 };
                 let in_view = || crate::grid::footprint(p, size).iter().any(|q| seen.get(q.x, q.y) == 2);
-                if !dm && (self.unseen_by(c, viewer) || (pc_id.is_none() && !in_view())) {
+                let called = c.summoned.as_ref().filter(|s| !s.pc.is_empty());
+                let own = own_pc.is_some() && called.is_some_and(|s| Some(s.pc.as_str()) == own_pc);
+                if !dm && (self.unseen_by(c, viewer) || (pc_id.is_none() && !own && !in_view())) {
                     return None;
                 }
                 let mine = match (own_pc, pc_id) {
                     (Some(a), Some(b)) => a == b && self.campaign.settings.players_move_tokens && (turn_id.is_none() || turn_id == Some(c.id.as_str())),
                     _ => dm,
                 };
+                let runs = own && called.is_some_and(|s| !s.dm_runs) && self.campaign.settings.players_move_tokens && (turn_id.is_none() || turn_id == Some(c.id.as_str()));
                 let tok = self.token_of(c);
                 Some(TokenView {
                     id: c.id.clone(),
@@ -348,19 +442,26 @@ impl World {
                     .into(),
                     look: match &c.kind {
                         CombatantKind::Pc { id } => self.campaign.character(id).and_then(|ch| ch.classes.first()).map(|cl| cl.class.clone()).unwrap_or_default(),
-                        CombatantKind::Creature { template } => template.clone(),
+                        // a creature the DM gave another name (a mimic called "Chest", a
+                        // doppelganger called "Merchant") doesn't tell players what it is
+                        CombatantKind::Creature { template } => {
+                            let known = self.library.creatures.get(template).is_none_or(|cr| c.name.to_lowercase().contains(&cr.name.to_lowercase()));
+                            if dm || known { template.clone() } else { String::new() }
+                        }
                         CombatantKind::Custom => String::new(),
                     },
                     x: p.x,
                     y: p.y,
                     size,
-                    hp: if dm || pc_id.is_some() || show_hp { Some(if c.hp_max > 0 { (c.hp as f32 / c.hp_max as f32).clamp(0.0, 1.0) } else { 1.0 }) } else { None },
+                    hp: if dm || pc_id.is_some() || called.is_some() || show_hp { Some(if c.hp_max > 0 { (c.hp as f32 / c.hp_max as f32).clamp(0.0, 1.0) } else { 1.0 }) } else { None },
                     down: c.is_down(),
                     conditions: if dm { c.conditions.clone() } else { self.player_conditions(&c.conditions) },
                     current: turn_id == Some(c.id.as_str()),
                     mine,
+                    runs,
+                    ally: called.is_some(),
                     hidden: !c.visible,
-                    light: c.light,
+                    light: c.light.max(self.item_light(c).map_or(0, |l| l.0)),
                     picture: tok.map(|t| t.id.clone()).unwrap_or_default(),
                     top_down: tok.is_some_and(|t| t.kind() == crate::tokens::TokenKind::TopDown),
                     model: self.facings_of(c).and_then(|p| crate::paint::facings_key(&p)).unwrap_or_default(),
@@ -368,12 +469,16 @@ impl World {
             })
             .collect();
         let effects = self.effects_for(dm, |id| tokens.iter().any(|t| t.id == id), |p| seen.get(p.x, p.y) == 2);
-        let lasting = self.lasting_for(dm, own_pc.and_then(|id| self.pc_combatant(id)).as_deref(), |id| tokens.iter().any(|t| t.id == id), |p| seen.get(p.x, p.y) == 2);
+        let lasting = self.lasting_for(dm, own_pc.and_then(|id| self.pc_combatant(id)).as_deref(), |id| tokens.iter().any(|t| t.id == id), |p, fog| if fog { &clear } else { &seen }.get(p.x, p.y) == 2);
+        let own_walk = own_pc.and_then(|id| self.pc_combatant(id)).map(|cid| self.walk_of(&cid));
         MapView {
             effects,
             lasting,
             concentrating: own_pc.and_then(|id| self.pc_combatant(id)).and_then(|cid| self.concentrating().into_iter().find(|(c, ..)| *c == cid)).map(|(_, _, spell)| spell),
             distance_rule: self.campaign.settings.distance_rule,
+            blocked: own_walk.as_ref().map(|w| sorted(&w.blocked)).unwrap_or_default(),
+            crowded: own_walk.as_ref().map(|w| sorted(&w.crowded)).unwrap_or_default(),
+            slow: own_pc.and_then(|id| self.pc_combatant(id)).map(|cid| self.slow_squares(&cid).into_iter().filter(|(p, _)| seen.get(p.x, p.y) == 2).collect()).unwrap_or_default(),
             id: map.id.clone(),
             name: map.name.clone(),
             width: map.width,
@@ -399,6 +504,101 @@ impl World {
         }
     }
 
+    /// Others whose space counts for a walker: in sight, not dead, not a
+    /// creature at 0 hit points, not one it holds or is held by.
+    fn in_its_way(&self, id: &str, unseen_too: bool) -> Vec<&Combatant> {
+        let Some(me) = self.campaign.encounter.find(id) else { return Vec::new() };
+        let held = self.holding(id);
+        let others = self.campaign.encounter.combatants.iter().filter(|o| o.id != id && o.pos.is_some() && (o.visible || unseen_too) && !o.is_dead());
+        others.filter(|o| o.hp > 0 || matches!(o.kind, CombatantKind::Pc { .. })).filter(|o| !held.contains(&o.id) && me.grappled_by != o.id).collect()
+    }
+
+    /// Turn a combatant to face a way, by hand: "n", "ne", "e", "se", "s",
+    /// "sw", "w", "nw" (north is up the map). Turning costs nothing; it
+    /// points a bullseye lantern.
+    pub fn face(&mut self, id: &str, way: &str) -> Result<String, String> {
+        let (dx, dy): (f32, f32) = match way.trim().to_lowercase().as_str() {
+            "n" => (0.0, -1.0),
+            "ne" => (1.0, -1.0),
+            "e" => (1.0, 0.0),
+            "se" => (1.0, 1.0),
+            "s" => (0.0, 1.0),
+            "sw" => (-1.0, 1.0),
+            "w" => (-1.0, 0.0),
+            "nw" => (-1.0, -1.0),
+            other => return Err(format!("'{other}' is no way to face: n, ne, e, se, s, sw, w or nw")),
+        };
+        let c = self.campaign.encounter.find_mut(id).ok_or("no such combatant")?;
+        c.facing = dy.atan2(dx);
+        let name = c.name.clone();
+        self.touch();
+        Ok(format!("{name} turns to face {}", way.trim().to_lowercase()))
+    }
+
+    /// A player turns their own character.
+    pub fn pc_face(&mut self, character: &str, way: &str) -> Result<String, String> {
+        let cid = self.pc_combatant(character).ok_or("you are not on the map")?;
+        self.face(&cid, way)
+    }
+
+    /// Whether what this combatant carries shines one way only (a lit
+    /// bullseye lantern), so that the way it faces matters.
+    pub fn shines_one_way(&self, id: &str) -> bool {
+        self.pc_of(id).and_then(|pc| self.campaign.character(&pc)).is_some_and(|ch| crate::item_magic::light_is_cone(&self.library, ch))
+    }
+
+    /// Turn a combatant to face another.
+    pub(crate) fn face_toward(&mut self, id: &str, other: &str) {
+        let e = &self.campaign.encounter;
+        let (Some(a), Some(b)) = (e.find(id).and_then(|c| c.pos), e.find(other).and_then(|c| c.pos)) else { return };
+        if a != b {
+            if let Some(c) = self.campaign.encounter.find_mut(id) {
+                c.facing = ((b.y - a.y) as f32).atan2((b.x - a.x) as f32);
+            }
+        }
+    }
+
+    /// Who is in the space a token would end its move in, if anyone.
+    pub(crate) fn in_the_way(&self, id: &str, to: Pos) -> Option<String> {
+        let rules = &self.library.rules;
+        let me = self.campaign.encounter.find(id)?;
+        let mine = crate::grid::footprint(to, rules.size_squares(&me.size).max(1));
+        // (one it can't see is in the way too, but isn't named)
+        self.in_its_way(id, true).into_iter().find(|o| crate::grid::combatant_footprint(o, rules).iter().any(|p| mine.contains(p))).map(|o| if o.visible { o.name.clone() } else { String::new() })
+    }
+
+    /// What a walker has to go round or squeeze past: slow ground, enemies
+    /// near its size (no way through), and allies or enemies two sizes
+    /// larger or smaller (through, as difficult terrain).
+    pub fn walk_of(&self, id: &str) -> vision::Walk {
+        let mut walk = vision::Walk { slow: self.slow_ground(id), rule: self.campaign.settings.distance_rule, ..Default::default() };
+        let rules = &self.library.rules;
+        let Some(me) = self.campaign.encounter.find(id) else { return walk };
+        let rank = |c: &Combatant| crate::grapple::size_rank(&c.size) as i32;
+        let has = |f: &str| self.pc_of(id).is_some_and(|pc| self.pc_has(&pc, f));
+        // in the air: nothing on the ground slows it
+        // (a jump clears the ground the same way)
+        let flying = me.move_mode == "fly" || me.move_mode == "jump";
+        if flying {
+            walk.slow.clear();
+        }
+        // Halfling Nimbleness: through the space of any creature larger than they are
+        let nimble = has("Halfling Nimbleness");
+        for o in self.in_its_way(id, false) {
+            let through = o.with_party() == me.with_party() || (rank(o) - rank(me)).abs() >= 2 || (nimble && rank(o) > rank(me));
+            let set = if through { &mut walk.crowded } else { &mut walk.blocked };
+            set.extend(crate::grid::combatant_footprint(o, rules));
+        }
+        // a dead creature is an object: it can be stepped over, as difficult terrain
+        let fallen = self.campaign.encounter.combatants.iter().filter(|o| o.id != id && o.visible && o.pos.is_some() && (o.is_dead() || (o.hp <= 0 && !matches!(o.kind, CombatantKind::Pc { .. }))));
+        // Land's Stride: nonmagical difficult terrain costs nothing more
+        let stride = has("Land's Stride");
+        for o in fallen.filter(|_| !stride && !flying) {
+            walk.crowded.extend(crate::grid::combatant_footprint(o, rules));
+        }
+        walk
+    }
+
     /// Move a token. With `walk` the way must be clear (walls, rock, closed
     /// doors) and no longer than `max_squares`; the DM passes `walk = false`
     /// to put a token anywhere. Returns the distance walked in feet.
@@ -414,20 +614,28 @@ impl World {
         let mut path = Vec::new();
         if walk {
             let from = c.pos.ok_or("the DM has not put you on the map yet")?;
-            if self.campaign.encounter.combatants.iter().any(|o| o.id != id && o.pos == Some(to)) {
-                return Err("someone is standing there".into());
+            if let Some(o) = self.in_the_way(id, to) {
+                if o.is_empty() {
+                    return Err("you cannot get there from here".into());
+                }
+                return Err(format!("{o} is there: you can't end your move in another creature's space"));
             }
             // frightened: not closer to what frightens them
             self.fear_allows(id, from, to)?;
-            let (steps, cost) = vision::find_path(map, from, to, side, max_squares).ok_or("you cannot get there from here")?;
+            let (steps, cost) = vision::find_path_walk(map, from, to, side, max_squares, &self.walk_of(id)).ok_or("you cannot get there from here")?;
             feet = cost * map.feet_per_square;
             path = std::iter::once(from).chain(steps).collect();
         } else if let Some(from) = c.pos {
             path = vec![from, to];
         }
         let was = self.campaign.encounter.find(id).and_then(|c| c.pos);
+        // it faces the way it last stepped (a bullseye lantern shines that way)
+        let step = path.len().checked_sub(2).map(|i| (path[i], path[i + 1])).filter(|(a, b)| a != b);
         if let Some(c) = self.campaign.encounter.find_mut(id) {
             c.pos = Some(to);
+            if let Some((a, b)) = step {
+                c.facing = ((b.y - a.y) as f32).atan2((b.x - a.x) as f32);
+            }
         }
         // whoever it holds in a grapple comes along
         if let Some(was) = was {
@@ -442,6 +650,12 @@ impl World {
                         }
                     }
                 }
+            }
+        }
+        // its rider goes where it goes
+        for r in self.riders_of(id) {
+            if let Some(c) = self.campaign.encounter.find_mut(&r) {
+                c.pos = Some(to);
             }
         }
         self.update_explored();
@@ -469,6 +683,12 @@ impl World {
 
 fn yes() -> bool {
     true
+}
+
+fn sorted(set: &std::collections::HashSet<Pos>) -> Vec<Pos> {
+    let mut v: Vec<Pos> = set.iter().copied().collect();
+    v.sort();
+    v
 }
 
 #[cfg(test)]

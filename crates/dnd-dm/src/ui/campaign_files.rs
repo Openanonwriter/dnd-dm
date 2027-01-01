@@ -94,6 +94,18 @@ pub fn follow(app: &mut DmApp, click: LinkClick) {
             }
         }
         LinkClick::Audio(name) => app.audio.pending = Some(name),
+        LinkClick::Creature(ids) => app.jumps.go_to(ids),
+        LinkClick::Page(id) => match id.split_once('/') {
+            Some((module, page)) => {
+                app.tools.modules.go(module, Some(page.to_string()).filter(|p| !p.is_empty()));
+                app.tools.section = crate::ui::dm_tools::Section::Modules;
+                app.view = crate::app::View::Tools;
+            }
+            None => {
+                app.guide.open(None, Some(id));
+                app.view = crate::app::View::Guide;
+            }
+        },
     }
 }
 
@@ -361,7 +373,8 @@ pub fn tab(app: &mut DmApp, ui: &mut egui::Ui) {
                 let sent = w.file_sent(&w.campaign.files[i].id);
                 let offer = w.share_text(&w.campaign.files[i]);
                 let party: Vec<(String, String)> = w.campaign.characters.iter().map(|c| (c.id.clone(), c.name.clone())).collect();
-                let links = Links::new(w.setting.as_ref(), &w.campaign.files);
+                let pages = w.book_pages();
+                let links = Links::new(w.setting.as_ref(), &w.campaign.files, &w.library).with_pages(pages);
                 let setting = w.setting.as_ref();
                 let entry = setting.and_then(|s| s.entity(&w.campaign.files[i].entry));
                 // one of this name is there: sending adds to it instead of making another
@@ -403,6 +416,28 @@ pub fn tab(app: &mut DmApp, ui: &mut egui::Ui) {
                         st.deleting = true;
                     }
                 });
+
+                // ---- the creature an NPC uses, its own or the setting's entry's
+                let mut block = None;
+                match entry {
+                    Some(e) => {
+                        if let Some(c) = w.library.creatures.get(&e.statblock) {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label("Stat block");
+                                if ui.button(&c.name).on_hover_text("Open it. It is chosen on the setting's entry").clicked() {
+                                    block = Some(vec![c.id.clone()]);
+                                }
+                            });
+                        }
+                    }
+                    None if f.kind == "npc" || !f.statblock.is_empty() => {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label("Stat block").on_hover_text("The creature whose numbers it uses. Only you see it");
+                            block = crate::ui::creature_jump::stat_block_row(ui, &f.id, &w.library, &mut f.statblock);
+                        });
+                    }
+                    None => {}
+                }
 
                 // ---- the setting
                 ui.horizontal_wrapped(|ui| {
@@ -501,6 +536,8 @@ pub fn tab(app: &mut DmApp, ui: &mut egui::Ui) {
                         clicked = clicked.take().or(found);
                     }
                 }
+                app.jumps.stats |= block.is_some();
+                clicked = block.map(LinkClick::Creature).or(clicked.take());
             });
         });
 

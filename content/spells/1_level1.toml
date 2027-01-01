@@ -20,6 +20,8 @@ When you cast the spell, you can designate creatures that won't set off the alar
 [[spells]]
 id = "animal_friendship"
 name = "Animal Friendship"
+targets = "1 + (slot - 1)"
+only = ["beast"]
 level = 1
 school = "enchantment"
 casting_time = "1 action"
@@ -35,6 +37,7 @@ higher_levels = "When you cast this spell using a spell slot of 2nd level or hig
 id = "bane"
 name = "Bane"
 modifiers = [{ target = "attack.all", op = "add", value = "-1d4" }, { target = "save.all", op = "add", value = "-1d4" }]
+targets = "3 + (slot - 1)"
 level = 1
 school = "enchantment"
 casting_time = "1 action"
@@ -51,6 +54,7 @@ higher_levels = "When you cast this spell using a spell slot of 2nd level or hig
 id = "bless"
 name = "Bless"
 modifiers = [{ target = "attack.all", op = "add", value = "1d4" }, { target = "save.all", op = "add", value = "1d4" }]
+targets = "3 + (slot - 1)"
 level = 1
 school = "enchantment"
 casting_time = "1 action"
@@ -85,6 +89,8 @@ higher_levels = "When you cast this spell using a spell slot of 2nd level or hig
 id = "charm_person"
 name = "Charm Person"
 condition = "charmed"
+targets = "1 + (slot - 1)"
+only = ["humanoid"]
 level = 1
 school = "enchantment"
 casting_time = "1 action"
@@ -97,30 +103,13 @@ description = "You attempt to charm a humanoid you can see within range. It must
 higher_levels = "When you cast this spell using a spell slot of 2nd level or higher, you can target one additional creature for each slot level above 1st. The creatures must be within 30 feet of each other when you target them."
 
 [[spells]]
-id = "chromatic_orb"
-name = "Chromatic Orb"
-level = 1
-school = "evocation"
-casting_time = "1 action"
-range = "90 feet"
-components = "V, S, M (a diamond worth at least 50 gp)"
-duration = "Instantaneous"
-classes = ["sorcerer", "wizard"]
-attack = true
-damage = "3d8"
-damage_type = "acid, cold, fire, lightning, poison or thunder (your choice)"
-upcast = "1d8"
-description = "Hurl a 4-inch sphere of energy at a creature. Choose acid, cold, fire, lightning, poison or thunder. Ranged spell attack: on a hit, 3d8 damage of that type."
-higher_levels = "+1d8 damage for each slot level above 1st."
-
-[[spells]]
 id = "color_spray"
 name = "Color Spray"
 level = 1
 school = "illusion"
 casting_time = "1 action"
 range = "Self (15-foot cone)"
-components = "V, S, M (a pinch of powder or sand colored red, yellow and blue)"
+components = "V, S, M (a pinch of powder or sand that is colored red, yellow, and blue)"
 duration = "1 round"
 classes = ["sorcerer", "wizard"]
 area = { shape = "cone", size = 15 }
@@ -130,6 +119,7 @@ higher_levels = "When you cast this spell using a spell slot of 2nd level or hig
 [[spells]]
 id = "command"
 name = "Command"
+targets = "1 + (slot - 1)"
 level = 1
 school = "enchantment"
 casting_time = "1 action"
@@ -139,11 +129,11 @@ duration = "1 round"
 classes = ["cleric", "paladin", "fiend"]
 save = "wis"
 description = '''
-You speak a one-word command to a creature you can see within range. The target must succeed on a Wisdom saving throw or follow the command on its next turn. The spell has no effect if the target is undead, if it doesn't understand your language, or if your command is directly harmful to it. Some typical commands and their effects follow. You might issue a command other than one described here. If you do so, the DM determines how the target behaves. If the target can't follow your command, the spell ends
+You speak a one-word command to a creature you can see within range. The target must succeed on a Wisdom saving throw or follow the command on its next turn. The spell has no effect if the target is undead, if it doesn't understand your language, or if your command is directly harmful to it. Some typical commands and their effects follow. You might issue a command other than one described here. If you do so, the GM determines how the target behaves. If the target can't follow your command, the spell ends.
 
- Approach. The target moves toward you by the shortest and most direct route, ending its turn if it moves within 5 feet of you.
+Approach. The target moves toward you by the shortest and most direct route, ending its turn if it moves within 5 feet of you.
 
-Drop The target drops whatever it is holding and then ends its turn.
+Drop. The target drops whatever it is holding and then ends its turn.
 
 Flee. The target spends its turn moving away from you by the fastest available means.
 
@@ -172,20 +162,22 @@ level = 1
 school = "transmutation"
 casting_time = "1 action"
 range = "30 feet"
-components = "V, S, M (a drop of water to create, or a few grains of sand to destroy)"
+components = "V, S, M (a drop of water if creating water or a few grains of sand if destroying it)"
 duration = "Instantaneous"
 classes = ["cleric", "druid"]
 description = '''
 You either create or destroy water.
 
-Create Water. You create up to 10 gallons of clean water within range in an open container. Alternatively, the water falls as rain in a 30-foot cube within range
+Create Water. You create up to 10 gallons of clean water within range in an open container. Alternatively, the water falls as rain in a 30-foot cube within range, extinguishing exposed flames in the area.
 
- Destroy Water. You destroy up to 10 gallons of water in an open container within range. Alternatively, you destroy fog in a 30-foot cube within range.'''
+Destroy Water. You destroy up to 10 gallons of water in an open container within range. Alternatively, you destroy fog in a 30-foot cube within range.'''
 higher_levels = "When you cast this spell using a spell slot of 2nd level or higher, you create or destroy 10 additional gallons of water, or the size of the cube increases by 5 feet, for each slot level above 1st."
 
 [[spells]]
 id = "cure_wounds"
 name = "Cure Wounds"
+targets = "1"
+except = ["undead", "construct"]
 level = 1
 school = "evocation"
 casting_time = "1 action"
@@ -249,7 +241,7 @@ range = "Self"
 components = "V, S"
 duration = "1 hour"
 classes = ["bard", "sorcerer", "wizard"]
-description = "You make yourself - including your clothing, armor, weapons, and other belongings on your person - look different until the spell ends or until you use your action to dismiss it. You can seem 1 foot shorter or taller and can appear thin, fat, or in between. You can't change your body type, so you must adopt a form that has the same basic arrangement of limbs. Otherwise, the extent of the illusion is up to you. The changes wrought by this spell fail to hold up to physical inspection. For example, if you use this spell to add a hat to your outfit, objects pass through the hat, and anyone who touches it would feel nothing or would feel your head and hair. If you use this spell to appear thinner than you are, the hand of someone who reaches out to touch you would bump into you while it was seemingly still in midair. To discern that you are disguised, a creature can use its action to inspect your appearance and must succeed on an Intelligence (Investigation) check against your spell save DC."
+description = "You make yourself—including your clothing, armor, weapons, and other belongings on your person—look different until the spell ends or until you use your action to dismiss it. You can seem 1 foot shorter or taller and can appear thin, fat, or in between. You can't change your body type, so you must adopt a form that has the same basic arrangement of limbs. Otherwise, the extent of the illusion is up to you. The changes wrought by this spell fail to hold up to physical inspection. For example, if you use this spell to add a hat to your outfit, objects pass through the hat, and anyone who touches it would feel nothing or would feel your head and hair. If you use this spell to appear thinner than you are, the hand of someone who reaches out to touch you would bump into you while it was seemingly still in midair. To discern that you are disguised, a creature can use its action to inspect your appearance and must succeed on an Intelligence (Investigation) check against your spell save DC."
 
 [[spells]]
 id = "divine_favor"
@@ -278,7 +270,7 @@ concentration = true
 classes = ["druid"]
 save = "str"
 area = { shape = "cube", size = 20 }
-description = "Grasping weeds and vines sprout from the ground in a 20-foot square starting form a point within range. For the duration, these plants turn the ground in the area into difficult terrain. A creature in the area when you cast the spell must succeed on a Strength saving throw or be restrained by the entangling plants until the spell ends. A creature restrained by the plants can use its action to make a Strength check against your spell save DC. On a success, it frees itself. When the spell ends, the conjured plants wilt away."
+description = "Grasping weeds and vines sprout from the ground in a 20-foot square starting from a point within range. For the duration, these plants turn the ground in the area into difficult terrain. A creature in the area when you cast the spell must succeed on a Strength saving throw or be restrained by the entangling plants until the spell ends. A creature restrained by the plants can use its action to make a Strength check against your spell save DC. On a success, it frees itself. When the spell ends, the conjured plants wilt away."
 
 [[spells]]
 id = "expeditious_retreat"
@@ -344,7 +336,7 @@ level = 1
 school = "conjuration"
 casting_time = "1 hour"
 range = "10 feet"
-components = "V, S, M (10 gp worth of charcoal, incense and herbs, consumed by fire in a brass brazier)"
+components = "V, S, M (10 gp worth of charcoal, incense, and herbs that must be consumed by fire in a brass brazier)"
 duration = "Instantaneous"
 ritual = true
 classes = ["wizard"]
@@ -361,7 +353,7 @@ components = "V, S, M (a drop of mercury)"
 duration = "1 hour"
 ritual = true
 classes = ["wizard"]
-description = "This spell creates a circular, horizontal plane of force, 3 feet in diameter and 1 inch thick, that floats 3 feet above the ground in an unoccupied space of your choice that you can see within range. The disk remains for the duration, and can hold up to 500 pounds. If more weight is placed on it, the spell ends, and everything on the disk falls to the ground. The disk is immobile while you are within 20 feet of it. If you move more than 20 feet away from it, the disk follows you so that it remains within 20 feet of you. If can move across uneven terrain, up or down stairs, slopes and the like, but it can't cross an elevation change of 10 feet or more. For example, the disk can't move across a 10-foot-deep pit, nor could it leave such a pit if it was created at the bottom. If you move more than 100 feet away from the disk (typically because it can't move around an obstacle to follow you), the spell ends."
+description = "This spell creates a circular, horizontal plane of force, 3 feet in diameter and 1 inch thick, that floats 3 feet above the ground in an unoccupied space of your choice that you can see within range. The disk remains for the duration, and can hold up to 500 pounds. If more weight is placed on it, the spell ends, and everything on the disk falls to the ground. The disk is immobile while you are within 20 feet of it. If you move more than 20 feet away from it, the disk follows you so that it remains within 20 feet of you. It can move across uneven terrain, up or down stairs, slopes and the like, but it can't cross an elevation change of 10 feet or more. For example, the disk can't move across a 10-foot-deep pit, nor could it leave such a pit if it was created at the bottom. If you move more than 100 feet from the disk (typically because it can't move around an obstacle to follow you), the spell ends."
 
 [[spells]]
 id = "fog_cloud"
@@ -408,6 +400,7 @@ description = "Slick grease covers the ground in a 10-foot square centered on a 
 [[spells]]
 id = "guiding_bolt"
 name = "Guiding Bolt"
+targets = "1"
 level = 1
 school = "evocation"
 casting_time = "1 action"
@@ -425,6 +418,8 @@ higher_levels = "When you cast this spell using a spell slot of 2nd level or hig
 [[spells]]
 id = "healing_word"
 name = "Healing Word"
+targets = "1"
+except = ["undead", "construct"]
 level = 1
 school = "evocation"
 casting_time = "1 bonus action"
@@ -440,6 +435,7 @@ higher_levels = "When you cast this spell using a spell slot of 2nd level or hig
 [[spells]]
 id = "hellish_rebuke"
 name = "Hellish Rebuke"
+targets = "1"
 level = 1
 school = "evocation"
 casting_time = "1 reaction, when a creature within 60 feet that you can see damages you"
@@ -467,13 +463,14 @@ duration = "Concentration, up to 1 minute"
 concentration = true
 classes = ["bard", "paladin"]
 description = "A willing creature you touch is imbued with bravery. Until the spell ends, the creature is immune to being frightened and gains temporary hit points equal to your spellcasting ability modifier at the start of each of its turns. When the spell ends, the target loses any remaining temporary hit points from this spell."
-higher_levels = "One additional creature for each slot level above 1st."
+higher_levels = "When you cast this spell using a spell slot of 2nd level or higher, you can target one additional creature for each slot level above 1st."
 
 [[spells]]
 id = "hideous_laughter"
 name = "Hideous Laughter"
 condition = "prone, incapacitated"
 repeat_save = true
+targets = "1"
 level = 1
 school = "enchantment"
 casting_time = "1 action"
@@ -483,12 +480,13 @@ duration = "Concentration, up to 1 minute"
 concentration = true
 classes = ["bard", "wizard"]
 save = "wis"
-description = "A creature of your choice that you can see within range perceives everything as hilariously funny and falls into fits of laughter if this spell affects it. The target must succeed on a Wisdom saving throw or fall prone, becoming incapacitated and unable to stand up for the duration. A creature with an Intelligence score of 4 or less isn't affected. At the end of each of its turns, and each time it takes damage, the target can make another Wisdom saving throw. The target had advantage on the saving throw if it's triggered by damage. On a success, the spell ends."
+description = "A creature of your choice that you can see within range perceives everything as hilariously funny and falls into fits of laughter if this spell affects it. The target must succeed on a Wisdom saving throw or fall prone, becoming incapacitated and unable to stand up for the duration. A creature with an Intelligence score of 4 or less isn't affected. At the end of each of its turns, and each time it takes damage, the target can make another Wisdom saving throw. The target has advantage on the saving throw if it's triggered by damage. On a success, the spell ends."
 
 [[spells]]
 id = "hunters_mark"
 name = "Hunter's Mark"
 mark = "1d6"
+targets = "1"
 level = 1
 school = "divination"
 casting_time = "1 bonus action"
@@ -529,6 +527,7 @@ description = "You write on parchment, paper, or some other suitable writing mat
 [[spells]]
 id = "inflict_wounds"
 name = "Inflict Wounds"
+targets = "1"
 level = 1
 school = "necromancy"
 casting_time = "1 action"
@@ -559,6 +558,7 @@ description = "You touch a creature. The creature's jump distance is tripled unt
 id = "longstrider"
 name = "Longstrider"
 modifiers = [{ target = "speed", op = "add", value = "10" }]
+targets = "1 + (slot - 1)"
 level = 1
 school = "transmutation"
 casting_time = "1 action"
@@ -567,12 +567,13 @@ components = "V, S, M (a pinch of dirt)"
 duration = "1 hour"
 classes = ["bard", "druid", "ranger", "wizard"]
 description = "You touch a creature. The target's speed increases by 10 feet until the spell ends."
-higher_levels = "When you cast this spell using a spell slot of 2nd level or higher, you can target one additional creature for each spell slot above 1st."
+higher_levels = "When you cast this spell using a spell slot of 2nd level or higher, you can target one additional creature for each slot level above 1st."
 
 [[spells]]
 id = "mage_armor"
 name = "Mage Armor"
 modifiers = [{ target = "ac.base", op = "max", value = "13 + dex_mod", condition = "!armored" }]
+targets = "1"
 level = 1
 school = "abjuration"
 casting_time = "1 action"
@@ -585,6 +586,7 @@ description = "You touch a willing creature who isn't wearing armor, and a prote
 [[spells]]
 id = "magic_missile"
 name = "Magic Missile"
+darts = "3 + (slot - 1)"
 level = 1
 school = "evocation"
 casting_time = "1 action"
@@ -592,9 +594,8 @@ range = "120 feet"
 components = "V, S"
 duration = "Instantaneous"
 classes = ["sorcerer", "wizard"]
-damage = "3d4 + 3"
+damage = "1d4 + 1"
 damage_type = "force"
-upcast = "1d4 + 1"
 description = "You create three glowing darts of magical force. Each dart hits a creature of your choice that you can see within range. A dart deals 1d4 + 1 force damage to its target. The darts all strike simultaneously, and you can direct them to hit one creature or several."
 higher_levels = "When you cast this spell using a spell slot of 2nd level or higher, the spell creates one more dart for each slot level above 1st."
 
@@ -623,24 +624,7 @@ duration = "Instantaneous"
 ritual = true
 classes = ["cleric", "druid", "paladin"]
 area = { shape = "sphere", size = 5 }
-description = "All nonmagical food and drink within a 5-foot radius sphere centered on a point of your choice within range is purified and rendered free of poison and disease."
-
-[[spells]]
-id = "ray_of_sickness"
-name = "Ray of Sickness"
-level = 1
-school = "necromancy"
-casting_time = "1 action"
-range = "60 feet"
-components = "V, S"
-duration = "Instantaneous"
-classes = ["sorcerer", "wizard"]
-attack = true
-damage = "2d8"
-damage_type = "poison"
-upcast = "1d8"
-description = "A ray of sickening greenish energy. Ranged spell attack: on a hit, 2d8 poison damage and the target makes a Constitution save or is poisoned until the end of your next turn."
-higher_levels = "+1d8 damage for each slot level above 1st."
+description = "All nonmagical food and drink within a 5-foot-radius sphere centered on a point of your choice within range is purified and rendered free of poison and disease."
 
 [[spells]]
 id = "sanctuary"
@@ -671,6 +655,7 @@ description = "An invisible barrier of magical force appears and protects you. U
 id = "shield_of_faith"
 name = "Shield of Faith"
 modifiers = [{ target = "ac", op = "add", value = "2" }]
+targets = "1"
 level = 1
 school = "abjuration"
 casting_time = "1 bonus action"
@@ -697,6 +682,8 @@ description = "You create the image of an object, a creature, or some other visi
 [[spells]]
 id = "sleep"
 name = "Sleep"
+pool = "5d8"
+condition = "unconscious"
 level = 1
 school = "enchantment"
 casting_time = "1 action"
@@ -704,8 +691,6 @@ range = "90 feet"
 components = "V, S, M (a pinch of fine sand, rose petals or a cricket)"
 duration = "1 minute"
 classes = ["bard", "sorcerer", "wizard"]
-damage = "5d8"
-damage_type = "hit points of creatures put to sleep"
 upcast = "2d8"
 area = { shape = "sphere", size = 20 }
 description = "This spell sends creatures into a magical slumber. Roll 5d8; the total is how many hit points of creatures this spell can affect. Creatures within 20 feet of a point you choose within range are affected in ascending order of their current hit points (ignoring unconscious creatures). Starting with the creature that has the lowest current hit points, each creature affected by this spell falls unconscious until the spell ends, the sleeper takes damage, or someone uses an action to shake or slap the sleeper awake. Subtract each creature's hit points from the total before moving on to the creature with the next lowest hit points. A creature's hit points must be equal to or less than the remaining total for that creature to be affected. Undead and creatures immune to being charmed aren't affected by this spell."
@@ -722,7 +707,7 @@ components = "V, S"
 duration = "10 minutes"
 ritual = true
 classes = ["bard", "druid", "ranger"]
-description = "You gain the ability to comprehend and verbally communicate with beasts for the duration. The knowledge and awareness of many beasts is limited by their intelligence, but at a minimum, beasts can give you information about nearby locations and monsters, including whatever they can perceive or have perceived within the past day. You might be able to persuade a beast to perform a small favor for you, at the DM's discretion."
+description = "You gain the ability to comprehend and verbally communicate with beasts for the duration. The knowledge and awareness of many beasts is limited by their intelligence, but at minimum, beasts can give you information about nearby locations and monsters, including whatever they can perceive or have perceived within the past day. You might be able to persuade a beast to perform a small favor for you, at the GM's discretion."
 
 [[spells]]
 id = "thunderwave"
@@ -754,4 +739,4 @@ components = "V, S, M (a piece of string and a bit of wood)"
 duration = "1 hour"
 ritual = true
 classes = ["bard", "warlock", "wizard"]
-description = "This spell creates an invisible, mindless, shapeless force that performs simple tasks at your command until the spell ends. The servant springs into existence in an unoccupied space on the ground within range. It has AC 10, 1 hit point, and a Strength of 2, and it can't attack. If it drops to 0 hit points, the spell ends. Once on each of your turns as a bonus action, you can mentally command the servant to move up to 15 feet and interact with an object. The servant can perform simple tasks that a human servant could do, such as fetching things, cleaning, mending, folding clothes, lighting fires, serving food, and pouring wind. Once you give the command, the servant performs the task to the best of its ability until it completes the task, then waits for your next command. If you command the servant to perform a task that would move it more than 60 feet away from you, the spell ends."
+description = "This spell creates an invisible, mindless, shapeless force that performs simple tasks at your command until the spell ends. The servant springs into existence in an unoccupied space on the ground within range. It has AC 10, 1 hit point, and a Strength of 2, and it can't attack. If it drops to 0 hit points, the spell ends. Once on each of your turns as a bonus action, you can mentally command the servant to move up to 15 feet and interact with an object. The servant can perform simple tasks that a human servant could do, such as fetching things, cleaning, mending, folding clothes, lighting fires, serving food, and pouring wine. Once you give the command, the servant performs the task to the best of its ability until it completes the task, then waits for your next command. If you command the servant to perform a task that would move it more than 60 feet away from you, the spell ends."

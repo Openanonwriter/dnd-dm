@@ -54,11 +54,104 @@ pub struct AttackOpts {
     /// Lucky: the same attack rolled again. Never from a phone.
     #[serde(skip)]
     pub again: bool,
+    /// What the weapon's magic adds, picked: the number of its strike,
+    /// from 1 (0: none), and the charges for it.
+    #[serde(default)]
+    pub item_strike: u32,
+    #[serde(default)]
+    pub item_charges: u32,
+    /// An attack a feature gives besides those of the Attack action.
+    #[serde(default)]
+    pub how: AttackHow,
+    /// Quivering Palm on an unarmed strike's hit: 3 ki.
+    #[serde(default)]
+    pub quiver: bool,
+    /// Hurl Through Hell on a hit.
+    #[serde(default)]
+    pub hurl: bool,
+    /// A melee attack that takes a creature to 0 hit points knocks it out
+    /// instead of killing it: unconscious and stable.
+    #[serde(default)]
+    pub knock_out: bool,
 }
 
 impl Default for AttackOpts {
     fn default() -> Self {
-        Self { sneak: true, smite: 0, reckless: false, opportunity: 0, stun: false, inspire: false, sure_hit: false, strike: true, open_hand: OpenHand::No, again: false }
+        Self { sneak: true, smite: 0, reckless: false, opportunity: 0, stun: false, inspire: false, sure_hit: false, strike: true, open_hand: OpenHand::No, again: false, item_strike: 0, item_charges: 0, how: AttackHow::Normal, quiver: false, hurl: false, knock_out: false }
+    }
+}
+
+/// An attack a feature gives besides those of the Attack action.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AttackHow {
+    #[default]
+    Normal,
+    /// A frenzied barbarian's melee weapon attack, as a bonus action.
+    Frenzy,
+    /// Retaliation: a melee weapon attack on who just hurt them, with their reaction.
+    Retaliation,
+    /// Giant Killer: on a Large or larger creature within 5 feet that just
+    /// attacked them, with their reaction.
+    GiantKiller,
+    /// Horde Breaker: once a turn, the same weapon on another creature
+    /// within 5 feet of the first.
+    HordeBreaker,
+    /// Volley: the action, a ranged attack on each creature within 10 feet of a point.
+    Volley,
+    /// Whirlwind Attack: the action, a melee attack on each creature within 5 feet.
+    Whirlwind,
+}
+
+impl AttackOpts {
+    /// The attack is sent: what was picked for it alone is picked again
+    /// for the next (a Volley or Whirlwind goes on to its other targets).
+    pub fn riders_spent(&mut self) {
+        self.quiver = false;
+        self.hurl = false;
+        if !matches!(self.how, AttackHow::Volley | AttackHow::Whirlwind) {
+            self.how = AttackHow::Normal;
+        }
+    }
+}
+
+impl AttackHow {
+    pub fn label(self) -> &'static str {
+        match self {
+            AttackHow::Normal => "Attack",
+            AttackHow::Frenzy => "Frenzy (bonus action)",
+            AttackHow::Retaliation => "Retaliation (reaction)",
+            AttackHow::GiantKiller => "Giant Killer (reaction)",
+            AttackHow::HordeBreaker => "Horde Breaker",
+            AttackHow::Volley => "Volley",
+            AttackHow::Whirlwind => "Whirlwind Attack",
+        }
+    }
+
+    /// What it is, for a tooltip.
+    pub fn tip(self) -> &'static str {
+        match self {
+            AttackHow::Normal => "One of the attacks of the Attack action",
+            AttackHow::Frenzy => "In a frenzy: one melee weapon attack as a bonus action on each of your turns",
+            AttackHow::Retaliation => "Your reaction: a melee weapon attack on a creature within 5 feet that just damaged you",
+            AttackHow::GiantKiller => "Your reaction: an attack on a Large or larger creature within 5 feet that just attacked you",
+            AttackHow::HordeBreaker => "Once a turn: the same weapon on another creature within 5 feet of the one you just attacked",
+            AttackHow::Volley => "Your action: a ranged attack on each creature within 10 feet of a point. Attack each target in turn",
+            AttackHow::Whirlwind => "Your action: a melee attack on each creature within 5 feet of you. Attack each target in turn",
+        }
+    }
+
+    /// The feature that gives it.
+    pub fn feature(self) -> &'static str {
+        match self {
+            AttackHow::Normal => "",
+            AttackHow::Frenzy => "Frenzy",
+            AttackHow::Retaliation => "Retaliation",
+            AttackHow::GiantKiller => "Giant Killer",
+            AttackHow::HordeBreaker => "Horde Breaker",
+            AttackHow::Volley => "Volley",
+            AttackHow::Whirlwind => "Whirlwind Attack",
+        }
     }
 }
 
@@ -82,12 +175,15 @@ pub enum OpenHand {
 /// What rides on one attack besides its damage: the critical range, more
 /// dice on a critical hit, Sneak Attack if it applies.
 #[derive(Debug, Clone, Default)]
-struct Riders {
+pub(crate) struct Riders {
     crit_range: u32,
     crit_extra: u32,
     sneak: Option<crate::sheet::ExtraDamage>,
     /// Stroke of Luck: a hit without a roll.
     sure_hit: bool,
+    /// A bonus kept for a roll that would miss without it, and what it is
+    /// (Foe Slayer): spent on the roll, it isn't added to the damage.
+    rescue: (i32, String),
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -113,6 +209,21 @@ pub struct Defended {
 
 /// Whether a character's resistance with a "when" holds: `None` when the
 /// table can't tell ("while holding it" it can; "Starry Form" it can't).
+/// "7 (2d6) piercing damage, or 3 (1d6) piercing damage if the swarm has half
+/// of its hit points or fewer": the lesser dice.
+fn swarm_damage(text: &str) -> Option<String> {
+    let low = text.to_lowercase();
+    let end = low.find("if the swarm has half")?;
+    let part = &low[low[..end].rfind(", or ")?..end];
+    let (open, close) = (part.find('(')?, part.find(')')?);
+    Some(part[open + 1..close].trim().to_string())
+}
+
+/// Where a Mystic Arcanum spell's one casting is counted, in a character's `uses`.
+pub fn arcanum_key(spell: &str) -> String {
+    format!("Mystic Arcanum: {spell}")
+}
+
 pub fn defense_holds(when: &str, magical: bool, raging: bool) -> Option<bool> {
     let mut all = true;
     for part in when.split(',').map(|p| p.trim().to_lowercase()).filter(|p| !p.is_empty()) {
@@ -218,6 +329,8 @@ pub(crate) struct ItemPay {
     pub ability_mod: i32,
     /// An invocation's spell cast at will: no slot.
     pub free: bool,
+    /// The feature whose use pays for it instead of a slot (Infernal Legacy).
+    pub granted: Option<crate::class_options::GrantedCast>,
     /// A feature used, not a spell cast (see [`crate::feature_effects`]):
     /// no slot, and none of the caster's spellcasting features apply.
     pub feature: bool,
@@ -247,6 +360,12 @@ struct Caster {
     feature: bool,
     /// Empowered Spell: damage dice the player may roll again.
     empower: i32,
+    /// The shape each target takes, for a spell that gives one.
+    shapes: Vec<String>,
+    /// Added to its damage, and to its healing (a sidekick's features).
+    more: (i32, i32),
+    /// Overchannel: the damage dice at their highest.
+    max_damage: bool,
 }
 
 /// What came of a spell.
@@ -268,14 +387,44 @@ pub fn spell_reach(spell: &Spell, percent: u32) -> Reach {
     if from_self {
         if let (true, Some(a)) = (r.self_only, &spell.area) {
             r = Reach { normal: a.size, long: a.size, ..Default::default() };
+        } else if r.self_only && (spell.attack || !spell.save.trim().is_empty()) {
+            // it stays on the caster and is used on someone: "within 60
+            // feet of you", or a touch (Vampiric Touch)
+            let d = spell.description.to_lowercase();
+            let feet = d.find("within ").and_then(|i| d[i + 7..].split(' ').next().and_then(|n| n.parse::<u32>().ok()).filter(|_| d[i..].starts_with("within ") && d[i..].contains("feet")));
+            r = match feet {
+                Some(n) => Reach { normal: n, long: n, ..Default::default() },
+                None => Reach { melee: 5, ..Default::default() },
+            };
         }
         return r;
+
     }
     r = r.scaled(if percent == 0 { 100 } else { percent });
     match &spell.area {
         Some(a) => r.widened(a.size),
         None => r,
     }
+}
+
+/// A count a spell gives as a formula of its slot ("1 + (slot - 2)") or of
+/// its caster's level (`cantrip`: 1, then 2, 3 and 4 at levels 5, 11 and 17).
+pub fn spell_count(formula: &str, spell: &Spell, slot: u32, level: u32) -> Option<u32> {
+    if formula.trim().is_empty() {
+        return None;
+    }
+    let mut env = Env::new();
+    env.set("slot", slot.max(spell.level) as f64);
+    env.set("level", level as f64);
+    env.set("cantrip", cantrip_dice(level) as f64);
+    expr::eval_int(formula, &env).ok().map(|n| n.max(1) as u32)
+}
+
+/// Whether a spell does anything to this kind of creature ("" is a character: a humanoid).
+pub fn spell_affects(spell: &Spell, kind: &str) -> bool {
+    let kind = if kind.trim().is_empty() { "humanoid" } else { kind };
+    let is = |k: &String| kind.to_lowercase().contains(&k.to_lowercase());
+    (spell.only.is_empty() || spell.only.iter().any(is)) && !spell.except.iter().any(is)
 }
 
 /// Bring a dead (or dying) character back with `hp` hit points.
@@ -355,7 +504,8 @@ pub fn spells_available(lib: &Library, ch: &Character, sheet: &Sheet) -> Vec<Str
     }
     let top = sheet.spellcasting.iter().map(|b| b.max_spell_level).max();
     for id in &sheet.spells_granted {
-        let ok = lib.spells.get(id).map(|s| !s.hidden && (s.level == 0 || top.map(|t| s.level <= t).unwrap_or(true))).unwrap_or(false);
+        // one a feature casts with its own uses is theirs whatever slots they have
+        let ok = lib.spells.get(id).map(|s| !s.hidden && (s.level == 0 || top.map(|t| s.level <= t).unwrap_or(true) || !crate::class_options::granted_casts(sheet, s).is_empty())).unwrap_or(false);
         if ok && !v.contains(id) {
             v.push(id.clone());
         }
@@ -419,6 +569,19 @@ pub fn choose_spells(lib: &Library, ch: &mut Character, wanted: &[String], add_o
 impl World {
     pub(crate) fn d20_mode(&mut self, mode: RollMode) -> (i32, String) {
         self.d20(mode)
+    }
+
+    /// Dice that are this one's: a monster's are the app's to roll, even in
+    /// the middle of a player's own.
+    pub(crate) fn dice_of<R>(&mut self, cid: &str, roll: impl FnOnce(&mut World) -> R) -> R {
+        let theirs = self.rng.player().is_none_or(|who| self.pc_of(cid).is_some() || self.run_by(cid).as_deref() == Some(who));
+        if theirs {
+            return roll(self);
+        }
+        let held = self.rng.set_aside();
+        let out = roll(self);
+        self.rng.take_up(held);
+        out
     }
 
     pub(crate) fn d20(&mut self, mode: RollMode) -> (i32, String) {
@@ -494,31 +657,90 @@ impl World {
     /// [`Self::deal_damage`], saying whether the damage is magical (a
     /// spell's): resistance to nonmagical damage doesn't count against it.
     pub fn deal_damage_as(&mut self, target: &str, amount: i32, damage_type: &str, magical: bool) -> (i32, String) {
-        let Some(c) = self.campaign.encounter.find(target).cloned() else { return (0, String::new()) };
-        let dt = damage_type.trim().to_lowercase();
-        let mut amount = amount.max(0);
+        // "fire and radiant": half of each, so each meets its own resistance
+        let kinds: Vec<&str> = damage_type.split(" and ").map(str::trim).filter(|k| !k.is_empty()).collect();
+        if kinds.len() == 2 {
+            let parts = [(amount - amount / 2, kinds[0].to_string()), (amount / 2, kinds[1].to_string())];
+            let (lost, notes, after) = self.deal_hit(target, &parts, magical);
+            let said: Vec<String> = notes.iter().zip(&parts).filter(|(n, _)| !n.is_empty()).map(|(n, p)| format!(" ({} {}:{})", p.0, p.1, n.trim_start_matches(" (").trim_end_matches(')')).replace(":", ": ")).collect();
+            return (lost, said.concat() + &after);
+        }
+        let (lost, notes, after) = self.deal_hit(target, &[(amount, damage_type.to_string())], magical);
+        (lost, notes.concat() + &after)
+
+    }
+
+    /// One hit of several kinds of damage ("piercing plus fire"): each kind
+    /// meets the target's resistances, then all of it lands at once, so it
+    /// is one concentration save and one drop to 0. Returns the hit points
+    /// lost, a note for each kind, and what came of the hit.
+    pub(crate) fn deal_hit(&mut self, target: &str, parts: &[(i32, String)], magical: bool) -> (i32, Vec<String>, String) {
+        self.deal_hit_as(target, parts, magical, false)
+    }
+
+    /// Damage already weighed against what the target resists.
+    pub fn settled_damage(&mut self, target: &str, amount: i32, damage_type: &str) -> (i32, String) {
+        let (lost, _, after) = self.deal_hit_as(target, &[(amount, damage_type.to_string())], true, true);
+        (lost, after)
+    }
+
+    fn deal_hit_as(&mut self, target: &str, parts: &[(i32, String)], magical: bool, settled: bool) -> (i32, Vec<String>, String) {
+        let Some(c) = self.campaign.encounter.find(target).cloned() else { return (0, vec![String::new(); parts.len()], String::new()) };
+        let mut kinds: Vec<(i32, String)> = Vec::new();
+        let mut notes = Vec::new();
+        // oil on them: 5 more fire damage the first time fire hurts
+        let oil = self.oiled(target).filter(|_| parts.iter().any(|(n, t)| *n > 0 && t.trim().eq_ignore_ascii_case("fire")));
+        if let Some(id) = oil {
+            self.end_effect_quietly(id);
+            self.campaign.say("", format!("the oil on {} catches: 5 more fire damage", c.name), "turn");
+        }
+        let mut burned = oil.is_none();
+        for (n, damage_type) in parts {
+            let dt = damage_type.trim().to_lowercase();
+            let mut amount = (*n).max(0);
+            if !burned && dt == "fire" && amount > 0 {
+                amount += 5;
+                burned = true;
+            }
+            let mut note = String::new();
+            let d = if settled { Defended::default() } else { self.defenses(&c, &dt, magical) };
+            if d.immune {
+                amount = 0;
+                note = " (immune)".into();
+            } else if d.resists && d.vulnerable {
+                // resistance first, then vulnerability: 25 is halved to 12, then doubled to 24
+                amount = amount / 2 * 2;
+                note = " (resisted, then vulnerable: halved, then doubled)".into();
+            } else if d.resists {
+                amount /= 2;
+                note = " (resisted, halved)".into();
+            } else if d.vulnerable {
+                amount *= 2;
+                note = " (vulnerable, doubled)".into();
+            }
+            if !d.maybe.is_empty() && amount > 0 {
+                note.push_str(&format!(" · the DM decides whether it resists: {}", d.maybe.join(", ")));
+            }
+            notes.push(note);
+            kinds.push((amount, dt));
+        }
+        let mut amount: i32 = kinds.iter().map(|k| k.0).sum();
+        // what it was hurt by; radiant counts if any of the hit was
+        let hurt: Vec<String> = kinds.into_iter().filter(|k| k.0 > 0).map(|k| k.1).collect();
+        let dt = hurt.iter().find(|k| *k == "radiant").or(hurt.first()).cloned().unwrap_or_default();
+        // someone tethered to it may take half of this in its place
+        if amount > 0 && c.hp > 0 && !settled {
+            if let Some(line) = self.cord_takes(target, amount, &dt) {
+                return (0, notes, line);
+            }
+        }
         let mut note = String::new();
-        let d = self.defenses(&c, &dt, magical);
-        if d.immune {
-            amount = 0;
-            note = " (immune)".into();
-        } else if d.resists && d.vulnerable {
-            note = " (resisted and vulnerable: cancel out)".into();
-        } else if d.resists {
-            amount /= 2;
-            note = " (resisted, halved)".into();
-        } else if d.vulnerable {
-            amount *= 2;
-            note = " (vulnerable, doubled)".into();
-        }
-        if !d.maybe.is_empty() && amount > 0 {
-            note.push_str(&format!(" · the DM decides whether it resists: {}", d.maybe.join(", ")));
-        }
         let mut lost = 0;
         let mut down = false;
         let mut over = 0;
+        let mut was_up = true;
         if let Some(cm) = self.campaign.encounter.find_mut(target) {
-            let was_up = cm.hp > 0;
+            was_up = cm.hp > 0;
             if cm.superficial(amount) {
                 note.push_str(&format!(" (under its damage threshold {}: no damage)", cm.damage_threshold));
             }
@@ -545,6 +767,14 @@ impl World {
                 }
             }
         }
+        // the same for a creature a spell gave another shape
+        if down && c.was.is_some() {
+            if let Some(l) = self.creature_shape_breaks(target, over.max(0)) {
+                note.push_str(&l);
+                c = self.campaign.encounter.find(target).cloned().unwrap_or(c);
+                down = c.hp <= 0;
+            }
+        }
         // Relentless Endurance: down to 1 hit point instead, once a long rest
         if let (true, CombatantKind::Pc { id }) = (down, &c.kind) {
             let outright = amount - c.hp.max(0) >= c.hp_max;
@@ -568,8 +798,8 @@ impl World {
             note.push_str(&line);
             down = self.campaign.encounter.find(target).is_some_and(|x| x.hp <= 0);
         }
-        if taken > 0 {
-            self.note_hurt(target, &dt);
+        for k in hurt.iter().filter(|_| taken > 0) {
+            self.note_hurt(target, k);
         }
         if taken > 0 {
             self.hurt_ends(target);
@@ -586,6 +816,10 @@ impl World {
                 ch.conditions.retain(|c| c != "stable");
             }
         }
+        // hurt: a rage goes on
+        if amount > 0 {
+            self.rage_fed(target);
+        }
         if down {
             // a character at 0 hit points falls unconscious, and prone
             if let CombatantKind::Pc { id } = &c.kind {
@@ -598,7 +832,47 @@ impl World {
                     }
                 }
             }
+            self.sidekick_falls(target);
             note.push_str(&format!(" · {} is down!", c.name));
+            // (Relentless Rage may keep them up: then it ends with their turn if they stay down)
+            if let CombatantKind::Pc { id } = &c.kind {
+                if !self.pc_has(id, "Relentless Rage") {
+                    self.end_rage(id, "unconscious");
+                }
+            }
+        }
+        // a character hurt at 0 hit points fails a death save (two on a
+        // critical hit); damage that goes past 0 by their hit point maximum
+        // or more kills outright
+        if let (CombatantKind::Pc { id }, true) = (&c.kind, amount > 0 && (down || !was_up)) {
+            let past = amount - c.temp_hp.max(0) - c.hp.max(0);
+            let outright = c.hp_max > 0 && past >= c.hp_max;
+            let hide = self.hides_death_saves(id);
+            let fails = if self.crit_now { 2 } else { 1 };
+            let mut died = false;
+            if let Some(ch) = self.campaign.character_mut(id).filter(|ch| !ch.is_dead()) {
+                if outright {
+                    ch.death_saves.failures = 3;
+                    died = true;
+                    note.push_str(&format!(" · {past} damage past 0, their hit point maximum or more: {} dies outright", c.name));
+                } else if !was_up {
+                    ch.death_saves.failures = (ch.death_saves.failures + fails).min(3);
+                    died = ch.death_saves.failures >= 3;
+                    if !hide {
+                        let n = ch.death_saves.failures;
+                        note.push_str(&match (died, fails) {
+                            (true, _) => format!(" · hurt at 0 hit points: a failed death save, the third. {} dies.", c.name),
+                            (false, 2) => format!(" · a critical hit at 0 hit points: two failed death saves ({n} of 3)"),
+                            _ => format!(" · hurt at 0 hit points: a failed death save ({n} of 3)"),
+                        });
+                    }
+                }
+            }
+            if died {
+                let id = id.clone();
+                self.sync_combatant_from_pc(&id);
+                self.play_death_scene(&id, Moment::Dead);
+            }
         }
         // concentration: a save for each hit
         if let Some(n) = self.check_concentration(target, taken) {
@@ -608,7 +882,7 @@ impl World {
         if self.check_massive_damage(target, amount).is_some() {
             note.push_str(" · massive damage: it owes a save");
         }
-        (lost, note)
+        (lost, notes, note)
     }
 
     /// Give hit points back to a combatant (never above its maximum).
@@ -620,6 +894,15 @@ impl World {
                 return 0;
             }
         }
+        if self.sidekick_id(target).is_some_and(|n| self.sidekick_dead(n)) {
+            return 0;
+        }
+        if amount > 0 {
+            if let Some(why) = self.cant_heal(target, true) {
+                self.campaign.log(format!("{} can't regain hit points ({why})", self.who_is(target)));
+                return 0;
+            }
+        }
         if let Some(cm) = self.campaign.encounter.find_mut(target) {
             let before = cm.hp;
             cm.hp = (cm.hp + amount.max(0)).min(cm.hp_max.max(cm.hp));
@@ -627,6 +910,9 @@ impl World {
         }
         let woke = got > 0 && self.campaign.encounter.find(target).is_some_and(|c| c.hp == got);
         self.sync_pc_from_combatant(target);
+        if woke {
+            self.sidekick_wakes(target);
+        }
         if let Some(CombatantKind::Pc { id }) = self.campaign.encounter.find(target).map(|c| c.kind.clone()) {
             if got > 0 {
                 if let Some(ch) = self.campaign.character_mut(&id) {
@@ -661,15 +947,27 @@ impl World {
         if pc.as_deref().is_some_and(|id| self.pc_immune_to(id, &cond).is_some()) {
             return false;
         }
+        let fell = cond == "prone" && !c.conditions.iter().any(|x| x == "prone");
         if let Some(c) = self.campaign.encounter.find_mut(combatant) {
             if !c.conditions.contains(&cond) {
                 c.conditions.push(cond.clone());
             }
+            // falling unconscious, a creature drops prone
+            if cond == "unconscious" && !c.conditions.iter().any(|x| x == "prone") {
+                c.conditions.push("prone".into());
+            }
         }
         if let Some(ch) = pc.and_then(|id| self.campaign.character_mut(&id)) {
+            if cond == "unconscious" && !ch.conditions.iter().any(|x| x == "prone") {
+                ch.conditions.push("prone".into());
+            }
             if !ch.conditions.contains(&cond) {
                 ch.conditions.push(cond);
             }
+        }
+        // a mount that goes down, a rider knocked over
+        if fell {
+            self.went_prone(combatant);
         }
         true
     }
@@ -686,18 +984,36 @@ impl World {
             CombatantKind::Creature { template } => {
                 if let Some(cr) = self.library.creatures.get(template) {
                     // "bludgeoning, piercing, and slashing from nonmagical attacks"
+                    let metal = self.metal_now.as_str();
                     let has = |list: &Vec<String>| list.iter().any(|x| {
-                        let x = x.trim().to_lowercase();
-                        x == dt || (x.contains(dt) && (!x.contains("nonmagical") || !magical))
+                        let x = x.trim().to_lowercase().replace("non magical", "nonmagical");
+                        // "damage from spells" (an archmage)
+                        if x == "damage from spells" {
+                            return magical && metal.is_empty() && self.spell_now;
+                        }
+                        // "piercing from magic weapons wielded by good creatures" (a rakshasa)
+                        if x.contains("from magic weapons") {
+                            return x.contains(dt) && magical && !self.spell_now && (self.good_now || !x.contains("good creatures"));
+                        }
+                        // a silvered or adamantine weapon gets past what names it
+                        let past = (!metal.is_empty() && x.contains(metal.trim_end_matches("ed"))) || (metal == "silvered" && x.contains("nonsilver"));
+                        x == dt || (x.contains(dt) && (!x.contains("nonmagical") || !magical) && !past)
                     });
                     d.immune = has(&cr.damage_immunities);
                     d.resists = has(&cr.damage_resistances);
                     d.vulnerable = has(&cr.damage_vulnerabilities);
+                    match self.shadow_resists(c, dt) {
+                        Some(true) => d.resists = true,
+                        Some(false) => {}
+                        None => d.maybe.push("resistance in dim light or darkness".into()),
+                    }
                 }
             }
             CombatantKind::Pc { id } => {
                 let raging = c.conditions.iter().chain(self.campaign.character(id).map(|ch| ch.conditions.iter()).into_iter().flatten()).any(|x| x == "raging");
                 if let Some(s) = self.sheet(id) {
+                    // in heavy armor a rage gives nothing
+                    let raging = raging && s.env.get("armor_heavy").copied().unwrap_or(0.0) == 0.0;
                     for x in s.defenses.iter().filter(|x| x.damage == dt || x.damage == "all" || (x.damage == "spells" && magical)) {
                         match defense_holds(&x.when, magical, raging) {
                             Some(true) => match x.kind.as_str() {
@@ -714,6 +1030,8 @@ impl World {
             CombatantKind::Custom => {}
         }
         d.resists |= petrified;
+        d.vulnerable |= self.weak_to(&c.id, dt);
+        self.rule_defenses(c, dt, &mut d);
         d
     }
 
@@ -747,13 +1065,19 @@ impl World {
                 return 0;
             }
         }
+        // exhaustion 5: speed 0
+        if let CombatantKind::Pc { id } = &c.kind {
+            if self.campaign.character(id).is_some_and(|ch| ch.exhaustion >= 5) {
+                return 0;
+            }
+        }
         match &c.kind {
             // a sheet with no species yet has no speed: walk like anyone else
-            CombatantKind::Pc { id } => self.homebrew_speed(cid, self.sheet(id).map(|s| s.speed.max(0) as u32).filter(|s| *s > 0).unwrap_or(30)),
+            CombatantKind::Pc { id } => self.homebrew_speed(cid, self.sheet(id).map(|s| s.speeds.get(c.move_mode.as_str()).copied().filter(|v| *v > 0 && !c.move_mode.is_empty()).unwrap_or(s.speed).max(0) as u32).filter(|s| *s > 0).unwrap_or(30)),
             // a creature that only flies or swims moves at its best speed
             CombatantKind::Creature { template } => {
-                let base = self.library.creatures.get(template).and_then(|cr| cr.speed.get("walk").copied().filter(|s| *s > 0).or(cr.speed.values().copied().max())).filter(|s| *s > 0).unwrap_or(30);
-                self.homebrew_speed(cid, self.creature_speed(c, base))
+                let base = self.library.creatures.get(template).and_then(|cr| cr.speed.get(c.move_mode.as_str()).copied().filter(|s| *s > 0 && !c.move_mode.is_empty()).or(cr.speed.get("walk").copied().filter(|s| *s > 0).or(cr.speed.values().copied().max()))).filter(|s| *s > 0).unwrap_or(30);
+                self.homebrew_speed(cid, self.creature_speed(c, self.form_speed(c).unwrap_or(base)))
             }
             CombatantKind::Custom => 30,
         }
@@ -770,7 +1094,7 @@ impl World {
         if c.surprised {
             return Some(0);
         }
-        Some((self.speed_of(cid) * if c.dashed { 2 } else { 1 }).saturating_sub(c.moved))
+        Some((self.speed_of(cid) * if !c.dashed { 1 } else if c.struck.iter().any(|s| s == crate::sidekick_play::DASHED_TWICE) { 3 } else { 2 }).saturating_sub(c.moved))
     }
 
     /// A player walks their own token: on their turn in a fight, as far as
@@ -778,6 +1102,11 @@ impl World {
     pub fn player_walk(&mut self, cid: &str, to: crate::grid::Pos) -> Result<u32, String> {
         if !self.campaign.settings.players_move_tokens {
             return Err("the DM moves the tokens in this game".into());
+        }
+        // mounted: their mount carries them
+        let riding = self.campaign.encounter.find(cid).map(|c| c.riding.clone()).unwrap_or_default();
+        if !riding.is_empty() {
+            return self.ride(cid, &riding, to);
         }
         let fps = self.campaign.map.feet_per_square.max(1);
         let in_fight = self.campaign.encounter.active;
@@ -800,6 +1129,17 @@ impl World {
         if budget < fps {
             return Err(if self.speed_of(cid) == 0 { "you cannot move right now".to_string() } else { "no movement left this turn (Dash gives more)".to_string() });
         }
+        // a jump: no farther than they can leap
+        let jumping = self.campaign.encounter.find(cid).is_some_and(|c| c.move_mode == "jump");
+        let budget = if jumping {
+            let leap = self.jump_feet(cid);
+            if leap < fps {
+                return Err(format!("you can jump only {leap} ft: not a whole square (a 10-foot run first doubles it)"));
+            }
+            budget.min(leap)
+        } else {
+            budget
+        };
         // crawling, or dragging someone held: each foot costs more
         let cost = self.move_cost(cid);
         let feet = self.move_token(cid, to, true, budget / fps / cost).map_err(|e| if in_fight && e.contains("cannot get there") { format!("too far or blocked: you have {budget} ft of movement left") } else { e })?;
@@ -807,6 +1147,9 @@ impl World {
             if let Some(c) = self.campaign.encounter.find_mut(cid) {
                 c.moved += feet * cost;
             }
+        }
+        if jumping {
+            self.landed(cid);
         }
         Ok(feet)
     }
@@ -818,30 +1161,47 @@ impl World {
             return Err("it is not your turn".into());
         }
         self.can_act(&cid)?;
+        let cost = self.budget_either(&cid, character_id)?;
+        let counted = self.counts_actions(&cid);
         let c = self.campaign.encounter.find_mut(&cid).unwrap();
         if c.dashed {
-            return Err("you already dashed this turn".into());
+            // a second Dash with what is left (a rogue's Cunning Action): three times the speed
+            if !counted || c.struck.iter().any(|s| s == crate::sidekick_play::DASHED_TWICE) {
+                return Err("you already dashed this turn".into());
+            }
+            c.struck.push(crate::sidekick_play::DASHED_TWICE.into());
         }
         c.dashed = true;
+        self.budget_spend(&cid, cost);
+        let c = self.campaign.encounter.find_mut(&cid).unwrap();
         let name = c.name.clone();
         self.campaign.say(&name, "dashes", "turn");
         self.touch();
         Ok(())
     }
 
-    fn fresh_turn(&mut self) {
+    pub(crate) fn fresh_turn(&mut self) {
         // a chance at an opportunity attack lapses with the turn
         self.campaign.encounter.opportunities.clear();
         // and so does a reaction to a hit
         self.campaign.encounter.last_attack = None;
         for c in &mut self.campaign.encounter.combatants {
             c.last_hit = None;
+            // once a turn, anyone's turn: an opportunity attack may sneak again
+            c.sneak_used = false;
+            // Multiattack Defense counts the hits of one turn
+            c.struck_by.clear();
         }
         let turn = self.campaign.encounter.turn;
         if let Some(c) = self.campaign.encounter.combatants.get_mut(turn) {
             c.moved = 0;
             c.dashed = false;
-            c.sneak_used = false;
+            c.action_used = false;
+            c.bonus_used = false;
+            c.cast_bonus = false;
+            c.cast_other = false;
+            c.readied = false;
+            c.death_saved = false;
             c.attacks_made = 0;
             // surprised: no reaction until this turn ends
             c.reaction_used = c.surprised;
@@ -851,6 +1211,13 @@ impl World {
             c.missed = None;
             c.rolled_one = false;
             c.struck.clear();
+            c.horde_used = false;
+            c.fired.clear();
+            c.sweep.clear();
+            c.swept.clear();
+            c.last_target.clear();
+            c.attacked_by.clear();
+            c.missed_by = None;
             // Dodge lasts until the start of their next turn
             c.conditions.retain(|x| x != "dodging");
             // Reckless Attack lasts until the start of their next turn
@@ -868,15 +1235,23 @@ impl World {
         }
         // Survivor: hit points back at the start of a champion's turn
         if let Some(id) = self.campaign.encounter.combatants.get(turn).map(|c| c.id.clone()) {
+            self.helps_end(&id);
             self.survivor(&id);
             self.regenerate(&id);
+            self.swallow_turn_start(&id);
+            self.recharge_rolls(&id);
+            self.lair_begins(&id);
+            self.hardens(&id);
             self.condition_turn_start(&id);
             if let Some(c) = self.campaign.encounter.find_mut(&id) {
                 c.legendary_offer = None;
             }
+            self.holy_nimbus_turn(&id);
+            self.rules_turn_start(&id);
             self.turn_triggers(&id, "turn_start");
             // a spell area that acts at the start of a turn (Moonbeam)
             self.areas_at_turn(&id, true);
+            self.summon_rounds(&id);
         }
     }
 
@@ -888,6 +1263,7 @@ impl World {
     /// conditions count.
     pub fn engage(&self, attacker: &str, target: &str, reach: &Reach, what: &str, is_attack: bool, mode: RollMode) -> Result<(RollMode, String, bool), String> {
         self.can_act(attacker)?;
+        self.apart(attacker, target)?;
         let e = &self.campaign.encounter;
         let (Some(a), Some(t)) = (e.find(attacker), e.find(target)) else { return Ok((mode, String::new(), false)) };
         let rules = &self.library.rules;
@@ -902,6 +1278,8 @@ impl World {
                 return Err(format!("{what} only affects {}", a.name));
             }
             match reach.judge(d.max(0) as u32) {
+                // a touch spell the familiar delivers
+                None if self.touch_bearer(attacker, target, if what == "spell attack" && reach.normal == 0 { "" } else { what }).is_some() => melee = true,
                 None => return Err(format!("{} is {d} ft away; {what} reaches {}", t.name, reach.describe())),
                 Some(InRange::Melee) => melee = true,
                 Some(InRange::Ranged) => melee = false,
@@ -923,9 +1301,9 @@ impl World {
                 }
             }
             if is_attack && !melee {
-                let pc = |c: &Combatant| matches!(c.kind, CombatantKind::Pc { .. });
+                let pc = |c: &Combatant| c.with_party();
                 let crowded = e.combatants.iter().any(|o| {
-                    o.id != a.id && o.hp > 0 && o.visible && pc(o) != pc(a) && !has(o, "incapacitated") && !has(o, "unconscious") && crate::grid::combatant_distance_ft(a, o, rules, rule).map(|x| x <= 5).unwrap_or(false)
+                    o.id != a.id && o.hp > 0 && o.visible && pc(o) != pc(a) && !["incapacitated", "unconscious", "paralyzed", "stunned", "petrified", "blinded"].iter().any(|k| has(o, k)) && crate::grid::combatant_distance_ft(a, o, rules, rule).map(|x| x <= 5).unwrap_or(false)
                 });
                 if crowded {
                     dis.push("an enemy within 5 ft".into());
@@ -936,7 +1314,8 @@ impl World {
         if is_attack && !own {
             let close = dist.map(|d| d <= 5).unwrap_or(melee);
             for k in ["blinded", "poisoned", "frightened", "restrained", "prone"] {
-                if has(a, k) {
+                // (frightened: only while what frightens it is in its sight)
+                if has(a, k) && !(k == "blinded" && self.senses_past(a, t, k)) && !(k == "frightened" && !self.fear_in_sight(attacker)) {
                     dis.push(k.to_string());
                 }
             }
@@ -945,26 +1324,37 @@ impl World {
                 dis.push(format!("exhaustion {ex}"));
             }
             // Faerie Fire: an outlined creature can't hide in plain sight
-            if has(a, "invisible") && !has(a, "outlined") {
+            if has(a, "invisible") && !has(a, "outlined") && !self.senses_past(t, a, "invisible") {
                 adv.push("unseen attacker".into());
             } else if a.hidden_from.iter().any(|x| x == target) {
                 adv.push("attacker hidden".into());
+            } else if let Some(why) = self.dimmed_between(t, a).filter(|_| !has(t, "blinded")) {
+                adv.push(format!("attacker unseen: {why}"));
             }
             for k in ["blinded", "paralyzed", "petrified", "restrained", "stunned", "unconscious"] {
-                if has(t, k) {
+                if has(t, k) && !(k == "blinded" && self.senses_past(t, a, k)) {
                     adv.push(format!("target {k}"));
                 }
             }
             if has(t, "reckless") {
                 adv.push("target attacking recklessly".into());
             }
-            if has(t, "invisible") && !has(t, "outlined") {
+            if has(t, "invisible") && !has(t, "outlined") && !self.senses_past(a, t, "invisible") {
                 dis.push("target invisible".into());
             } else if t.hidden_from.iter().any(|x| x == attacker) {
                 dis.push("target hidden".into());
+            } else if let Some(why) = self.dimmed_between(a, t).filter(|_| !has(a, "blinded")) {
+                dis.push(format!("target unseen: {why}"));
             }
             if has(t, "outlined") {
                 adv.push("target outlined".into());
+            }
+            // someone's Help, and a sidekick's in the way of the attack
+            if let Some((who, _)) = self.help_against(a, t).filter(|_| is_attack) {
+                adv.push(format!("help from {who}"));
+            }
+            if let Some((_, who)) = self.guard_against(a, t).filter(|_| is_attack && dis.is_empty() && mode != RollMode::Disadvantage) {
+                dis.push(format!("{who} defends"));
             }
             // the flanking rule, when the campaign uses it
             if melee && self.flank_gives(attacker, target).0 {
@@ -981,8 +1371,16 @@ impl World {
             if self.sunlit(attacker) {
                 dis.push("Sunlight Sensitivity".into());
             }
+            // class features: Feral Senses, Purity of Spirit, Escape the Horde
+            self.feature_modes(a, t, &mut adv, &mut dis);
+            // squeezing, a gaze looked away from, a fight underwater
+            self.rule_modes(a, t, what, melee, dist, reach, &mut adv, &mut dis)?;
+            // the Protection fighting style of a shield-bearer beside the target
+            if let Some((_, who)) = self.protector(a, t).filter(|_| dis.is_empty() && mode != RollMode::Disadvantage) {
+                dis.push(format!("{who} protects"));
+            }
             // Dodge: if it can see the attacker, and can move and act
-            let unseen = (has(a, "invisible") && !has(a, "outlined")) || has(t, "blinded") || a.hidden_from.iter().any(|x| x == target);
+            let unseen = self.cant_see_at(t, a).is_some();
             if has(t, "dodging") && !unseen && !["incapacitated", "paralyzed", "petrified", "stunned", "unconscious", "grappled", "restrained"].iter().any(|k| has(t, k)) {
                 dis.push("target dodging".into());
             }
@@ -1025,10 +1423,11 @@ impl World {
     /// with dice features add to the attack roll
     /// (`attack_dice`) and to its damage, each of its own type (`extra`).
     #[allow(clippy::too_many_arguments)]
-    fn resolve_attack_with(&mut self, attacker: Option<&str>, reach: &Reach, what: &str, bonus: i32, attack_dice: &str, damage: &str, damage_type: &str, extra: &[crate::sheet::ExtraDamage], magical: bool, more: &Riders, target: &str, mode: RollMode, env: &Env, apply: bool) -> Result<(ActionResult, bool, bool), String> {
+    pub(crate) fn resolve_attack_with(&mut self, attacker: Option<&str>, reach: &Reach, what: &str, bonus: i32, attack_dice: &str, damage: &str, damage_type: &str, extra: &[crate::sheet::ExtraDamage], magical: bool, more: &Riders, target: &str, mode: RollMode, env: &Env, apply: bool) -> Result<(ActionResult, bool, bool), String> {
         // charmed: not against the charmer
         if let Some(a) = attacker {
             self.charm_allows(a, target)?;
+            self.swallow_allows(a, target)?;
         }
         let r = self.resolve_attack_inner(attacker, reach, what, bonus, attack_dice, damage, damage_type, extra, magical, more, target, mode, env, apply)?;
         // an attack gives away where a hidden attacker is
@@ -1045,10 +1444,17 @@ impl World {
         let attack_dice = &crate::spell_effects::join_dice(&[attack_dice.to_string(), spelled]);
         let mut extra = extra.to_vec();
         if let Some(c) = attacker.and_then(|a| self.campaign.encounter.find(a)).filter(|c| !matches!(c.kind, CombatantKind::Pc { .. })) {
-            let d = crate::spell_effects::creature_dice(c, &["damage.all", if reach.melee > 0 { "damage.melee" } else { "damage.ranged" }]);
-            if !d.is_empty() {
-                extra.push(crate::sheet::ExtraDamage { dice: d, damage_type: String::new(), source: "spells".into() });
-            }
+            extra.extend(crate::spell_effects::creature_damage(c, &["damage.all", if reach.melee > 0 { "damage.melee" } else { "damage.ranged" }]));
+        }
+        // Help against the target, spent on this attack; and a sidekick's reaction
+        let pair = attacker.and_then(|a| Some((self.campaign.encounter.find(a)?.clone(), self.campaign.encounter.find(target)?.clone())));
+        let help = pair.as_ref().and_then(|(a, t)| self.help_against(a, t));
+        let guard = pair.as_ref().and_then(|(a, t)| self.guard_against(a, t));
+        let protector = pair.as_ref().and_then(|(a, t)| self.protector(a, t));
+        let helped = help.as_ref().filter(|h| !h.1.dice.is_empty() && !h.1.on_damage).map(|h| h.1.dice.clone()).unwrap_or_default();
+        let attack_dice = &crate::spell_effects::join_dice(&[attack_dice.clone(), helped]);
+        if let Some((who, h)) = help.as_ref().filter(|h| !h.1.dice.is_empty() && h.1.on_damage) {
+            extra.push(crate::sheet::ExtraDamage { dice: h.dice.clone(), damage_type: String::new(), source: format!("help from {who}"), on_20: false });
         }
         let (tname, ac) = self.target_name(target)?;
         // cover: +2 or +5 to its AC
@@ -1057,11 +1463,28 @@ impl World {
             return Err(format!("{tname} has total cover"));
         }
         let ac = ac + cover.bonus();
-        let cover_note = if cover.bonus() > 0 { format!(" ({tname} has {}: +{} AC)", cover.name(), cover.bonus()) } else { String::new() };
+        let mut cover_note = if cover.bonus() > 0 { format!(" ({tname} has {}: +{} AC)", cover.name(), cover.bonus()) } else { String::new() };
+        // Multiattack Defense: +4 against the rest of its attacks this turn
+        let defense = self.multiattack_defense(attacker, target);
+        let ac = ac + defense;
+        if defense > 0 {
+            cover_note.push_str(&format!(" (Multiattack Defense: +{defense} AC)"));
+        }
         let (mode, note, auto_crit) = match attacker {
             Some(a) => self.engage(a, target, reach, what, true, mode)?,
             None => (mode, String::new(), false),
         };
+        if let Some((_, h)) = &help {
+            self.help_used(target, h);
+        }
+        if let Some((by, _)) = guard.filter(|(_, who)| note.contains(&format!("{who} defends"))) {
+            if let Some(c) = self.campaign.encounter.find_mut(&by) {
+                c.reaction_used = true;
+            }
+        }
+        if let Some((by, _)) = protector.filter(|(_, who)| note.contains(&format!("{who} protects"))) {
+            self.spend_reaction(&by);
+        }
         self.rng.about(format!("{what} against {tname}: attack roll"));
         let (d, dtext) = if more.sure_hit { (0, "Stroke of Luck".to_string()) } else { self.d20(mode) };
         // dice a feature adds to the roll (bless)
@@ -1081,6 +1504,13 @@ impl World {
         // Improved Critical: a natural 19 (or lower) is a critical hit too
         let crit_at = if (2..20).contains(&more.crit_range) { more.crit_range as i32 } else { 20 };
         let hit = more.sure_hit || d >= crit_at || (d != 1 && total >= ac);
+        // a bonus kept for this: it turns the miss into a hit
+        let rescued = !hit && d != 1 && more.rescue.0 > 0 && total + more.rescue.0 >= ac;
+        let (total, hit) = if rescued { (total + more.rescue.0, true) } else { (total, hit) };
+        if rescued {
+            extra.retain(|x| x.source != more.rescue.1);
+            cover_note.push_str(&format!(" (+{} {} on the roll)", more.rescue.0, more.rescue.1));
+        }
         let crit = d >= crit_at || (hit && auto_crit);
         // Sneak Attack: advantage, or an ally beside the target, and no disadvantage
         let sneak = more.sneak.clone().filter(|_| hit && mode != RollMode::Disadvantage && (mode == RollMode::Advantage || attacker.is_some_and(|a| self.ally_beside(a, target))));
@@ -1100,37 +1530,42 @@ impl World {
             self.rng.about(format!("{what} against {tname}: damage{}", if !crit { "" } else if max_extra { " (a critical hit: the extra dice at their highest)" } else { " (a critical hit: dice doubled)" }));
             let amount = if formula.trim().is_empty() { 0 } else { expr::roll(&formula, env, &mut self.rng).map_err(|e| format!("damage '{formula}': {e}"))?.int().max(0) as i32 };
             text.push_str(if crit { " · CRITICAL HIT" } else { " · hit" });
+            // every kind of damage of the hit: how much, its type, where it is from
+            let mut parts: Vec<(i32, String, String)> = Vec::new();
             if amount > 0 {
-                if apply {
-                    self.crit_now = crit;
-                    let (lost, note) = self.deal_damage_as(target, amount, damage_type, magical);
-                    self.crit_now = false;
-                    taken += lost;
-                    text.push_str(&format!(" for {amount} {damage_type}{note}"));
-                } else {
-                    text.push_str(&format!(" for {amount} {damage_type} (the DM applies it)"));
-                }
-                dealt = amount;
+                parts.push((amount, damage_type.to_string(), String::new()));
             }
             // extra dice from features, each of its own type
-            for x in &extra {
+            for x in extra.iter().filter(|x| !x.on_20 || d == 20) {
                 let f = if crit { crit_dice(&x.dice, max_extra) } else { x.dice.clone() };
                 let kind = if x.damage_type.is_empty() { damage_type } else { x.damage_type.as_str() };
-                self.rng.about(format!("{what} against {tname}: {} ({})", x.dice, x.source));
+                self.rng.about(if x.source.is_empty() { format!("{what} against {tname}: {} {kind}", x.dice) } else { format!("{what} against {tname}: {} ({})", x.dice, x.source) });
                 let n = expr::roll(&f, env, &mut self.rng).map_err(|e| format!("damage '{f}': {e}"))?.int().max(0) as i32;
                 if n > 0 {
-                    if apply {
-                        self.crit_now = crit;
-                        let (lost, note) = self.deal_damage_as(target, n, kind, magical);
-                        self.crit_now = false;
-                        taken += lost;
-                        text.push_str(&format!(" + {n} {kind} ({}){note}", x.source));
-                    } else {
-                        text.push_str(&format!(" + {n} {kind} ({}, the DM applies it)", x.source));
-                    }
-                    dealt += n;
+                    parts.push((n, kind.to_string(), x.source.clone()));
                 }
             }
+            let (notes, after) = if apply && !parts.is_empty() {
+                let kinds: Vec<(i32, String)> = parts.iter().map(|p| (p.0, p.1.clone())).collect();
+                self.crit_now = crit;
+                let (lost, notes, after) = self.deal_hit(target, &kinds, magical);
+                self.crit_now = false;
+                taken += lost;
+                (notes, after)
+            } else {
+                (vec![String::new(); parts.len()], String::new())
+            };
+            for (i, ((n, kind, source), note)) in parts.iter().zip(&notes).enumerate() {
+                let joint = if i == 0 && amount > 0 { "for" } else { "+" };
+                let mut about: Vec<&str> = if source.is_empty() { vec![] } else { vec![source] };
+                if !apply {
+                    about.push("the DM applies it");
+                }
+                let about = if about.is_empty() { String::new() } else { format!(" ({})", about.join(", ")) };
+                text.push_str(&format!(" {joint} {n} {kind}{about}{note}"));
+                dealt += n;
+            }
+            text.push_str(&after);
         } else {
             text.push_str(if d == 1 { " · critical miss" } else { " · miss" });
         }
@@ -1202,13 +1637,30 @@ impl World {
         let apply = self.campaign.settings.players_apply_damage;
         let me = self.pc_combatant(character_id);
         let reach = if a.reach == Reach::default() { Reach::parse(&a.range) } else { a.reach };
+        // Thirsting Blade: twice with the pact weapon
+        let per_action = if a.pact { sheet.attacks_per_action.max(sheet.pact_attacks) } else { sheet.attacks_per_action }.max(1);
         if a.shots.is_some_and(|(left, _)| left == 0) {
             return Err(format!("{} is out of shots: reload it first", a.name));
         }
         if a.ammo == Some(0) {
             return Err(format!("{} has no {} left to shoot", a.name, crate::item_use::plural(&a.ammo_word, 2)));
         }
+        if !a.no_hands.is_empty() {
+            return Err(a.no_hands.clone());
+        }
         let melee = reach.melee > 0;
+        if let Some(m) = me.as_deref() {
+            self.rage_fed(m);
+        }
+        self.metal_now = a.metal.clone();
+        self.good_now = self.campaign.character(character_id).is_some_and(|c| c.alignment.to_lowercase().contains("good"));
+        // they turn to what they strike at
+        if let Some(m) = me.as_deref() {
+            self.face_toward(m, target);
+        }
+        self.spell_now = false;
+        // thrown at range it is a ranged attack: no rage damage
+        let a = if a.strength_damage != 0 && !melee { crate::sheet::AttackLine { damage: format!("{} - {}", a.damage, a.strength_damage), ..a } } else { a };
         let mut mode = mode;
         // armor without proficiency, a heavy weapon in small hands, too much to carry
         if !a.disadvantage.is_empty() {
@@ -1224,7 +1676,39 @@ impl World {
                 return Err("an opportunity attack is a melee attack".into());
             }
         }
+        // a loading weapon: one shot with each action, however many attacks it has
+        let loading = a.properties.iter().any(|p| p.eq_ignore_ascii_case("loading")) && !opts.again && !opts.sure_hit;
+        if loading && me.as_deref().and_then(|m| self.campaign.encounter.find(m)).is_some_and(|c| self.campaign.encounter.active && c.fired.contains(&a.name)) {
+            return Err(format!("{} takes time to load: one shot with each action", a.name));
+        }
+        // a lance: disadvantage against a target within 5 feet
+        if a.item == "lance" {
+            let near = me.as_deref().and_then(|m| Some((self.campaign.encounter.find(m)?, self.campaign.encounter.find(target)?))).and_then(|(x, y)| crate::grid::combatant_distance_ft(x, y, &self.library.rules, self.campaign.settings.distance_rule)).is_some_and(|d| d <= 5);
+            if near {
+                mode = crate::odds::combine(&[mode, RollMode::Disadvantage]);
+            }
+        }
+        if opts.knock_out && !melee {
+            return Err("only a melee attack can knock a creature out".into());
+        }
+        // an attack a feature gives: Frenzy, Retaliation, Horde Breaker, Volley...
+        let how = opts.how;
+        if how != AttackHow::Normal {
+            self.feature_attack_check(&sheet, me.as_deref(), &a, target, melee, how)?;
+        }
+        if opts.quiver && !crate::passives::has(&sheet, "Quivering Palm") {
+            return Err(format!("{} doesn't have Quivering Palm", sheet.name));
+        }
+        if opts.hurl && !crate::passives::has(&sheet, "Hurl Through Hell") {
+            return Err(format!("{} doesn't have Hurl Through Hell", sheet.name));
+        }
+        // a warded attacker (Sanctuary, Tranquility) gives the ward up
+        if let Some(m) = me.as_deref() {
+            self.ward_ends(m);
+        }
         let mut extra = a.extra_damage.clone();
+        let strikes = self.strikes_on(me.as_deref(), &a, target, melee, &opts)?;
+        extra.extend(Self::strike_dice(&strikes));
         // Reckless Attack: picked for the turn, it lasts until their next one
         if let (true, true, Some(me)) = (opts.reckless, sheet.reckless, me.as_deref()) {
             self.add_condition(me, "reckless");
@@ -1250,7 +1734,7 @@ impl World {
                 _ => None,
             });
             let more = u32::from(fiend.is_some_and(|k| k.contains("undead") || k.contains("fiend")));
-            extra.push(crate::sheet::ExtraDamage { dice: format!("{}d8", (1 + smite).min(5) + more), damage_type: "radiant".into(), source: format!("Divine Smite, level {smite} slot") });
+            extra.push(crate::sheet::ExtraDamage { dice: format!("{}d8", (1 + smite).min(5) + more), damage_type: "radiant".into(), source: format!("Divine Smite, level {smite} slot"), on_20: false });
         }
         // Hunter's Mark: the caster's hits on its target
         if let Some(m) = me.as_deref() {
@@ -1264,11 +1748,46 @@ impl World {
         }
         extra.extend(once.iter().cloned());
         let flurry = me.as_deref().and_then(|m| self.campaign.encounter.find(m)).is_some_and(|c| c.flurry_left > 0) && a.name.eq_ignore_ascii_case("Unarmed Strike") && opts.opportunity == 0 && !opts.sure_hit && !opts.again;
+        // what it costs this turn: the Attack action for the first of its
+        // attacks, a bonus action for the off hand
+        let mut pay = None;
+        if let (Some(m), true) = (me.as_deref().filter(|m| self.counts_actions(m)), how != AttackHow::Normal && !opts.sure_hit && !opts.again) {
+            let first = self.campaign.encounter.find(m).is_some_and(|c| c.sweep.is_empty());
+            let cost = match how {
+                AttackHow::Frenzy => Some(crate::turn_budget::Cost::Bonus),
+                AttackHow::Volley | AttackHow::Whirlwind if first => Some(crate::turn_budget::Cost::Action),
+                _ => None,
+            };
+            if let Some(cost) = cost {
+                self.budget_check(m, cost)?;
+                pay = Some(cost);
+            }
+        }
+        if let (Some(m), true) = (me.as_deref().filter(|m| self.counts_actions(m)), how == AttackHow::Normal && opts.opportunity == 0 && !opts.sure_hit && !opts.again && !flurry) {
+            let made = self.campaign.encounter.find(m).map_or(0, |c| c.attacks_made);
+            if a.offhand {
+                if made == 0 {
+                    return Err("an off-hand attack follows the Attack action: attack with your main hand first".into());
+                }
+                self.budget_check(m, crate::turn_budget::Cost::Bonus)?;
+                pay = Some(crate::turn_budget::Cost::Bonus);
+            } else if made == 0 {
+                self.budget_check(m, crate::turn_budget::Cost::Action)?;
+                pay = Some(crate::turn_budget::Cost::Action);
+            } else if made >= per_action {
+                let n = per_action;
+                return Err(format!("no attacks left this turn: the Attack action gives you {n}{}", if sheet.pact_attacks > n { " (one more with your pact weapon)" } else { "" }));
+            } else if a.item == "net" {
+                return Err("a net is the only attack of its action: you have already attacked".into());
+            }
+        }
         let up = self.up_now(&[target.to_string()]);
         // Sneak Attack: once a turn, with a finesse or ranged weapon
         let used = me.as_deref().and_then(|m| self.campaign.encounter.find(m)).is_some_and(|c| c.sneak_used);
-        let sneak = (opts.sneak && sheet.sneak_dice > 0 && a.sneak && !used).then(|| crate::sheet::ExtraDamage { dice: format!("{}d6", sheet.sneak_dice), damage_type: String::new(), source: "Sneak Attack".into() });
-        let riders = Riders { crit_range: a.crit_range, crit_extra: a.crit_extra, sneak, sure_hit: opts.sure_hit };
+        let sneak = (opts.sneak && sheet.sneak_dice > 0 && a.sneak && !used).then(|| crate::sheet::ExtraDamage { dice: format!("{}d6", sheet.sneak_dice), damage_type: String::new(), source: "Sneak Attack".into(), on_20: false });
+        // Foe Slayer: on the attack roll when that turns a miss into a hit, on the damage otherwise
+        let rescue = once.iter().find(|x| crate::passives::like(&sheet, &x.source) == "Foe Slayer").map(|x| (x.dice.parse::<i32>().unwrap_or(0), x.source.clone())).unwrap_or_default();
+        let riders = Riders { crit_range: a.crit_range, crit_extra: a.crit_extra, sneak, sure_hit: opts.sure_hit, rescue };
         // Bardic Inspiration: their die on the roll, then it's gone
         let inspired = if opts.inspire && !opts.sure_hit { self.campaign.character(character_id).and_then(|c| c.inspired.clone()) } else { None };
         let attack_dice = match &inspired {
@@ -1276,10 +1795,14 @@ impl World {
             Some(i) => crate::spell_effects::join_dice(&[a.attack_dice.clone(), format!("1{}", i.die)]),
             None => a.attack_dice.clone(),
         };
-        let (mut r, _, sneaked) = self.resolve_attack_with(me.as_deref(), &reach, &a.name, a.bonus, &attack_dice, &a.damage, &a.damage_type, &extra, a.magical, &riders, target, mode, &Env::new(), apply)?;
+        let (mut r, crit, sneaked) = self.resolve_attack_with(me.as_deref(), &reach, &a.name, a.bonus, &attack_dice, &a.damage, &a.damage_type, &extra, a.magical, &riders, target, mode, &Env::new(), apply)?;
         // one arrow (bolt, bullet, needle) fewer; a roll again (Lucky) shoots no other
         if a.ammo.is_some() && !opts.again {
             self.spend_ammo(character_id, &a.ammo_word);
+        }
+        if !strikes.is_empty() {
+            let more = self.strikes_land(character_id, &sheet, me.clone(), &a, &strikes, target, r.hit == Some(true), crit)?;
+            r.text.push_str(&more);
         }
         if smite > 0 && r.hit == Some(true) {
             self.spend_slot(character_id, &sheet, smite);
@@ -1290,6 +1813,21 @@ impl World {
             }
             let more = self.after_hit(character_id, &sheet, target, reach.melee > 0, &once);
             r.text.push_str(&more);
+            // a net: a Large or smaller creature is restrained until freed
+            if a.item == "net" {
+                let size = self.campaign.encounter.find(target).map(|c| c.size.clone()).unwrap_or_default();
+                if crate::grapple::size_rank(&size) <= crate::grapple::size_rank("Large") {
+                    // a DC 10 Strength check, as an action, gets out of it
+                    let hold = SpellOn { spell: "net".into(), name: "Net".into(), by: me.clone().unwrap_or_default(), by_pc: character_id.into(), by_name: sheet.name.clone(), conditions: vec!["restrained".into()], free_by: "check:str".into(), free_dc: 10, plain: true, ..Default::default() };
+                    self.put_effect(target, hold);
+                    r.text.push_str(" · restrained by the net (a DC 10 Strength check as an action frees it; so does 5 slashing damage to the net, AC 10)");
+                } else {
+                    r.text.push_str(" · too big for a net");
+                }
+            }
+            // Quivering Palm, Hurl Through Hell
+            let more = self.hit_riders_more(character_id, &sheet, me.as_deref(), &a, target, &opts);
+            r.text.push_str(&more);
             // Open Hand Technique: on a Flurry of Blows hit
             if flurry && opts.open_hand != OpenHand::No && crate::passives::has(&sheet, "Open Hand Technique") {
                 let line = self.open_hand(character_id, &sheet, target, opts.open_hand);
@@ -1297,6 +1835,24 @@ impl World {
             }
         }
         let down = self.went_down(&up);
+        if loading {
+            if let Some(c) = me.as_deref().and_then(|m| self.campaign.encounter.find_mut(m)) {
+                c.fired.push(a.name.clone());
+            }
+        }
+        // knocked out, not killed
+        if opts.knock_out && down.iter().any(|d| d == target) {
+            let name = self.who_is(target);
+            if let Some(c) = self.campaign.encounter.find_mut(target) {
+                c.set_dead(false);
+                for k in ["unconscious", "stable"] {
+                    if !c.conditions.iter().any(|x| x == k) {
+                        c.conditions.push(k.into());
+                    }
+                }
+            }
+            r.text.push_str(&format!(" · {name} is knocked out, not killed: unconscious and stable"));
+        }
         let blessed = self.dark_ones_blessing(character_id, &down);
         r.text.push_str(&blessed);
         let dropped = self.drop_triggers(character_id, &down);
@@ -1333,12 +1889,23 @@ impl World {
             if flurry {
                 c.flurry_left -= 1;
                 r.text.push_str(&format!(" (Flurry of Blows {} of 2)", 2 - c.flurry_left));
-            } else if !a.offhand && opts.opportunity == 0 && !opts.sure_hit && !opts.again {
+            } else if how == AttackHow::Normal && !a.offhand && opts.opportunity == 0 && !opts.sure_hit && !opts.again {
                 c.attacks_made += 1;
-                if sheet.attacks_per_action > 1 {
-                    r.text.push_str(&format!(" (attack {} of {})", c.attacks_made, sheet.attacks_per_action));
+                // a net is the only attack of its action
+                if a.item == "net" {
+                    c.attacks_made = c.attacks_made.max(sheet.attacks_per_action.max(1));
+                }
+                if per_action > 1 {
+                    r.text.push_str(&format!(" (attack {} of {})", c.attacks_made, per_action));
                 }
             }
+        }
+        if let (Some(m), false) = (me.as_deref(), opts.sure_hit || opts.again || opts.opportunity > 0) {
+            let more = self.feature_attack_made(&sheet, m, target, how);
+            r.text.push_str(&more);
+        }
+        if let (Some(m), Some(cost)) = (me.as_deref(), pay) {
+            r.text.push_str(self.budget_spend(m, cost));
         }
         if let Some((left, max)) = a.shots {
             self.use_shots(character_id, &a.name, 1);
@@ -1350,13 +1917,13 @@ impl World {
     }
 
     /// A spell slot of this level the character still has (or a pact slot).
-    fn slot_free(&self, character_id: &str, sheet: &Sheet, level: u32) -> bool {
+    pub(crate) fn slot_free(&self, character_id: &str, sheet: &Sheet, level: u32) -> bool {
         let Some(ch) = self.campaign.character(character_id) else { return false };
         let i = level as usize - 1;
         ch.spells.slots_used.get(i).copied().unwrap_or(0) < sheet.spell_slots.get(i).copied().unwrap_or(0) || sheet.pact_slots.is_some_and(|(n, l)| l == level && ch.spells.pact_slots_used < n)
     }
 
-    fn spend_slot(&mut self, character_id: &str, sheet: &Sheet, level: u32) {
+    pub(crate) fn spend_slot(&mut self, character_id: &str, sheet: &Sheet, level: u32) {
         let i = level as usize - 1;
         let have = sheet.spell_slots.get(i).copied().unwrap_or(0);
         if let Some(c) = self.campaign.character_mut(character_id) {
@@ -1460,16 +2027,73 @@ impl World {
         let CombatantKind::Creature { template } = &c.kind else { return Err("only creatures have stat-block attacks".into()) };
         let cr = self.library.creatures.get(template).ok_or("creature not in the library")?;
         let act = cr.actions.get(action).ok_or("no such action")?.clone();
-        let atk = act.attack.ok_or("that action is not an attack")?;
+        self.form_bars(attacker, &act.name)?;
+        if self.action_left(attacker, &act.name) == Some(0) {
+            return Err(format!("{} is used up for now", crate::creature_actions::plain(&act.name)));
+        }
+        let atk = act.attack.clone().ok_or("that action is not an attack")?;
+        let good = cr.alignment.to_lowercase().contains("good");
+        // Sanctuary, Tranquility, Nature's Sanctuary: a save, or the attack is lost
+        if let Some(line) = self.ward_stops(attacker, target) {
+            let who = if c.visible { c.name.clone() } else { "Something unseen".to_string() };
+            let text = format!("{} at {}: {line}", act.name, self.who_is(target));
+            self.campaign.say(&who, text.clone(), "attack");
+            self.touch();
+            return Ok(ActionResult { text, hit: Some(false), ..Default::default() });
+        }
+        self.metal_now.clear();
+        self.spell_now = false;
+        self.good_now = good;
         // Magic Weapons: its weapon attacks are magical; Charge: more on a hit after a run
-        let magical = self.creature_trait(attacker, "Magic Weapons").is_some();
+        let magical = (self.creature_trait(attacker, "Magic Weapons").is_some() || self.creature_trait(attacker, "Angelic Weapons").is_some()) && !self.no_magic(attacker) && !self.no_magic(target);
         let charge = self.charge_for(attacker, &act.name).filter(|(n, _)| !c.struck.contains(n));
-        let extra: Vec<crate::sheet::ExtraDamage> = charge.iter().filter(|(_, ch)| !ch.damage.is_empty()).map(|(n, ch)| crate::sheet::ExtraDamage { dice: ch.damage.clone(), damage_type: if ch.damage_type.is_empty() { atk.damage_type.clone() } else { ch.damage_type.clone() }, source: n.clone() }).collect();
+        // "plus 2d6 fire" of the attack itself; more of its own type is the same damage
+        let mut damage = atk.damage.clone();
+        // a swarm at half its hit points or fewer deals the lesser damage its words give
+        if c.hp * 2 <= c.hp_max {
+            if let Some(less) = swarm_damage(&act.description) {
+                damage = less;
+            }
+        }
+        let mut extra: Vec<crate::sheet::ExtraDamage> = Vec::new();
+        for (dice, kind) in atk.extra_dice() {
+            if kind.eq_ignore_ascii_case(atk.damage_type.trim()) && !damage.trim().is_empty() {
+                damage = format!("{damage} + {dice}");
+            } else {
+                extra.push(crate::sheet::ExtraDamage { dice, damage_type: kind, source: String::new(), on_20: false });
+            }
+        }
+        extra.extend(charge.iter().filter(|(_, ch)| !ch.damage.is_empty()).map(|(n, ch)| crate::sheet::ExtraDamage { dice: ch.damage.clone(), damage_type: if ch.damage_type.is_empty() { atk.damage_type.clone() } else { ch.damage_type.clone() }, source: n.clone(), on_20: false }));
+        // a sidekick: more on the one it helped against, critical hits on less than a 20
+        let strike = self.sidekick_strikes(&c, target);
+        extra.extend(strike.iter().map(|p| crate::sheet::ExtraDamage { dice: p.dice.clone(), damage_type: atk.damage_type.clone(), source: p.name.clone(), on_20: false }));
+        let riders = Riders { crit_range: self.power_at(attacker, "critical").map_or(0, |p| p.amount.max(0) as u32), ..Default::default() };
         let up_before = self.campaign.encounter.find(target).is_some_and(|t| t.hp > 0);
-        let (mut r, _, _) = self.resolve_attack_with(Some(attacker), &Reach::parse(&atk.reach), &act.name, atk.to_hit, "", &atk.damage, &atk.damage_type, &extra, magical, &Riders::default(), target, mode, &Env::new(), true)?;
+        let (mut r, _, _) = self.resolve_attack_with(Some(attacker), &Reach::parse(&atk.reach), &act.name, atk.to_hit, "", &damage, &atk.damage_type, &extra, magical, &riders, target, mode, &Env::new(), self.run_by(attacker).is_none() || self.campaign.settings.players_apply_damage)?;
+        if self.sidekick_id(attacker).is_some() {
+            if r.hit == Some(true) && strike.is_some() {
+                self.sidekick_struck(attacker);
+            }
+            let mine = self.campaign.encounter.active && self.campaign.encounter.current().is_some_and(|x| x.id == attacker);
+            if let Some(cm) = self.campaign.encounter.find_mut(attacker).filter(|_| mine) {
+                cm.attacks_made += 1;
+                let (n, most) = (cm.attacks_made, 1 + self.power_at(attacker, "extra_attack").map_or(0, |p| p.amount));
+                if most > 1 {
+                    r.text.push_str(&format!(" (attack {n} of {most})"));
+                }
+            }
+        }
+        if let Some(hit) = r.hit {
+            self.note_attack_on(attacker, action, target, hit, Reach::parse(&atk.reach).melee > 0);
+        }
         // its homebrew traits set off by the hit, or by dropping the target
         if r.hit == Some(true) {
             let more = self.creature_fires(attacker, "on_hit", Some(Reach::parse(&atk.reach).melee > 0), &[target.to_string()]);
+            r.text.push_str(&more);
+            let more = self.hit_stops_healing(attacker, target, &act.name, &act.description);
+            r.text.push_str(&more);
+            // a save against its poison, a grapple, a life drain
+            let more = self.hit_rider(attacker, action, &act, target, &r, mode);
             r.text.push_str(&more);
         }
         if up_before && self.campaign.encounter.find(target).is_some_and(|t| t.hp <= 0) {
@@ -1485,6 +2109,9 @@ impl World {
                 let (_, line) = self.feature_save_with(target, &ch.save, ch.dc, name, None, &ch.condition);
                 r.text.push_str(&format!(" · {line}"));
             }
+        }
+        if crate::creature_actions::limit_of(&act.name) != crate::creature_actions::Limit::None {
+            self.spend(attacker, &act.name, 1);
         }
         let who = if c.visible { c.name.clone() } else { "Something unseen".to_string() };
         self.campaign.say(&who, r.text.clone(), "attack");
@@ -1515,12 +2142,90 @@ impl World {
         let sheet = self.sheet(character_id).ok_or("no such character")?;
         let ch = self.campaign.character(character_id).ok_or("no such character")?.clone();
         let spell = self.library.spells.get(spell_id).filter(|s| !s.hidden).ok_or("no such spell")?.clone();
+        // Counterspell, cast at the spell that is waiting
+        if spell.id == crate::counter::COUNTERSPELL && self.counter_offer(character_id).is_some() {
+            return self.pc_counterspell(character_id, slot);
+        }
+        if self.is_raging(character_id) {
+            return Err("you can't cast spells while raging".into());
+        }
+        // a shape spell still held: a new form, for an action
+        if let Some(done) = self.change_form(character_id, &spell, targets, opts.call.as_ref()) {
+            return done.map(|text| ActionResult { text, ..Default::default() });
+        }
         // an invocation's spell at will: no slot, whatever else they know
         if slot == 0 && spell.level > 0 && sheet.at_will.contains(&spell.id) {
             let block = casting_block(&self.library, &sheet, &spell).or_else(|| sheet.spellcasting.first().cloned());
             let (dc, attack, ability_mod) = block.map(|b| (b.save_dc, b.attack_bonus, b.ability_mod)).unwrap_or((8 + sheet.proficiency_bonus, sheet.proficiency_bonus, 0));
             let by = ItemPay { dc, attack, ability_mod, free: true, opts: opts.clone(), ..Default::default() };
-            return self.cast_spell(character_id, &sheet, &ch, &spell, slot, targets, aim, mode, &by);
+            // Chains of Carceri: a celestial, fiend or elemental, each one once until a long rest
+            let chains = spell.id == "hold_monster" && crate::passives::has(&sheet, "Chains of Carceri");
+            if chains {
+                for t in targets {
+                    let kind = self.kind_of(t).to_lowercase();
+                    if !["celestial", "fiend", "elemental"].iter().any(|k| kind.contains(k)) {
+                        return Err(format!("Chains of Carceri holds only a celestial, a fiend or an elemental: {} is none of them", self.who_is(t)));
+                    }
+                    if ch.uses.get(&format!("Chains of Carceri: {t}")).copied().unwrap_or(0) > 0 {
+                        return Err(format!("Chains of Carceri has been used on {}: not again until you finish a long rest", self.who_is(t)));
+                    }
+                }
+            }
+            let r = self.cast_spell(character_id, &sheet, &ch, &spell, slot, targets, aim, mode, &by)?;
+            if chains {
+                if let Some(c) = self.campaign.character_mut(character_id) {
+                    for t in targets {
+                        c.uses.insert(format!("Chains of Carceri: {t}"), 1);
+                    }
+                }
+            }
+            return Ok(r);
+        }
+        // a Mystic Arcanum: once between long rests, with no slot
+        if sheet.arcanum.contains(&spell.id) && (slot == 0 || slot == spell.level) && !(spell.ritual && slot == 0 && sheet.spell_slots.get(spell.level as usize - 1).copied().unwrap_or(0) > 0) {
+            let key = arcanum_key(&spell.id);
+            if ch.uses.get(&key).copied().unwrap_or(0) > 0 {
+                return Err(format!("{} is cast: your arcanum comes back after a long rest", spell.name));
+            }
+            let block = casting_block(&self.library, &sheet, &spell).or_else(|| sheet.spellcasting.first().cloned());
+            let (dc, attack, ability_mod) = block.map(|b| (b.save_dc, b.attack_bonus, b.ability_mod)).unwrap_or((8 + sheet.proficiency_bonus, sheet.proficiency_bonus, 0));
+            let by = ItemPay { dc, attack, ability_mod, free: true, opts: opts.clone(), ..Default::default() };
+            let mut r = self.cast_spell(character_id, &sheet, &ch, &spell, spell.level, targets, aim, mode, &by)?;
+            if let Some(c) = self.campaign.character_mut(character_id) {
+                c.uses.insert(key, 1);
+            }
+            r.text.push_str(" (Mystic Arcanum: no slot)");
+            return Ok(r);
+        }
+        // a feature's spell: one of its uses pays, not a slot
+        if !opts.feature.is_empty() {
+            let by = crate::class_options::granted_casts(&sheet, &spell).into_iter().find(|g| g.feature == opts.feature).ok_or_else(|| format!("{} doesn't cast {} that way", opts.feature, spell.name))?;
+            if self.uses_left(character_id, &by.feature) == 0 {
+                return Err(format!("no {} left until you rest", by.feature));
+            }
+            let own = sheet.granted_casting.iter().find(|g| g.source == by.feature).map(|g| (g.save_dc, g.attack_bonus, g.ability_mod));
+            let (dc, attack, ability_mod) = own.or_else(|| casting_block(&self.library, &sheet, &spell).map(|b| (b.save_dc, b.attack_bonus, b.ability_mod))).unwrap_or((8 + sheet.proficiency_bonus, sheet.proficiency_bonus, 0));
+            // an invocation's spell: one of their warlock slots as well, at its level
+            let pact = by.pact_slot;
+            let slot = if pact {
+                let (n, level) = sheet.pact_slots.ok_or("that takes a warlock spell slot")?;
+                if ch.spells.pact_slots_used >= n {
+                    return Err("no warlock spell slot left".into());
+                }
+                level.max(spell.level)
+            } else {
+                by.level
+            };
+            let by = ItemPay { dc, attack, ability_mod, granted: Some(by), opts: opts.clone(), ..Default::default() };
+            let mut r = self.cast_spell(character_id, &sheet, &ch, &spell, slot, targets, aim, mode, &by)?;
+            if pact {
+                if let Some(c) = self.campaign.character_mut(character_id) {
+                    c.spells.pact_slots_used += 1;
+                }
+                r.text.push_str(&format!(" (a level {slot} warlock slot)"));
+                self.touch();
+            }
+            return Ok(r);
         }
         let block = casting_block(&self.library, &sheet, &spell).ok_or("this character does not cast spells")?;
         let granted = sheet.spells_granted.contains(&spell.id);
@@ -1533,11 +2238,19 @@ impl World {
             if !spells_available(&self.library, &ch, &sheet).contains(&spell.id) {
                 return Err(format!("{} does not know {}", ch.name, spell.name));
             }
-            if block.prepared_max.is_some() && !granted && !ch.spells.prepared.contains(&spell.id) && !(spell.ritual && slot == 0) {
+            // a ritual without a slot: only a class that casts rituals, and
+            // only a spellbook lets one be cast unprepared
+            let casting = self.library.classes.get(&block.class).and_then(|c| c.spellcasting.clone());
+            let as_ritual = spell.ritual && slot == 0;
+            if as_ritual && !casting.as_ref().is_some_and(|s| s.ritual_casting) && !crate::passives::has(&sheet, "Ritual Caster") && !crate::passives::has(&sheet, "Book of Ancient Secrets") {
+                return Err(format!("a {} can't cast spells as rituals: pick a spell slot", block.class_name.to_lowercase()));
+            }
+            let from_book = as_ritual && casting.as_ref().is_some_and(|s| s.spellbook_start > 0);
+            if block.prepared_max.is_some() && !granted && !ch.spells.prepared.contains(&spell.id) && !from_book {
                 return Err(format!("{} is not prepared", spell.name));
             }
         }
-        let by = ItemPay { item: String::new(), dc: block.save_dc, attack: block.attack_bonus, ability_mod: block.ability_mod, free: false, feature: false, opts: opts.clone() };
+        let by = ItemPay { item: String::new(), dc: block.save_dc, attack: block.attack_bonus, ability_mod: block.ability_mod, opts: opts.clone(), ..Default::default() };
         self.cast_spell(character_id, &sheet, &ch, &spell, slot, targets, aim, mode, &by)
     }
 
@@ -1546,6 +2259,7 @@ impl World {
     /// whose charges the caller spends.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn cast_spell(&mut self, character_id: &str, sheet: &crate::sheet::Sheet, ch: &Character, spell: &Spell, slot: u32, targets: &[String], aim: Option<&Aim>, mode: RollMode, by_item: &ItemPay) -> Result<ActionResult, String> {
+        let asked = spell.clone();
         let (mut sheet, ch, mut spell) = (sheet.clone(), ch.clone(), spell.clone());
         let from_item = !by_item.item.is_empty();
         let opts = &by_item.opts;
@@ -1571,12 +2285,56 @@ impl World {
             return Err(format!("{} can't cast spells in {a}: not proficient with it", ch.name));
         }
         let me = self.pc_combatant(character_id);
+        // its components: a voice that carries, a free hand, a pouch or a focus
+        if !from_item && !by_item.feature {
+            self.component_bar(character_id, me.as_deref(), &sheet, &spell)?;
+        }
         let reach = spell_reach(&spell, sheet.spell_range_pct);
         if let Some(a) = &me {
             self.can_act(a)?;
         }
+        if let Some(a) = aim {
+            spell = spellfx::as_aimed(&spell, a, slot);
+        }
         let placed = self.aim_spell(me.as_deref(), &spell, sheet.spell_range_pct, aim, targets)?;
+        // everyone in sight in its area is in it, whatever the phone listed:
+        // only a spell of the caster's choice, or Sculpt Spells, leaves any out
+        let mut everyone: Vec<String> = targets.to_vec();
+        if let Some(p) = placed.as_ref().filter(|_| spellfx::touches_creatures(&spell) && !spellfx::picks_targets(&spell)) {
+            let rules = &self.library.rules;
+            let missed: Vec<String> = self.campaign.encounter.combatants.iter().filter(|c| c.visible && !everyone.contains(&c.id)).filter(|c| crate::grid::combatant_footprint(c, rules).iter().any(|q| p.cells.contains(q))).map(|c| c.id.clone()).collect();
+            let sculpts = spell.school.eq_ignore_ascii_case("evocation") && sheet.features.iter().any(|f| f.name == "Sculpt Spells");
+            if sculpts && missed.len() <= 1 + spell.level as usize {
+                // spared
+            } else if sculpts {
+                return Err(format!("Sculpt Spells spares {} creatures at most; {} in the area were left out", 1 + spell.level, missed.len()));
+            } else {
+                everyone.extend(missed);
+            }
+        }
+        let targets = &everyone[..];
+        // magic does nothing in an antimagic field
+        let mut shielded = Vec::new();
+        if !by_item.feature || by_item.free && spell.id.starts_with(crate::item_magic::PREFIX) {
+            if me.as_deref().is_some_and(|m| self.no_magic(m)) {
+                return Err("you are in an antimagic field: magic does nothing here".into());
+            }
+            shielded = targets.iter().filter(|t| self.no_magic(t)).cloned().collect();
+            if let (Some(t), None) = (shielded.first(), &placed) {
+                return Err(format!("{} is in an antimagic field: the spell would do nothing", self.who_is(t)));
+            }
+        }
+        let outside: Vec<String> = targets.iter().filter(|t| !shielded.contains(t)).cloned().collect();
+        let targets = &outside[..];
         for t in targets {
+            if let Some(a) = &me {
+                self.apart(a, t)?;
+                if self.campaign.settings.sight_matters && placed.is_none() && crate::sight::needs_sight(&spell) {
+                    if let Some(why) = self.cant_see(a, t) {
+                        return Err(format!("you can't see {} ({why}), and {} needs that", self.who_is(t), spell.name));
+                    }
+                }
+            }
             if !self.campaign.encounter.find(t).map(|c| c.visible).unwrap_or(false) {
                 return Err("you cannot see one of those targets".into());
             }
@@ -1591,13 +2349,65 @@ impl World {
         // a reaction (Shield): one a round
         let reaction = spell.casting_time.to_lowercase().contains("reaction");
         if let (true, Some(m)) = (reaction && self.campaign.encounter.active, me.as_deref()) {
-            if self.campaign.encounter.find(m).is_some_and(|c| c.reaction_used) {
-                return Err("you have used your reaction this round".into());
-            }
+            self.reaction_check(m)?;
         }
         let points = self.metamagic_check(character_id, &sheet, &spell, slot, targets, opts)?;
+        if opts.overchannel {
+            self.overchannel_check(&sheet, &spell, slot)?;
+        }
+        // its casting time: an action or a bonus action of this turn (Quickened Spell: a bonus action)
+        let cost = if by_item.feature { None } else if meta("quickened") { Some(crate::turn_budget::Cost::Bonus) } else { crate::turn_budget::Cost::of(&spell.casting_time) };
+        if let (Some(m), Some(c)) = (me.as_deref(), cost) {
+            self.budget_check(m, c)?;
+        }
+        // a spell cast with a bonus action: the only other spell that turn
+        // is a cantrip with a casting time of 1 action
+        let quick = cost == Some(crate::turn_budget::Cost::Bonus);
+        let plain_cantrip = spell.level == 0 && cost == Some(crate::turn_budget::Cost::Action);
+        let mine = me.as_deref().filter(|m| !from_item && !by_item.feature && self.counts_actions(m) && self.campaign.encounter.current().is_some_and(|c| c.id == *m)).map(str::to_string);
+        if let Some(c) = mine.as_deref().and_then(|m| self.campaign.encounter.find(m)) {
+            if quick && c.cast_other {
+                return Err(format!("{} takes a bonus action, and you have cast another spell this turn: only a cantrip with a casting time of 1 action goes with it", spell.name));
+            }
+            if !quick && c.cast_bonus && !plain_cantrip {
+                return Err("you cast a spell with a bonus action this turn: the only other spell is a cantrip with a casting time of 1 action".into());
+            }
+        }
+        if placed.is_none() {
+            let level = ch.total_level();
+            if let Some(n) = spell_count(&spell.darts, &spell, slot, level) {
+                if targets.len() as u32 > n {
+                    return Err(format!("{} makes {n} at this level: aim at most that many (name a target twice to give it two)", spell.name));
+                }
+            } else if let Some(n) = spell_count(&spell.targets, &spell, slot, level) {
+                let n = if meta("twinned") { n + 1 } else { n };
+                let mut picked: Vec<&String> = targets.iter().collect();
+                picked.sort();
+                picked.dedup();
+                if picked.len() as u32 > n {
+                    return Err(format!("{} can be aimed at {n} creature{} with this slot, not {}", spell.name, if n == 1 { "" } else { "s" }, picked.len()));
+                }
+            }
+        }
         // a costly material component: in their inventory, or no spell
-        let component = if from_item || by_item.free { None } else { self.component_check(character_id, &spell)? };
+        let component = if from_item || by_item.free || by_item.granted.as_ref().is_some_and(|g| g.no_materials) { None } else { self.component_check(character_id, &spell)? };
+        // a lair where casting hurts: their save comes first (an item's, before its charges)
+        if let (Some(m), true) = (me.as_deref(), !from_item && !by_item.feature) {
+            if let Some(r) = self.pain_gate(m, &spell, if by_item.free { 0 } else { slot }, "") {
+                self.touch();
+                return Ok(r);
+            }
+        }
+        // creatures it calls: which ones, before anything is spent
+        let mut call = if by_item.feature { None } else { self.plan_call(character_id, &spell.id, slot, crate::calling::Numbers { dc: by_item.dc, attack: by_item.attack }, opts.call.as_ref())? };
+        let shapes = if by_item.feature { Vec::new() } else { self.plan_shape(&spell, ch.total_level(), targets, opts.call.as_ref())? };
+        // someone could counter it: it waits for their answer
+        if let (Some(m), false) = (me.as_deref(), by_item.feature) {
+            let args = crate::counter::HeldArgs::Pc { character: character_id.to_string(), spell: Box::new(asked.clone()), slot, targets: targets.to_vec(), aim: aim.cloned(), mode, by: Box::new(by_item.clone()) };
+            if let Some(r) = self.hold_cast(m, &spell, slot, args) {
+                return Ok(r);
+            }
+        }
         // ---- pay for it
         let mut how = String::new();
         if from_item {
@@ -1606,6 +2416,9 @@ impl World {
             how = String::new();
         } else if by_item.free {
             how = " at will".into();
+        } else if let Some(g) = &by_item.granted {
+            self.spend_use(character_id, &g.feature, 1);
+            how = format!(" with {}", g.feature);
         } else if spell.level > 0 {
             if slot == 0 {
                 if !spell.ritual {
@@ -1637,6 +2450,13 @@ impl World {
         if let (true, Some(m)) = (reaction && self.campaign.encounter.active, me.as_deref()) {
             self.spend_reaction(m);
         }
+        if let (Some(m), Some(c)) = (me.as_deref(), cost) {
+            how.push_str(self.budget_spend(m, c));
+        }
+        if let Some(c) = mine.as_deref().and_then(|m| self.campaign.encounter.find_mut(m)) {
+            c.cast_bonus |= quick;
+            c.cast_other |= !quick && !plain_cantrip;
+        }
         let by = Caster { pc: Some(character_id.to_string()), origin: placed.as_ref().map(|p| p.origin), combatant: me.clone(), dc: by_item.dc, attack: by_item.attack, ability_mod: by_item.ability_mod, level: ch.total_level(), feature: by_item.feature, ..Default::default() };
         // Metamagic: its sorcery points, and what it does to the spell
         if !opts.metamagic.is_empty() {
@@ -1644,15 +2464,34 @@ impl World {
             let names: Vec<&str> = opts.metamagic.iter().filter_map(|k| crate::class_options::metamagic_name(k)).collect();
             how.push_str(&format!(" ({}, {points} sorcery point{})", names.join(" + "), if points == 1 { "" } else { "s" }));
         }
+        if opts.overchannel {
+            let more = self.overchannel_pay(character_id, &sheet, slot.max(spell.level));
+            how.push_str(&more);
+        }
+        // countered: paid for, and nothing happens
+        if self.cast_gate == 2 {
+            let text = format!("casts {}{how}: countered, it does nothing", spell.name);
+            self.campaign.say(&ch.name, text.clone(), "spell");
+            self.touch();
+            return Ok(ActionResult { text, ..Default::default() });
+        }
+        let by = Caster { max_damage: opts.overchannel, ..by };
         let heighten = if meta("heightened") { if opts.heighten.is_empty() { targets.first().cloned().unwrap_or_default() } else { opts.heighten.clone() } } else { String::new() };
-        let by = Caster { protect: if meta("careful") { opts.protect.clone() } else { Vec::new() }, heighten, extend: meta("extended"), empower: if meta("empowered") { sheet.abilities.modifier("cha").max(1) } else { 0 }, ..by };
+        let by = Caster { protect: if meta("careful") { opts.protect.clone() } else { Vec::new() }, heighten, extend: meta("extended"), empower: if meta("empowered") { sheet.abilities.modifier("cha").max(1) } else { 0 }, shapes, ..by };
         let apply = self.campaign.settings.players_apply_damage;
         let up = self.up_now(targets);
         let slot = if by_item.free { spell.level } else { slot };
         // an area that acts later (Moonbeam) catches no one as it is cast
-        let later = placed.is_some() && self.campaign.settings.spell_areas_hurt && crate::areas::hurts(&spell) && !crate::areas::acts_on_cast(&spell);
+        let later = placed.is_some() && spell.act.is_none() && self.campaign.settings.spell_areas_hurt && crate::areas::hurts(&spell) && !crate::areas::acts_on_cast(&spell);
         let targets: &[String] = if later { &[] } else { targets };
         let mut r = self.resolve_spell(&by, &spell, slot, targets, &reach, placed.is_some(), mode, apply)?;
+        r.parts.extend(self.cast_extras(me.as_deref(), &ch.name, by.ability_mod, &spell, slot, targets));
+        if let Some(line) = me.as_deref().and_then(|m| self.touch_delivered(m, &spell, targets)) {
+            r.parts.push(line);
+        }
+        for t in &shielded {
+            r.parts.push(format!("{} is in an antimagic field: nothing happens to them", self.who_is(t)));
+        }
         if let Some(take) = &component {
             let used = self.use_component(character_id, take);
             if !used.is_empty() {
@@ -1706,6 +2545,9 @@ impl World {
             r.parts.push(landed);
         }
         self.lay_spell(me.as_deref(), &spell, aim.filter(|_| on_map), (slot, by.dc, by.ability_mod));
+        if let Some(c) = call.take() {
+            r.parts.push(self.bring_called(character_id, c));
+        }
         let mut text = format!("{} {}{how}", if by_item.feature { "uses" } else { "casts" }, spell.name);
         if !r.parts.is_empty() {
             text.push_str(" · ");
@@ -1792,7 +2634,7 @@ impl World {
         let Some(placed) = spellfx::place(spell, stand, aim, map, rule) else { return Ok(None) };
         if self.campaign.settings.enforce_range && !spellfx::starts_at_caster(spell) {
             let reach = spellfx::aim_reach(spell, range_pct);
-            let d = spellfx::aim_distance(stand, aim, map.feet_per_square, rule);
+            let d = spellfx::aim_distance(spell, stand, aim, map.feet_per_square, rule);
             if reach.judge(d).is_none() {
                 return Err(format!("that is {d} ft away; {} reaches {}", spell.name, reach.describe()));
             }
@@ -1810,26 +2652,84 @@ impl World {
     }
 
     /// A creature (or anyone else who isn't a player character) casts a
-    /// spell, for the DM. Nothing is spent: what it has left is the DM's to
-    /// keep. `dc` and `attack` are its spell save DC and spell attack bonus
+    /// spell, for the DM. A slot goes when its stat block counts them (see
+    /// [`crate::creature_slots`]). `dc` and `attack` are its spell save DC and spell attack bonus
     /// (see [`spellfx::creature_magic`]).
     #[allow(clippy::too_many_arguments)]
     pub fn creature_cast(&mut self, caster: &str, spell_id: &str, slot: u32, targets: &[String], aim: Option<&Aim>, mode: RollMode, dc: i32, attack: i32) -> Result<ActionResult, String> {
         let c = self.campaign.encounter.find(caster).ok_or("no such combatant")?.clone();
-        let spell = self.spell_for(caster, spell_id).ok_or("no such spell")?;
+        let mut spell = self.spell_for(caster, spell_id).ok_or("no such spell")?;
+        if let Some(a) = aim {
+            spell = spellfx::as_aimed(&spell, a, slot);
+        }
         // a trait that acts like a spell: its own DC and attack, when it gives them
         let (dc, attack) = self.trait_numbers(&c, spell_id).unwrap_or((dc, attack));
         self.can_act(caster)?;
-        let reach = spell_reach(&spell, 100);
+        let mut reach = spell_reach(&spell, 100);
+        let magic = spell.act.as_ref().is_none_or(|a| a.magic) && crate::feature_effects::feature_of(spell_id).is_none();
+        if magic && !spell_id.starts_with(crate::creature_lairs::PREFIX) && self.no_magic(caster) {
+            return Err(format!("{} is in an antimagic field: magic does nothing there", c.name));
+        }
         let placed = self.aim_spell(Some(caster), &spell, 100, aim, targets)?;
+        let shielded: Vec<String> = targets.iter().filter(|t| magic && self.no_magic(t)).cloned().collect();
+        if !targets.is_empty() && shielded.len() == targets.len() && placed.is_none() {
+            return Err(format!("{} is in an antimagic field: magic does nothing there", self.who_is(&shielded[0])));
+        }
+        let outside: Vec<String> = targets.iter().filter(|t| !shielded.contains(t)).cloned().collect();
+        let targets = &outside[..];
+        for t in targets {
+            self.apart(caster, t)?;
+        }
+        if placed.is_none() && !spell.act.as_ref().is_some_and(|a| a.everyone) {
+            self.sight_gate(caster, &spell, targets)?;
+        }
+        // the slot it takes, and a lair where casting hurts
+        let paid = self.slot_for(caster, &spell, slot.clamp(spell.level, 9))?;
+        // an innate spell cast so many times a day
+        let innate = self.innate_for(caster, &spell)?;
+        // an area around the creature, its targets picked by hand
+        if let (Some(_), None, true, Some(a)) = (&spell.act, &placed, reach.self_only, &spell.area) {
+            reach = Reach::parse(&format!("{} feet", a.size));
+        }
         if harmful(&spell) {
             for t in targets {
                 self.charm_allows(caster, t)?;
             }
         }
-        if placed.is_none() {
-            for t in targets {
+        if placed.is_none() && !spell.act.as_ref().is_some_and(|a| a.everyone) {
+            // (an action's attack roll was made, and its range checked, before its save)
+            for t in targets.iter().filter(|_| !(spell.act.as_ref().is_some_and(|a| a.to_hit.is_some()) && !spell.attack)) {
                 self.engage(caster, t, &reach, &spell.name, spell.attack, mode)?;
+            }
+        }
+        if spell.act.is_none() && magic && !spell_id.starts_with(crate::creature_lairs::PREFIX) {
+            if self.cast_gate == 2 {
+                if let Some(l) = paid {
+                    self.spend_creature_slot(caster, l);
+                }
+                if let Some(key) = &innate {
+                    self.spend(caster, key, 1);
+                }
+                let text = format!("casts {}: countered, it does nothing", spell.name);
+                let who = if c.visible { c.name.clone() } else { "Something unseen".to_string() };
+                self.campaign.say(&who, text.clone(), "spell");
+                self.touch();
+                return Ok(ActionResult { text, ..Default::default() });
+            }
+            let args = crate::counter::HeldArgs::Creature { spell: spell_id.to_string(), slot, targets: targets.to_vec(), aim: aim.cloned(), mode, dc, attack };
+            if let Some(r) = self.hold_cast(caster, &spell, slot.clamp(spell.level, 9), args) {
+                return Ok(r);
+            }
+        }
+        if spell.act.is_none() && magic {
+            if let Some(text) = self.pain_gate_creature(caster, &spell, slot)? {
+                if let Some(l) = paid {
+                    self.spend_creature_slot(caster, l);
+                }
+                let who = if c.visible { c.name.clone() } else { "Something unseen".to_string() };
+                self.campaign.say(&who, text.clone(), "spell");
+                self.touch();
+                return Ok(ActionResult { text, ..Default::default() });
             }
         }
         let cr = match &c.kind {
@@ -1844,13 +2744,24 @@ impl World {
             attack,
             ability_mod: cr.map(|cr| ["int", "wis", "cha"].iter().map(|a| cr.abilities.modifier(a)).max().unwrap_or(0)).unwrap_or(0),
             // a cantrip grows with the challenge rating, as with a level
-            level: cr.map(|cr| crate::model::parse_cr(&cr.cr) as u32).unwrap_or(1).max(1),
+            level: self.sidekick_at(caster).map(|s| s.level).or(cr.map(|cr| crate::model::parse_cr(&cr.cr) as u32)).unwrap_or(1).max(1),
+            more: self.sidekick_spell_more(caster, &spell, if spell.level == 0 { 0 } else { slot }),
             ..Default::default()
         };
         let slot = if spell.level == 0 { 0 } else { slot.clamp(spell.level, 9) };
-        let later = placed.is_some() && self.campaign.settings.spell_areas_hurt && crate::areas::hurts(&spell) && !crate::areas::acts_on_cast(&spell);
+        let later = placed.is_some() && (spell.act.is_none() || crate::spellfx::stays(&spell)) && self.campaign.settings.spell_areas_hurt && crate::areas::hurts(&spell) && !crate::areas::acts_on_cast(&spell);
         let targets: &[String] = if later { &[] } else { targets };
-        let r = self.resolve_spell(&by, &spell, slot, targets, &reach, placed.is_some(), mode, true)?;
+        let mut r = self.resolve_spell(&by, &spell, slot, targets, &reach, placed.is_some(), mode, self.sidekick_id(caster).is_none() || self.run_by(caster).is_none() || self.campaign.settings.players_apply_damage)?;
+        r.parts.extend(self.cast_extras(Some(caster), &c.name, by.ability_mod, &spell, slot, targets));
+        if let Some(l) = paid {
+            self.spend_creature_slot(caster, l);
+        }
+        if let Some(key) = &innate {
+            self.spend(caster, key, 1);
+        }
+        for t in &shielded {
+            r.parts.push(format!("{} is in an antimagic field: nothing happens to them", self.who_is(t)));
+        }
         self.reveal(caster);
         let on_map = placed.is_some();
         self.show_spell(Some(caster), &spell, placed, &r.hits);
@@ -1859,7 +2770,6 @@ impl World {
                 cm.concentrating_on = spell.name.clone();
             }
         }
-        let mut r = r;
         if spell.concentration {
             self.let_go_of_others(caster);
         }
@@ -1868,7 +2778,7 @@ impl World {
             r.parts.push(landed);
         }
         self.lay_spell(Some(caster), &spell, aim.filter(|_| on_map), (slot, by.dc, by.ability_mod));
-        let mut text = format!("casts {}", spell.name);
+        let mut text = format!("{} {}", if spell_id.starts_with(crate::creature_lairs::PREFIX) { "lair action:" } else if spell.act.is_some() { "uses" } else { "casts" }, spell.name);
         if slot > spell.level {
             text.push_str(&format!(" at level {slot}"));
         }
@@ -1877,7 +2787,14 @@ impl World {
             text.push_str(&r.parts.join(" · "));
         }
         let who = if c.visible { c.name.clone() } else { "Something unseen".to_string() };
-        self.campaign.say(&who, text.clone(), "spell");
+        // what only its side can notice stays with the DM, and that it is a lair's too
+        if spell.act.as_ref().is_some_and(|a| a.everyone) {
+            self.campaign.log(format!("{who}: {text}"));
+        } else if let Some(told) = text.strip_prefix(crate::creature_lairs::SAID) {
+            self.campaign.say_both(&who, told.to_string(), text.clone(), "spell");
+        } else {
+            self.campaign.say(&who, text.clone(), "spell");
+        }
         self.touch();
         Ok(ActionResult { text, hit: r.any_hit, total: 0, damage: r.damage })
     }
@@ -1886,13 +2803,21 @@ impl World {
     /// the map, so who can be reached is already settled.
     #[allow(clippy::too_many_arguments)]
     fn resolve_spell(&mut self, by: &Caster, spell: &Spell, slot: u32, targets: &[String], reach: &Reach, aimed: bool, mode: RollMode, apply: bool) -> Result<Resolved, String> {
+        self.metal_now.clear();
+        self.spell_now = spell.act.is_none();
         let mut env = Env::new();
         env.set("mod", by.ability_mod as f64);
         env.set("slot", slot as f64);
         env.set("level", by.level as f64);
+        env.set("cantrip", cantrip_dice(by.level) as f64);
+        // darts, rays, beams: each its own, each with the spell's plain dice
+        let darts = spell_count(&spell.darts, spell, slot, by.level);
         let grow = |base: &str| -> String {
             if base.trim().is_empty() {
                 return String::new();
+            }
+            if darts.is_some() {
+                return base.to_string();
             }
             if spell.level == 0 {
                 return mul_dice(base, cantrip_dice(by.level));
@@ -1909,10 +2834,15 @@ impl World {
         // Empowered Evocation: their Intelligence modifier on an evocation's damage
         let empowered = if feat("Empowered Evocation") && spell.school.eq_ignore_ascii_case("evocation") { caster_sheet.as_ref().map(|s| s.abilities.modifier("int")).unwrap_or(0) } else { 0 };
         let damage = if empowered > 0 && !damage.is_empty() { format!("{damage} + {empowered}") } else { damage };
+        // a sidekick's casting modifier
+        let damage = if by.more.0 > 0 && !damage.is_empty() { format!("{damage} + {}", by.more.0) } else { damage };
+        let healing = if by.more.1 > 0 && !healing.is_empty() { format!("{healing} + {}", by.more.1) } else { healing };
         // Agonizing Blast: their Charisma modifier on each beam of eldritch blast
-        let agonizing = if feat("Agonizing Blast") && spell.is_like("Eldritch Blast") { caster_sheet.as_ref().map(|s| s.abilities.modifier("cha")).unwrap_or(0) * cantrip_dice(by.level) as i32 } else { 0 };
+        let agonizing = if feat("Agonizing Blast") && spell.is_like("Eldritch Blast") { caster_sheet.as_ref().map(|s| s.abilities.modifier("cha")).unwrap_or(0) * if darts.is_some() { 1 } else { cantrip_dice(by.level) as i32 } } else { 0 };
         let damage = if agonizing != 0 && !damage.is_empty() { format!("{damage} + {agonizing}") } else { damage };
         let repel = feat("Repelling Blast") && spell.is_like("Eldritch Blast");
+        // Overchannel: the highest the dice can show
+        let damage = if by.max_damage && !damage.is_empty() { crate::passives::max_dice(&damage) } else { damage };
         // Empowered Spell: the player rolls the damage, rolls some dice again, and gives the total
         let damage_about = if by.empower > 0 { format!("{}: damage (Empowered Spell: roll up to {} of the dice again)", spell.name, by.empower) } else { format!("{}: damage", spell.name) };
         // Supreme Healing: the healing dice at their highest, nothing to roll
@@ -1927,7 +2857,14 @@ impl World {
             if by.extend {
                 h.rounds_left = h.rounds_left.map(|r| (r * 2).min(14_400));
             }
+            h.rules.extend(by.shapes.iter().cloned());
+            // asleep from Sleep: damage wakes them
+            h.ends_on_damage |= !spell.pool.trim().is_empty();
             h.by = by.combatant.clone().unwrap_or_default();
+            h.clock = self.clock_of(&h.by, spell);
+            if spell.act.as_ref().is_some_and(|a| a.immunity) {
+                h.then_immune = crate::creature_actions::immunity_key(&h.by, &spell.name);
+            }
             h.by_pc = by.combatant.as_deref().and_then(|c| self.pc_of(c)).unwrap_or_default();
             h.by_name = by.combatant.as_deref().and_then(|c| self.campaign.encounter.find(c)).map(|c| c.name.clone()).unwrap_or_default();
         }
@@ -1936,13 +2873,85 @@ impl World {
         let own = [by.combatant.clone().unwrap_or_default()];
         let targets: &[String] = if targets.is_empty() && by.combatant.is_some() && spell.range.trim().to_lowercase().starts_with("self") && spell.area.is_none() && (hold.is_some() || !spell.temp_hp.trim().is_empty()) { &own } else { targets };
         let mut parts: Vec<String> = Vec::new();
+        // the kinds of creature it does nothing to
+        let mut kept: Vec<String> = Vec::new();
+        for t in targets {
+            if spell_affects(spell, &self.kind_of(t)) {
+                kept.push(t.clone());
+            } else if !kept.contains(t) {
+                let what = if spell.only.is_empty() { format!("it does nothing to {}", spell.except.join(" or ")) } else { format!("it only works on {}", spell.only.join(" or ")) };
+                parts.push(format!("{}: nothing happens ({what})", self.who_is(t)));
+            }
+        }
+        // fewer picked than there are darts: the rest go round the same ones
+        if let (Some(n), false) = (darts, kept.is_empty()) {
+            let picked = kept.clone();
+            while (kept.len() as u32) < n {
+                kept.push(picked[kept.len() % picked.len()].clone());
+            }
+        }
+        let targets: &[String] = &kept;
         let mut total_damage = 0;
         let mut any_hit = None;
         let mut hits: Vec<(String, bool)> = Vec::new();
         // an area was measured from where it was put, not from its caster
         let attacker = by.combatant.as_deref().filter(|_| !aimed);
 
-        if !spell.revive.is_empty() {
+        if !spell.pool.trim().is_empty() {
+            // Sleep: so many hit points of creatures, the weakest first
+            let dice = if slot > spell.level && !spell.upcast.trim().is_empty() { format!("{} + {}", spell.pool, mul_dice(&spell.upcast, slot - spell.level)) } else { spell.pool.clone() };
+            self.rng.about(format!("{}: hit points of creatures", spell.name));
+            let mut left = expr::roll(&dice, &env, &mut self.rng).map_err(|e| format!("'{dice}': {e}"))?.int().max(0) as i32;
+            parts.push(format!("{left} hit points of creatures"));
+            let mut there: Vec<(i32, String)> = targets.iter().filter_map(|t| self.campaign.encounter.find(t).map(|c| (c.hp, t.clone()))).collect();
+            there.sort();
+            for (hp, t) in there {
+                let (tname, _) = self.target_name(&t)?;
+                let c = self.campaign.encounter.find(&t).cloned().unwrap_or_default();
+                let immune = match &c.kind {
+                    CombatantKind::Creature { template } => self.library.creatures.get(template).is_some_and(|cr| cr.kind.to_lowercase().contains("undead") || cr.condition_immunities.iter().any(|x| ["charmed", "unconscious"].contains(&x.trim().to_lowercase().as_str()))),
+                    CombatantKind::Pc { id } => self.sheet(id).is_some_and(|s| crate::passives::has(&s, "Fey Ancestry")),
+                    _ => false,
+                };
+                if hp <= 0 || c.conditions.iter().any(|x| x == "unconscious") {
+                    continue;
+                }
+                if immune {
+                    hits.push((t.clone(), false));
+                    parts.push(format!("{tname} can't be put to sleep"));
+                    continue;
+                }
+                if hp > left {
+                    hits.push((t.clone(), false));
+                    continue;
+                }
+                left -= hp;
+                hits.push((t.clone(), true));
+                any_hit = Some(true);
+                if hold.is_none() {
+                    parts.push(format!("{tname} ({hp} hit points) is affected"));
+                }
+            }
+            if !hits.iter().any(|h| h.1) {
+                parts.push("no one is affected".into());
+            }
+        } else if spell.max_hp > 0 {
+            // Power Word Stun: no save at first, only under so many hit points
+            for t in targets {
+                let (tname, _) = self.target_name(t)?;
+                let hp = self.campaign.encounter.find(t).map_or(0, |c| c.hp);
+                if hp <= spell.max_hp {
+                    any_hit = Some(true);
+                    hits.push((t.clone(), true));
+                    if let Some(h) = &hold {
+                        failed.push((t.clone(), h.clone()));
+                    }
+                } else {
+                    hits.push((t.clone(), false));
+                    parts.push(format!("{tname} has more than {} hit points: nothing happens", spell.max_hp));
+                }
+            }
+        } else if !spell.revive.is_empty() {
             // revivify, raise dead...: only a dead character comes back
             if targets.is_empty() {
                 parts.push("pick the dead creature as the target".into());
@@ -1953,6 +2962,16 @@ impl World {
                     Some(CombatantKind::Pc { id }) => Some(id),
                     _ => None,
                 };
+                if let Some(n) = self.sidekick_id(t).filter(|n| apply && self.sidekick_dead(*n)) {
+                    let max = self.campaign.encounter.find(t).map_or(1, |c| c.hp_max).max(1);
+                    let hp = if spell.revive.trim() == "max" { max } else {
+                        self.rng.about(format!("{}: hit points on coming back", spell.name));
+                        expr::roll(&spell.revive, &env, &mut self.rng).map_err(|e| format!("revive '{}': {e}", spell.revive))?.int().clamp(1, max as i64) as i32
+                    };
+                    self.revive_sidekick(n, hp);
+                    parts.push(format!("{tname} returns to life with {hp} hit point{}", if hp == 1 { "" } else { "s" }));
+                    continue;
+                }
                 let Some(id) = pc.filter(|id| self.campaign.character(id).map(|c| c.is_dead()).unwrap_or(false)) else {
                     parts.push(format!("{tname} isn't dead, so nothing happens"));
                     continue;
@@ -1985,7 +3004,10 @@ impl World {
                 let (tname, _) = self.target_name(t)?;
                 if apply {
                     let got = self.heal(t, amount);
-                    parts.push(format!("{tname} regains {got} hit points"));
+                    parts.push(match self.cant_heal(t, true) {
+                        Some(why) => format!("{tname} can't regain hit points ({why})"),
+                        None => format!("{tname} regains {got} hit points"),
+                    });
                 } else {
                     parts.push(format!("{tname} regains {amount} hit points (the DM applies it)"));
                 }
@@ -2013,7 +3035,7 @@ impl World {
                 parts.push(line);
             }
             for t in targets {
-                let r = self.resolve_attack_with(attacker, reach, "spell attack", by.attack, "", &damage, &spell.damage_type, &[], true, &Riders::default(), t, mode, &env, apply)?.0;
+                let r = self.resolve_attack_with(attacker, reach, if spell.act.is_some() { &spell.name } else { "spell attack" }, by.attack, "", &damage, &spell.damage_type, &[], true, &Riders::default(), t, mode, &env, apply)?.0;
                 // Repelling Blast: a hit pushes it up to 10 feet away
                 let mut r = r;
                 if let (true, Some(true), Some(me)) = (repel, r.hit, by.combatant.as_deref()) {
@@ -2021,6 +3043,11 @@ impl World {
                     if moved > 0 {
                         r.text.push_str(&format!(" · Repelling Blast pushes it {moved} ft"));
                     }
+                }
+                // Shocking Grasp: a hit takes its reaction until its next turn
+                if spell.no_reactions && r.hit == Some(true) {
+                    self.spend_reaction(t);
+                    r.text.push_str(" · it can't take reactions until the start of its next turn");
                 }
                 total_damage += r.damage;
                 any_hit = Some(any_hit.unwrap_or(false) || r.hit.unwrap_or(false));
@@ -2035,8 +3062,20 @@ impl World {
             if targets.is_empty() {
                 parts.push(if amount > 0 { format!("{save_name} save DC {} · {amount} {}", by.dc, spell.damage_type) } else { format!("{save_name} save DC {}", by.dc) });
             }
+            // a creature's action: more damage, a push, damage on a made save
+            let act = spell.act.as_deref().cloned();
+            let mut also = Vec::new();
+            let mut made_damage = None;
+            for (dice, kind) in act.iter().flat_map(|a| &a.also) {
+                self.rng.about(format!("{}: {kind} damage", spell.name));
+                also.push((expr::roll(dice, &env, &mut self.rng).map_err(|e| format!("damage '{dice}': {e}"))?.int().max(0) as i32, kind.clone()));
+            }
+            if let Some((dice, kind)) = act.as_ref().and_then(|a| a.made.as_ref()) {
+                self.rng.about(format!("{}: damage on a made save", spell.name));
+                made_damage = Some((expr::roll(dice, &env, &mut self.rng).map_err(|e| format!("damage '{dice}': {e}"))?.int().max(0) as i32, kind.clone()));
+            }
             let roll = format!("save:{ability}");
-            let call = crate::odds::Call { roll: &roll, known: true, magic: true, damage_type: &spell.damage_type, text: &spell.description };
+            let call = crate::odds::Call { roll: &roll, known: true, magic: act.as_ref().is_none_or(|a| a.magic), damage_type: &spell.damage_type, text: &spell.description };
             for t in targets {
                 let (tname, _) = self.target_name(t)?;
                 let effect = crate::asks::AskEffect {
@@ -2044,7 +3083,7 @@ impl World {
                     source: spell.name.clone(),
                     kind: "save".into(),
                     fail_damage: amount,
-                    save_damage: if spell.save_half || potent { amount / 2 } else { 0 },
+                    save_damage: if spell.save_keeps_damage { amount } else if spell.save_half || potent { amount / 2 } else { 0 },
                     damage_type: spell.damage_type.clone(),
                     apply,
                     magical: true,
@@ -2056,7 +3095,29 @@ impl World {
                 let effect = crate::asks::AskEffect { cover: cover.bonus(), ..effect };
                 // Evasion: none on a made Dexterity save, half on a failed one
                 let (fail_damage, save_damage) = self.evade(t, &ability, effect.fail_damage, effect.save_damage);
-                let effect = crate::asks::AskEffect { fail_damage, save_damage, ..effect };
+                // Harm: never below so many hit points
+                let most = if spell.leaves > 0 { (self.campaign.encounter.find(t).map_or(0, |c| c.hp) - spell.leaves).max(0) } else { i32::MAX };
+                let (fail_damage, save_damage) = (fail_damage.min(most), save_damage.min(most));
+                let mut effect = crate::asks::AskEffect { fail_damage, save_damage, ..effect };
+                if let Some(a) = &act {
+                    effect.by = by.combatant.clone().unwrap_or_default();
+                    effect.also = also.iter().map(|(n, k)| (self.evade(t, &ability, *n, if spell.save_half { n / 2 } else { 0 }), k.clone())).map(|((f, m), k)| (f, m, k)).collect();
+                    if let Some((n, kind)) = &made_damage {
+                        (effect.save_damage, effect.made_type) = (*n, kind.clone());
+                    }
+                    (effect.drops, effect.push, effect.push_made) = (a.drops, a.push, a.push_made);
+                    if a.prone {
+                        effect.condition = "prone".into();
+                    }
+                    if !a.years.is_empty() {
+                        self.rng.about(format!("{}: years for {tname}", spell.name));
+                        let n = expr::roll(&a.years, &env, &mut self.rng).map(|r| r.int()).unwrap_or(1);
+                        effect.fail_note = format!("{n} year{} older or younger, as the creature chooses (never younger than 1)", if n == 1 { "" } else { "s" });
+                    }
+                    if a.immunity {
+                        effect.then_immune = crate::creature_actions::immunity_key(&effect.by, &spell.name);
+                    }
+                }
                 // Careful Spell: this one makes the save, whatever it rolls
                 if by.protect.contains(t) {
                     let effect = crate::asks::AskEffect { spell_on: None, ..effect };
@@ -2067,6 +3128,20 @@ impl World {
                     parts.push(line);
                     continue;
                 }
+                // a new shape: their own side is willing, a shapechanger never changes
+                let shapes = crate::shapes::read(spell).is_some();
+                if shapes && self.is_shapechanger(t) {
+                    any_hit = Some(any_hit.unwrap_or(false));
+                    hits.push((t.clone(), false));
+                    parts.push(format!("{tname} is a shapechanger: nothing happens"));
+                    continue;
+                }
+                if let (true, Some(h)) = (self.lets_shape(by.combatant.as_deref(), t, spell), &hold) {
+                    failed.push((t.clone(), h.clone()));
+                    any_hit = Some(true);
+                    hits.push((t.clone(), true));
+                    continue;
+                }
                 // Heightened Spell: disadvantage on this save
                 let heightened = !by.heighten.is_empty() && by.heighten == *t;
                 let mut o = self.combatant_odds(t, &call);
@@ -2075,7 +3150,7 @@ impl World {
                     o.why.push("disadvantage: Heightened Spell".into());
                 }
                 // a character's save is their player's to roll: it lands when they do
-                if let (Some(pc), None) = (self.pc_of(t), &o.auto_fail) {
+                if let (Some(pc), None) = (self.roller(t), &o.auto_fail) {
                     if let Some(n) = self.ask_for(&pc, &roll, Some(by.dc), &call, effect.clone()) {
                         if heightened {
                             if let Some(a) = self.campaign.asks.iter_mut().find(|a| a.id == n) {
@@ -2094,10 +3169,10 @@ impl World {
                     None => {
                         let bonus = self.save_bonus(t, &ability);
                         self.rng.about(format!("{}: {tname}'s {save_name} save", spell.name));
-                        let (d, _) = self.d20(o.mode);
+                        let (d, _) = self.dice_of(t, |w| w.d20(o.mode));
                         // Bless, Bane on a creature
                         let dice = self.campaign.encounter.find(t).map(|c| crate::spell_effects::creature_dice(c, &[&format!("save.{ability}"), "save.all"])).unwrap_or_default();
-                        let more = if dice.is_empty() { 0 } else { expr::roll(&dice, &Env::new(), &mut self.rng).map(|r| r.int() as i32).unwrap_or(0) };
+                        let more = if dice.is_empty() { 0 } else { self.dice_of(t, |w| expr::roll(&dice, &Env::new(), &mut w.rng).map(|r| r.int() as i32).unwrap_or(0)) };
                         let more = more + cover.bonus();
                         (d + bonus + more >= by.dc, d + bonus + more)
                     }
@@ -2115,7 +3190,11 @@ impl World {
                 let effect = crate::asks::AskEffect { spell_on: None, ..effect };
                 // Legendary Resistance: the DM may turn it into a success
                 let offered = !saved && self.offer_legendary(t, &effect, hold.as_ref().map(|h| h.spell.as_str()).unwrap_or(""));
+                let again = !saved && o.auto_fail.is_none() && self.offer_reroll(t, &effect, hold.as_ref().map(|h| h.spell.as_str()).unwrap_or(""), &ability, by.dc);
                 let mut line = self.save_lands(t, &effect, saved, &format!("{tname} {how}"));
+                if again {
+                    line.push_str(" · it can roll the save again");
+                }
                 if offered {
                     line.push_str(" · Legendary Resistance can make it a success (the DM chooses)");
                 }
@@ -2130,12 +3209,17 @@ impl World {
             }
         } else if !damage.is_empty() {
             self.rng.about(damage_about.clone());
-            let amount = expr::roll(&damage, &env, &mut self.rng).map_err(|e| format!("damage '{damage}': {e}"))?.int().max(0) as i32;
+            let mut amount = expr::roll(&damage, &env, &mut self.rng).map_err(|e| format!("damage '{damage}': {e}"))?.int().max(0) as i32;
             if targets.is_empty() {
                 parts.push(format!("{amount} {}", spell.damage_type));
             }
-            for t in targets {
+            for (i, t) in targets.iter().enumerate() {
                 let (tname, _) = self.target_name(t)?;
+                // each dart has its own dice
+                if darts.is_some() && i > 0 {
+                    self.rng.about(damage_about.clone());
+                    amount = expr::roll(&damage, &env, &mut self.rng).map_err(|e| format!("damage '{damage}': {e}"))?.int().max(0) as i32;
+                }
                 if apply {
                     let (_, note) = self.deal_damage(t, amount, &spell.damage_type);
                     parts.push(format!("{tname} takes {amount} {}{note}", spell.damage_type));
@@ -2178,6 +3262,14 @@ impl World {
                 }
             }
         }
+        // Light: what it touches shines, with whoever carries it (the caster, with no one named)
+        if let (Some((bright, dim)), true) = (crate::sight::glow_of(spell), apply) {
+            if let Some(on) = targets.first().cloned().or_else(|| by.combatant.clone()) {
+                let e = crate::model::SpellOn { spell: spell.id.clone(), name: spell.name.clone(), by: by.combatant.clone().unwrap_or_default(), rounds_left: crate::spellfx::rounds(spell), rules: vec![format!("{}{bright} {dim}", crate::sight::GLOW)], ..Default::default() };
+                self.put_effect(&on, e);
+                parts.push(format!("{} carries its light: bright for {bright} ft, dim to {dim} ft", self.who_is(&on)));
+            }
+        }
         Ok(Resolved { parts, damage: total_damage, any_hit, hits, holds })
     }
 
@@ -2198,6 +3290,7 @@ impl World {
     /// Start the fight: sort by initiative, round 1.
     pub fn start_encounter(&mut self) {
         self.campaign.encounter.start();
+        self.fresh_lairs();
         self.fresh_turn();
         self.campaign.say("", "Roll for initiative! The fight begins.", "turn");
         self.announce_turn();
@@ -2206,12 +3299,20 @@ impl World {
 
     /// Move to the next combatant that can still act.
     pub fn next_turn(&mut self) {
+        // a spell still waiting to be countered goes through
+        if self.held_cast.is_some() {
+            self.release_cast(false);
+        }
+        self.tidy_fight();
         // the end of this one's turn: a save against what holds it
         if let Some(now) = self.campaign.encounter.current().filter(|_| self.campaign.encounter.active).map(|c| c.id.clone()) {
             self.repeat_saves(&now);
+            self.swallow_turn_end(&now);
+            self.order_ends(&now);
             self.turn_end_effects(&now);
             self.turn_triggers(&now, "turn_end");
             self.condition_turn_end(&now);
+            self.rage_turn_end(&now);
             // a spell area that acts at the end of a turn (Wall of Fire)
             self.areas_at_turn(&now, false);
             if let Some(c) = self.campaign.encounter.find_mut(&now).filter(|c| c.surprised) {
@@ -2220,11 +3321,27 @@ impl World {
             }
         }
         let n = self.campaign.encounter.combatants.len();
+        // Thief's Reflexes: a second turn in the first round, at their initiative less 10
+        if let Some(next) = self.campaign.encounter.resume.take() {
+            // that turn is over: the round goes on from where it was
+            self.campaign.encounter.turn = next.clamp(1, n.max(1)) - 1;
+        } else if let Some(thief) = self.second_turn_due() {
+            let e = &mut self.campaign.encounter;
+            e.resume = Some(e.turn + 1);
+            e.turn = thief;
+            e.combatants[thief].second_turn = true;
+            self.fresh_turn();
+            let name = self.campaign.encounter.combatants[thief].name.clone();
+            self.campaign.say(&name, "takes a second turn this round (Thief's Reflexes)", "turn");
+            self.announce_turn();
+            self.touch();
+            return;
+        }
         for _ in 0..n.max(1) {
             self.campaign.encounter.next_turn();
             self.spell_rounds(false);
             // the dead creatures are skipped; a dying character still rolls death saves
-            let skip = self.campaign.encounter.current().map(|c| c.is_down() && !matches!(c.kind, CombatantKind::Pc { .. })).unwrap_or(false);
+            let skip = self.campaign.encounter.current().map(|c| (c.is_down() && !matches!(c.kind, CombatantKind::Pc { .. }) && !self.sidekick_dying(&c.id) && !self.regenerates_from_zero(&c.id)) || self.lair_rests(c)).unwrap_or(false);
             if !skip {
                 break;
             }
@@ -2232,6 +3349,7 @@ impl World {
         self.fresh_turn();
         self.announce_turn();
         self.touch();
+        self.skip_ridden();
     }
 
     /// Back to the turn before, for one ended by mistake.
@@ -2246,8 +3364,9 @@ impl World {
         if !self.campaign.encounter.active {
             return Err("no fight is running".into());
         }
-        let mine = matches!(self.campaign.encounter.current().map(|c| &c.kind), Some(CombatantKind::Pc { id }) if id == character_id);
-        if !mine {
+        let now = self.campaign.encounter.current();
+        let mine = matches!(now.map(|c| &c.kind), Some(CombatantKind::Pc { id }) if id == character_id);
+        if !mine && now.and_then(|c| self.run_by(&c.id)).as_deref() != Some(character_id) {
             return Err("it is not your turn".into());
         }
         self.next_turn();
@@ -2256,6 +3375,9 @@ impl World {
 
     /// A short or long rest for one character.
     pub fn rest(&mut self, character_id: &str, long: bool) -> Result<(), String> {
+        if self.campaign.encounter.active && self.pc_combatant(character_id).is_some() {
+            return Err("no resting in the middle of a fight: end the fight first".into());
+        }
         // hours in a beast's shape go by first: a long rest heals the shape they end in
         if self.campaign.character(character_id).is_some_and(|c| !c.is_dead() && (!long || c.hp.current > 0)) {
             if let Some(l) = self.rest_in_shape(character_id, long) {
@@ -2263,6 +3385,9 @@ impl World {
             }
         }
         let sheet = self.sheet(character_id).ok_or("no such character")?;
+        // what stops healing for longer than the rest (a mummy's rot)
+        let hours = if long { 4800 } else { 600 };
+        let sick = self.campaign.character(character_id).is_some_and(|c| c.spell_effects.iter().any(|e| e.rounds_left.is_none_or(|n| n > hours) && (e.has_rule(crate::lingering::NO_HEALING) || e.has_rule(crate::lingering::ONLY_MAGIC_HEALS))));
         let ch = self.campaign.character_mut(character_id).ok_or("no such character")?;
         if ch.is_dead() {
             return Err(format!("{} is dead. Resting won't bring them back; that takes magic such as revivify or raise dead.", ch.name));
@@ -2271,13 +3396,16 @@ impl World {
             return Err(format!("{} needs at least 1 hit point to benefit from a long rest.", ch.name));
         }
         if long {
-            ch.hp.current = sheet.hp_max;
+            if !sick {
+                ch.hp.current = sheet.hp_max;
+            }
             ch.hp.temp = 0;
             ch.spells.slots_used.clear();
             ch.spells.pact_slots_used = 0;
             ch.death_saves = Default::default();
             ch.spells.extra_slots.clear();
             ch.uses.clear();
+            ch.hp.max_lost = 0;
             ch.exhaustion = ch.exhaustion.saturating_sub(1);
             ch.divine_wait = ch.divine_wait.saturating_sub(1);
             ch.conditions.retain(|c| c != "concentrating" && c != "unconscious");
@@ -2290,13 +3418,27 @@ impl World {
             }
         } else {
             ch.spells.pact_slots_used = 0;
-            let short: Vec<String> = sheet.features.iter().filter(|f| f.recharge.replace(' ', "_").to_lowercase().contains("short")).map(|f| f.name.clone()).collect();
+            let mut short: Vec<String> = sheet.features.iter().filter(|f| f.recharge.replace(' ', "_").to_lowercase().contains("short")).map(|f| f.name.clone()).collect();
+            // Font of Inspiration: Bardic Inspiration comes back on a short rest too
+            if sheet.features.iter().any(|f| f.name == "Font of Inspiration") {
+                short.push("Bardic Inspiration".into());
+            }
             ch.uses.retain(|k, _| !short.contains(k));
+            // Sorcerous Restoration: 4 sorcery points back
+            if sheet.features.iter().any(|f| f.name == "Sorcerous Restoration") {
+                if let Some(n) = ch.uses.get_mut("Font of Magic") {
+                    *n = n.saturating_sub(4);
+                }
+            }
             // Relentless Rage starts again at DC 10 after any rest
             ch.uses.remove("Relentless Rage");
         }
-        // a rage lasts a minute: no rest keeps it
+        // a rage lasts a minute: no rest keeps it (a frenzy leaves its exhaustion)
         ch.conditions.retain(|c| c != "raging");
+        if ch.conditions.iter().any(|c| c == "frenzied") {
+            ch.conditions.retain(|c| c != "frenzied");
+            ch.exhaustion = (ch.exhaustion + 1).min(6);
+        }
         // nor a Bardic Inspiration die (ten minutes)
         ch.inspired = None;
         // a new rest, a new Song of Rest
@@ -2307,6 +3449,7 @@ impl World {
         if long {
             self.dawn_for(character_id);
         }
+        self.companions_rest(character_id, long);
         self.sync_combatant_from_pc(character_id);
         // a rest variant says how long it took
         let took = self.rest_variant().map(|v| if long { v.long.clone() } else { v.short.clone() }).filter(|t| !t.is_empty()).map(|t| format!(" ({t})")).unwrap_or_default();
@@ -2317,6 +3460,12 @@ impl World {
 
     /// Spend one hit die during a short rest: roll it, add Constitution.
     pub fn spend_hit_die(&mut self, character_id: &str, die: &str) -> Result<ActionResult, String> {
+        if self.campaign.encounter.active && self.pc_combatant(character_id).is_some() {
+            return Err("hit dice are spent in a short rest, not in the middle of a fight".into());
+        }
+        if let Some(why) = self.cant_heal(&self.pc_combatant(character_id).unwrap_or_else(|| character_id.to_string()), false) {
+            return Err(format!("you can't regain hit points this way ({why})"));
+        }
         let sheet = self.sheet(character_id).ok_or("no such character")?;
         let have = sheet.hit_dice.get(die).copied().ok_or("no such hit die")?;
         let sides: u32 = die.trim_start_matches('d').parse().map_err(|_| "no such hit die")?;
@@ -2337,6 +3486,10 @@ impl World {
         if ch.is_dead() {
             return Err(format!("{} is dead and can't spend hit dice", ch.name));
         }
+        // dying: no rest to spend them in. Stable at 0, they come to with the hit points
+        if ch.hp.current <= 0 && !ch.conditions.iter().any(|c| c == "stable") {
+            return Err(format!("{} is dying and can't spend hit dice", ch.name));
+        }
         let used = ch.hp.hit_dice_used.entry(die.to_string()).or_insert(0);
         if *used >= have {
             return Err(format!("no {die} hit dice left"));
@@ -2349,6 +3502,9 @@ impl World {
         let before = ch.hp.current;
         ch.hp.current = (ch.hp.current + gain).min(sheet.hp_max);
         let got = ch.hp.current - before;
+        if before <= 0 && got > 0 {
+            revive(ch, got);
+        }
         let name = ch.name.clone();
         let sang = song.as_ref().map(|(bard, _)| format!(" + {sung} ({bard}'s Song of Rest)")).unwrap_or_default();
         let text = format!("spends a hit die: {roll} {}{sang} = {gain}, regains {got} hit points", expr::fmt_bonus(con as i64));
@@ -2360,6 +3516,17 @@ impl World {
 
     /// A dying character's death saving throw.
     pub fn death_save(&mut self, character_id: &str) -> Result<ActionResult, String> {
+        // one a turn, at the start of theirs, while a fight is on
+        if self.campaign.encounter.active {
+            if let Some(c) = self.pc_combatant(character_id).and_then(|cid| self.campaign.encounter.find(&cid)) {
+                if self.campaign.encounter.current().is_some_and(|now| now.id != c.id) {
+                    return Err("a death save is rolled at the start of your own turn".into());
+                }
+                if c.death_saved && self.campaign.character(character_id).is_some_and(|ch| ch.hp.current <= 0 && !ch.is_dead()) {
+                    return Err("you have rolled this turn's death save".into());
+                }
+            }
+        }
         let who = self.campaign.character(character_id).map(|c| c.name.clone()).unwrap_or_default();
         self.rng.about(format!("{who}: death save"));
         let d = self.rng.roll_die(20) as i32;
@@ -2377,13 +3544,17 @@ impl World {
         if ch.is_dead() {
             return Err(format!("{} has already died", ch.name));
         }
+        if ch.conditions.iter().any(|c| c == "stable") {
+            return Err(format!("{} is stable and rolls no more death saves", ch.name));
+        }
         let mut text = format!("death save: {d}");
         let at;
         if d == 20 {
             at = Moment::Twenty;
             ch.hp.current = 1;
             ch.death_saves = Default::default();
-            text.push_str(" · back on their feet with 1 hit point!");
+            ch.conditions.retain(|c| c != "unconscious" && c != "stable");
+            text.push_str(" · awake again with 1 hit point!");
         } else if d >= 10 {
             ch.death_saves.successes += 1;
             at = if ch.death_saves.successes >= 3 { Moment::Stable } else { Moment::Success(ch.death_saves.successes) };
@@ -2408,6 +3579,12 @@ impl World {
         }
         let name = ch.name.clone();
         self.sync_combatant_from_pc(character_id);
+        if let Some(c) = self.pc_combatant(character_id).and_then(|cid| self.campaign.encounter.find_mut(&cid)) {
+            c.death_saved = true;
+            if d == 20 {
+                c.conditions.retain(|x| x != "unconscious" && x != "stable");
+            }
+        }
         // back on their feet is there for all to see
         if hide && d != 20 {
             let r = self.secret_death_save(&name, text);
@@ -2654,6 +3831,19 @@ mod tests {
         let r = w.pc_cast("wiz", "fireball", 3, &["troll".into(), "cle".into()], RollMode::Normal).unwrap();
         assert!(r.text.contains("save"), "{}", r.text);
         assert!(w.pc_cast("wiz", "fireball", 4, &[], RollMode::Normal).is_err(), "a level 5 wizard has no level 4 slot");
+        // one that needs a creature they can see: refused in the dark, no slot spent
+        let sp = Spell { description: "A dart hits a creature that you can see within range.".into(), ..w.library.spells["magic_missile"].clone() };
+        w.library.insert(Entry::Spell(sp), None);
+        w.campaign.map.darkness = 1.0;
+        for (id, x) in [("wiz", 3), ("troll", 5)] {
+            w.campaign.encounter.find_mut(id).unwrap().pos = Some(crate::grid::Pos::new(x, 3));
+        }
+        let e = w.pc_cast("wiz", "magic_missile", 1, &["troll".into()], RollMode::Normal).unwrap_err();
+        assert!(e.contains("you can't see") && e.contains("darkness"), "{e}");
+        assert_eq!(w.campaign.character("wiz").unwrap().spells.slots_used[0], 0);
+        w.campaign.settings.sight_matters = false;
+        assert!(w.pc_cast("wiz", "magic_missile", 1, &["troll".into()], RollMode::Normal).is_ok());
+        w.campaign.map.darkness = 0.0;
         // cantrip: two dice at level 5, AC 5 is hard to miss
         let r = w.pc_cast("wiz", "fire_bolt", 0, &["troll".into()], RollMode::Advantage).unwrap();
         assert!(r.text.contains("advantage"));
@@ -2727,13 +3917,13 @@ mod tests {
         w.campaign.encounter.find_mut("troll").unwrap().pos = Some(troll);
         let slots = |w: &World| w.campaign.character("wiz").unwrap().spells.slots_used.get(2).copied().unwrap_or(0);
         // too far: nothing is spent
-        let far = Aim { x: wiz.x + 60, y: wiz.y, angle: 0.0 };
+        let far = Aim { x: wiz.x + 60, y: wiz.y, angle: 0.0, way: 0 };
         assert!(w.pc_cast_at("wiz", "fireball", 3, &[], Some(&far), RollMode::Normal).unwrap_err().contains("ft away"));
         // someone outside the area can't be caught in it
-        let off = Aim { x: troll.x + 8, y: troll.y, angle: 0.0 };
+        let off = Aim { x: troll.x + 8, y: troll.y, angle: 0.0, way: 0 };
         assert!(w.pc_cast_at("wiz", "fireball", 3, &["troll".into()], Some(&off), RollMode::Normal).unwrap_err().contains("not in the spell's area"));
         assert_eq!(slots(&w), 0);
-        let on = Aim { x: troll.x, y: troll.y, angle: 0.0 };
+        let on = Aim { x: troll.x, y: troll.y, angle: 0.0, way: 0 };
         w.pc_cast_at("wiz", "fireball", 3, &["troll".into()], Some(&on), RollMode::Normal).unwrap();
         assert_eq!(slots(&w), 1);
         let dm = w.map_view(&crate::view::Viewer::Dm).effects;
@@ -2742,7 +3932,7 @@ mod tests {
         assert!(dm[0].from.is_some() && dm[0].cells.contains(&troll));
         // a creature the players can't see casts: they see the blast, not where it came from
         w.campaign.encounter.find_mut("troll").unwrap().visible = false;
-        let r = w.creature_cast("troll", "fireball", 3, &["wiz".into()], Some(&Aim { x: wiz.x, y: wiz.y, angle: 0.0 }), RollMode::Normal, 15, 7).unwrap();
+        let r = w.creature_cast("troll", "fireball", 3, &["wiz".into()], Some(&Aim { x: wiz.x, y: wiz.y, angle: 0.0, way: 0 }), RollMode::Normal, 15, 7).unwrap();
         assert!(r.text.contains("Dexterity save"), "{}", r.text);
         assert_eq!(w.campaign.table.last().unwrap().who, "Something unseen");
         let seen = w.map_view(&crate::view::Viewer::Character("wiz".into())).effects;
@@ -2829,6 +4019,70 @@ mod tests {
         assert_eq!(w.sheet("wiz").unwrap().speed, 0);
         w.campaign.character_mut("wiz").unwrap().exhaustion = 6;
         assert!(w.campaign.character("wiz").unwrap().is_dead());
+    }
+
+    #[test]
+    fn dying_follows_the_rules() {
+        let fails = |w: &World| w.campaign.character("cle").unwrap().death_saves.failures;
+        let has = |w: &World, c: &str| w.campaign.character("cle").unwrap().conditions.iter().any(|x| x == c);
+        let down = || {
+            let mut w = world();
+            let hp = w.campaign.encounter.find("cle").unwrap().hp;
+            w.deal_damage("cle", hp, "fire");
+            w
+        };
+        // hurt at 0: one failed save, two on a critical hit, dead at three
+        let mut w = down();
+        assert_eq!(fails(&w), 0);
+        w.deal_damage("cle", 1, "fire");
+        assert_eq!(fails(&w), 1);
+        w.crit_now = true;
+        w.deal_damage("cle", 1, "fire");
+        w.crit_now = false;
+        assert_eq!(fails(&w), 3);
+        assert!(w.campaign.character("cle").unwrap().is_dead());
+        assert_eq!(w.heal("cle", 5), 0, "healing does nothing for the dead");
+        // damage past 0 of the hit point maximum or more kills outright
+        let mut w = world();
+        let c = w.campaign.encounter.find("cle").unwrap().clone();
+        w.deal_damage("cle", c.hp + c.hp_max - 1, "fire");
+        assert!(!w.campaign.character("cle").unwrap().is_dead(), "one short of it");
+        let mut w = world();
+        w.deal_damage("cle", c.hp + c.hp_max, "fire");
+        assert!(w.campaign.character("cle").unwrap().is_dead());
+        let mut w = down();
+        w.deal_damage("cle", c.hp_max, "fire");
+        assert!(w.campaign.character("cle").unwrap().is_dead(), "and the same when already at 0");
+        // stable: no more death saves, and a hit die brings them round
+        let mut w = down();
+        w.campaign.character_mut("cle").unwrap().conditions.push("stable".into());
+        assert!(w.death_save("cle").unwrap_err().contains("stable"));
+        assert!(w.spend_hit_die("cle", "d8").is_ok());
+        assert!(w.campaign.character("cle").unwrap().hp.current > 0 && !has(&w, "unconscious") && !has(&w, "stable"));
+        // dying: no hit dice
+        let mut w = down();
+        assert!(w.spend_hit_die("cle", "d8").unwrap_err().contains("dying"));
+        // one death save a turn, on their own turn
+        w.campaign.encounter.active = true;
+        w.campaign.encounter.turn = 0;
+        assert!(w.death_save("cle").unwrap_err().contains("your own turn"));
+        w.campaign.encounter.turn = 1;
+        assert!(w.death_save("cle").is_ok());
+        if w.campaign.character("cle").unwrap().hp.current == 0 && !w.campaign.character("cle").unwrap().is_dead() {
+            assert!(w.death_save("cle").unwrap_err().contains("this turn"));
+        }
+        // a 20 wakes them
+        for seed in 0..400 {
+            let mut w = down();
+            w.rng = crate::Rng::seeded(seed);
+            if w.death_save("cle").unwrap().total == 20 {
+                assert_eq!(w.campaign.character("cle").unwrap().hp.current, 1);
+                assert!(!has(&w, "unconscious") && has(&w, "prone"), "awake, still on the floor");
+                assert!(!w.campaign.encounter.find("cle").unwrap().conditions.iter().any(|x| x == "unconscious"));
+                return;
+            }
+        }
+        panic!("no 20 rolled");
     }
 
     #[test]

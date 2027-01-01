@@ -103,12 +103,43 @@ pub struct Tactics {
     pub grappled_by: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub holding: Vec<String>,
+    /// Their light shines one way only (a bullseye lantern): they can turn it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cone_light: bool,
     /// Surprised: no move, action or reaction until their first turn ends.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub surprised: bool,
     /// Hidden from these (names), after the Hide action.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hidden_from: Vec<String>,
+    /// A spell being cast that they could counter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counter: Option<crate::counter::CounterOffer>,
+    /// How they move now (climb, swim, squeeze, fly; empty: walking), and whether they could fly.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub move_mode: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub can_fly: bool,
+    /// Looking away from every gaze.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub averting: bool,
+    /// Witch Sight: who within 30 feet is not what they seem.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub true_forms: Vec<String>,
+    /// The slots they could spend on Dispel Magic at a spell's area.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dispel: Vec<u32>,
+    /// Their mount's name, and the feet it can still move this turn.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub riding: String,
+    #[serde(default)]
+    pub mount_left: u32,
+    /// Alchemist's fire burns on them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub burning: bool,
+    /// Rounds of air left while holding their breath or suffocating.
+    #[serde(default)]
+    pub breath: u32,
 }
 
 /// A segment between two points crosses this square (shrunk a little, so
@@ -238,12 +269,12 @@ impl World {
     /// the mover's own turn (being pushed provokes nothing).
     pub(crate) fn offer_opportunities(&mut self, mover: &str, path: &[Pos]) {
         let e = &self.campaign.encounter;
-        if !e.active || !self.campaign.settings.opportunity_attacks || path.len() < 2 || e.current().is_none_or(|c| c.id != mover) {
+        if !e.active || !self.campaign.settings.opportunity_attacks || path.len() < 2 || e.current().is_none_or(|c| c.id != mover && c.riding != mover) {
             return;
         }
         let Some(m) = e.find(mover).cloned() else { return };
         let has = |c: &Combatant, k: &str| c.conditions.iter().any(|x| x.eq_ignore_ascii_case(k));
-        if m.disengaged || (has(&m, "invisible") && !has(&m, "outlined")) {
+        if m.disengaged || (!self.campaign.settings.sight_matters && has(&m, "invisible") && !has(&m, "outlined")) {
             return;
         }
         let rules = &self.library.rules;
@@ -262,7 +293,13 @@ impl World {
                 at.pos = Some(p);
                 crate::grid::combatant_distance_ft(o, &at, rules, rule).is_some_and(|d| d <= reach)
             };
-            if let Some(w) = path.windows(2).find(|w| near(w[0]) && !near(w[1])) {
+            // only against someone it sees as it leaves
+            let sees = |p: Pos| {
+                let mut at = m.clone();
+                at.pos = Some(p);
+                !self.campaign.settings.sight_matters || self.cant_see_at(o, &at).is_none()
+            };
+            if let Some(w) = path.windows(2).find(|w| near(w[0]) && !near(w[1])).filter(|w| sees(w[0])) {
                 offers.push((o.id.clone(), o.name.clone(), w[0]));
             }
         }
@@ -277,10 +314,7 @@ impl World {
     /// attacks (for the DM).
     pub fn take_opportunity(&mut self, id: u64, action: usize) -> Result<ActionResult, String> {
         let o = self.campaign.encounter.opportunities.iter().find(|x| x.id == id).cloned().ok_or("that chance has passed")?;
-        let c = self.campaign.encounter.find(&o.by).ok_or("no such combatant")?;
-        if c.reaction_used {
-            return Err(format!("{} has used its reaction", c.name));
-        }
+        self.reaction_check(&o.by)?;
         let mut r = self.as_it_left(&o, |w| w.creature_attack(&o.by, action, &o.against, RollMode::Normal))?;
         self.spend_reaction(&o.by);
         self.campaign.encounter.opportunities.retain(|x| x.id != id);
@@ -298,7 +332,9 @@ impl World {
     /// The offers a player's character has now.
     pub fn opportunities_for(&self, character: &str) -> Vec<Opportunity> {
         let Some(cid) = self.pc_combatant(character) else { return Vec::new() };
-        self.campaign.encounter.opportunities.iter().filter(|o| o.by == cid).cloned().collect()
+        // not against one they can't see (invisible, hidden): that would give it away
+        let viewer = crate::view::Viewer::Character(character.to_string());
+        self.campaign.encounter.opportunities.iter().filter(|o| o.by == cid).filter(|o| self.campaign.encounter.find(&o.against).is_none_or(|m| !self.unseen_by(m, &viewer))).cloned().collect()
     }
 
     /// A player takes an opportunity attack with one of their attacks.
@@ -314,7 +350,9 @@ impl World {
         if let (Some(at), Some(c)) = (o.at, self.campaign.encounter.find_mut(&o.against)) {
             c.pos = Some(at);
         }
+        self.opportunity_now = true;
         let r = f(self);
+        self.opportunity_now = false;
         if let Some(c) = self.campaign.encounter.find_mut(&o.against) {
             c.pos = now;
         }
@@ -353,7 +391,7 @@ impl World {
         Ok(format!("{name} disengages"))
     }
 
-    fn my_turn(&self, character: &str) -> Result<String, String> {
+    pub(crate) fn my_turn(&self, character: &str) -> Result<String, String> {
         let cid = self.pc_combatant(character).ok_or("you are not in the fight")?;
         if !self.campaign.encounter.active || self.campaign.encounter.current().is_none_or(|c| c.id != cid) {
             return Err("it is not your turn".into());
@@ -364,13 +402,14 @@ impl World {
     /// A player dodges, on their turn.
     pub fn pc_dodge(&mut self, character: &str) -> Result<String, String> {
         let cid = self.my_turn(character)?;
-        self.take_dodge(&cid)
+        self.costing(&cid.clone(), crate::turn_budget::Cost::Action, |w| w.take_dodge(&cid))
     }
 
     /// A player disengages, on their turn.
     pub fn pc_disengage(&mut self, character: &str) -> Result<String, String> {
         let cid = self.my_turn(character)?;
-        self.take_disengage(&cid)
+        let cost = self.budget_either(&cid, character)?;
+        self.costing(&cid.clone(), cost, |w| w.take_disengage(&cid))
     }
 
     /// What a player's phone is told for the fight.
@@ -394,7 +433,18 @@ impl World {
         let grappled_by = me.map(|c| c.grappled_by.clone()).filter(|g| !g.is_empty()).map(|g| self.who_is(&g)).unwrap_or_default();
         let holding = self.holding(&cid).iter().map(|h| self.who_is(h)).collect();
         let hidden_from = me.map(|c| c.hidden_from.iter().map(|h| self.who_is(h)).collect()).unwrap_or_default();
-        Tactics { opportunities: self.opportunities_for(character), cover, reaction_used: me.is_some_and(|c| c.reaction_used), disengaged: me.is_some_and(|c| c.disengaged), luck, lucky, hit, hit_reactions, grappled_by, holding, surprised: me.is_some_and(|c| c.surprised), hidden_from }
+        let riding = me.map(|c| c.riding.clone()).unwrap_or_default();
+        Tactics {
+            move_mode: me.map(|c| c.move_mode.clone()).unwrap_or_default(),
+            can_fly: self.speed_in(&cid, "fly") > 0,
+            averting: me.is_some_and(|c| c.averting),
+            true_forms: self.true_forms(character),
+            dispel: if self.campaign.map.lasting.is_empty() { Vec::new() } else { self.dispel_slots(character) },
+            mount_left: if riding.is_empty() { 0 } else { self.mount_budget(&riding) },
+            riding: if riding.is_empty() { String::new() } else { self.who_is(&riding) },
+            burning: self.effects_on(&cid).iter().any(|e| e.spell == crate::wilds::FIRE),
+            breath: me.map(|c| c.breath).unwrap_or(0),
+            counter: self.counter_offer(character), opportunities: self.opportunities_for(character), cover, reaction_used: me.is_some_and(|c| c.reaction_used), disengaged: me.is_some_and(|c| c.disengaged), luck, lucky, hit, hit_reactions, grappled_by, holding, surprised: me.is_some_and(|c| c.surprised), hidden_from, cone_light: me.is_some_and(|c| self.shines_one_way(&c.id)) }
     }
 }
 

@@ -43,14 +43,18 @@ pub enum Cmd {
     LoadCharacter(String),
     Patch { id: String, patch: PlayerPatch },
     /// Walk our own token to a square.
-    MapMove { x: i32, y: i32 },
+    MapMove { x: i32, y: i32, token: String },
+    /// Ask what a spell or an item's power would call.
+    Calls { key: String, slot: u32, targets: Vec<String> },
+    /// Something a creature we called does.
+    Companion(Box<dnd_core::companions::CompanionReq>),
     /// Open or close the door nearest this point.
     MapDoor { x: f32, y: f32 },
     /// Send the photo of our character (a PNG) to the DM, or with `None`
     /// take it away there.
     Portrait { id: String, png: Option<Vec<u8>> },
     /// Roll where the whole table sees it.
-    Roll { formula: String, label: String, mode: RollMode },
+    Roll { formula: String, label: String, mode: RollMode, key: String },
     /// Attack a combatant with attack number `attack` of our sheet.
     Attack { attack: usize, target: String, mode: RollMode, opts: dnd_core::play::AttackOpts },
     Cast { spell: String, slot: u32, targets: Vec<String>, mode: RollMode, aim: Option<dnd_core::spellfx::Aim>, item: String, opts: dnd_core::class_options::CastOpts },
@@ -148,6 +152,10 @@ pub enum Evt {
     Asks(Vec<dnd_core::asks::AskView>),
     /// Opportunity attacks, cover, the reaction (an older DM app: none).
     Tactics(dnd_core::tactics::Tactics),
+    /// What a spell or power calls (None: nothing).
+    Calls { key: String, view: Option<dnd_core::calling::CallView> },
+    /// The creatures our character called.
+    Companions(Vec<dnd_core::companions::CompanionView>),
     /// Our conversation with the DM.
     Messages(dnd_core::messages::MessagesView),
     /// What the DM shared with our character, and the calendar.
@@ -271,6 +279,7 @@ impl Worker {
             self.send(Evt::Table(t));
         }
         self.load_shown();
+        self.load_companions();
         self.load_letters();
         // an older DM app has neither
         self.send(Evt::Asks(self.get("/api/player/asks").unwrap_or_default()));
@@ -281,6 +290,10 @@ impl Worker {
         if let Ok(j) = self.get::<dnd_core::journal::JournalInfo>("/api/player/journal") {
             self.send(Evt::Journal { id: id.to_string(), info: Box::new(j) });
         }
+    }
+
+    fn load_companions(&self) {
+        self.send(Evt::Companions(self.get("/api/player/companions").unwrap_or_default()));
     }
 
     /// What the DM sent us alone (an older DM app has no such thing).
@@ -538,9 +551,22 @@ impl Client {
                             }
                             w.send(Evt::Busy(false));
                         }
-                        Cmd::MapMove { x, y } => w.map_action("/api/player/map/move", &MapMoveReq { device_id: w.device_id.clone(), x, y }),
+                        Cmd::MapMove { x, y, token } => {
+                            w.map_action("/api/player/map/move", &MapMoveReq { device_id: w.device_id.clone(), x, y, token });
+                            w.load_companions();
+                        }
+                        Cmd::Calls { key, slot, targets } => {
+                            // an older DM app knows nothing of it: cast as it is
+                            let escaped: String = key.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.".contains(&b) { char::from(b).to_string() } else { format!("%{b:02X}") }).collect();
+                            let view = w.get::<Option<dnd_core::calling::CallView>>(&format!("/api/player/calls?slot={slot}&key={escaped}&targets={}", targets.join(","))).ok().flatten();
+                            w.send(Evt::Calls { key, view });
+                        }
+                        Cmd::Companion(mut r) => {
+                            r.device_id = w.device_id.clone();
+                            w.action("/api/player/companions", &r);
+                        }
                         Cmd::MapDoor { x, y } => w.map_action("/api/player/map/door", &MapDoorReq { device_id: w.device_id.clone(), x, y }),
-                        Cmd::Roll { formula, label, mode } => w.action("/api/player/roll", &TableRollReq { device_id: w.device_id.clone(), formula, label, mode, dice: None }),
+                        Cmd::Roll { formula, label, mode, key } => w.action("/api/player/roll", &TableRollReq { device_id: w.device_id.clone(), formula, key, label, mode, dice: None }),
                         Cmd::Attack { attack, target, mode, opts } => w.action("/api/player/attack", &AttackReq { device_id: w.device_id.clone(), attack, target, mode, dice: None, opts }),
                         Cmd::Cast { spell, slot, targets, mode, aim, item, opts } => w.action("/api/player/cast", &CastReq { device_id: w.device_id.clone(), spell, slot, targets, mode, aim, item, opts, dice: None }),
                         Cmd::Do { action, arg } => w.action("/api/player/do", &DoReq { device_id: w.device_id.clone(), action, arg, dice: None }),
@@ -560,13 +586,17 @@ impl Client {
                             let (id, d) = (w.device_id.clone(), Some(dice.clone()));
                             fn to<T: serde::Serialize>(v: &T) -> serde_json::Value { serde_json::to_value(v).unwrap_or_default() }
                             let sent = match (*cmd).clone() {
-                                Cmd::Roll { formula, label, mode } => Some(("/api/player/roll", to(&TableRollReq { device_id: id, formula, label, mode, dice: d }))),
+                                Cmd::Roll { formula, label, mode, key } => Some(("/api/player/roll", to(&TableRollReq { device_id: id, formula, key, label, mode, dice: d }))),
                                 Cmd::Attack { attack, target, mode, opts } => Some(("/api/player/attack", to(&AttackReq { device_id: id, attack, target, mode, dice: d, opts }))),
                                 Cmd::Cast { spell, slot, targets, mode, aim, item, opts } => Some(("/api/player/cast", to(&CastReq { device_id: id, spell, slot, targets, mode, aim, item, opts, dice: d }))),
                                 Cmd::Do { action, arg } => Some(("/api/player/do", to(&DoReq { device_id: id, action, arg, dice: d }))),
                                 Cmd::Asked(ask, mode) => Some(("/api/player/asks", to(&dnd_core::asks::AskReq { device_id: id, id: ask, dice: d, mode , ..Default::default() }))),
                                 Cmd::AskMore { id: ask, mode, inspire, chance } => Some(("/api/player/asks", to(&dnd_core::asks::AskReq { device_id: id, id: ask, dice: d, mode, inspire, chance }))),
                                 Cmd::Use { feature, target, amount, choice } => Some(("/api/player/use", to(&dnd_core::api::UseReq { device_id: id, feature, target, amount, choice, dice: d }))),
+                                Cmd::Companion(mut r) => {
+                                    (r.device_id, r.dice) = (id, d);
+                                    Some(("/api/player/companions", to(&*r)))
+                                }
                                 _ => None,
                             };
                             if let Some((path, body)) = sent {

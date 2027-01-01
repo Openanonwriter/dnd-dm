@@ -75,14 +75,14 @@ impl World {
     /// Those within `feet` of a combatant: its allies for `ally`, its
     /// enemies for `creature`, anyone (but itself) otherwise.
     fn around(&self, me: &str, feet: i32, who: &str) -> Vec<String> {
-        let mine = self.campaign.encounter.find(me).map(|c| matches!(c.kind, CombatantKind::Pc { .. })).unwrap_or(true);
+        let mine = self.campaign.encounter.find(me).is_none_or(|c| c.with_party());
         self.campaign
             .encounter
             .combatants
             .iter()
             .filter(|c| c.id != me && c.hp > 0 && c.visible)
             .filter(|c| {
-                let pc = matches!(c.kind, CombatantKind::Pc { .. });
+                let pc = c.with_party();
                 match who {
                     "ally" => pc == mine,
                     "creature" => pc != mine,
@@ -157,7 +157,7 @@ impl World {
             .filter(|f| self.trigger_ok(character, sheet, f))
             .filter_map(|f| {
                 let e = f.effect.as_deref()?;
-                (weapon_fits(e, melee) && e.save.is_empty() && !e.damage.is_empty() && !e.ask).then(|| ExtraDamage { dice: crate::feature_effects::fill(&e.damage, &env), damage_type: e.damage_type.clone(), source: f.name.clone() })
+                (weapon_fits(e, melee) && e.save.is_empty() && !e.damage.is_empty() && !e.ask).then(|| ExtraDamage { dice: crate::feature_effects::fill(&e.damage, &env), damage_type: e.damage_type.clone(), source: f.name.clone(), on_20: false })
             })
             .collect()
     }

@@ -69,7 +69,7 @@ screenshot switches (see [docs/DEVELOPING.md](docs/DEVELOPING.md)).
     <td><img src="docs/img/dm-campaign.png" alt="Campaign tab: name, description, DM notes, save and save copy, and the rules for players: pick own character, move own token, attacks change hit points, enforce reach range and movement, see monster HP, break the rules, and the starting level of player-made characters"></td>
   </tr>
   <tr>
-    <td><sub><b>Encounter</b>: initiative, turns, hit points and conditions, with attacks and areas of effect against a target. Turns are announced to the whole table. A Difficulty box says how hard the fight is (2014 rules: Easy to Deadly) and the XP it is worth.</sub></td>
+    <td><sub><b>Encounter</b>: initiative, turns, hit points and conditions, with attacks and areas of effect against a target. Turns are announced to the whole table. A box shows the XP the fight is worth, and with a book's difficulty table in your homebrew, how hard it is (Easy to Deadly).</sub></td>
     <td><sub><b>Campaign</b>: notes, saves and the rules for players, such as who moves tokens, whether reach and range are enforced and whether players see monster hit points.</sub></td>
   </tr>
 </table>
@@ -182,9 +182,8 @@ screenshot switches (see [docs/DEVELOPING.md](docs/DEVELOPING.md)).
 **Content you own**
 - `content/` holds SRD material only: the 12 classes (levels 1 to 20), each
   with its SRD subclass and every class choice (fighting styles,
-  invocations, metamagic and more); 9 races and subraces; 321 spells with
-  class lists (Chromatic Orb and Ray of Sickness from SRD 5.2.1, where they
-  work as in 2014); the Grappler feat; all 322 of the SRD's monsters; the
+  invocations, metamagic and more); 9 races and subraces; the SRD's 319 spells with
+  class lists; the Grappler feat; all 322 of the SRD's monsters; the
   full weapon and armor tables, adventuring gear, packs, poisons, tools,
   mounts, tack and vehicles; lifestyles, food, drink, lodging, services and
   trade goods; all of the SRD's magic items (every variant its own entry,
@@ -196,6 +195,8 @@ screenshot switches (see [docs/DEVELOPING.md](docs/DEVELOPING.md)).
   feats, spells) goes in your own `homebrew/` pack, which stays on your
   machine: git ignores it. The DM app loads it on top of the base pack and
   sends it to players with the rest.
+- Everything on the Content screen is listed and read like a book, with
+  filters; a class has its subclasses under it. Edit opens its form.
 - Form-based editing on the Content screen, and for monsters on the Creatures
   screen: the app writes the TOML for you. A creature shows its stat block
   above its form, with a builder that suggests numbers for a challenge rating.
@@ -415,25 +416,23 @@ old campaign saves must still load, and lints, dependencies, links in the
 docs and spelling are checked. A PR whose checks fail isn't merged (see
 "PR checks" in [docs/DEVELOPING.md](docs/DEVELOPING.md)).
 Code is Rust only. The app plays by the 2014 rules. Content in `content/`
-must come from SRD 5.1, or from SRD 5.2.1 only where it works as the 2014
-rules do; anything else stays in your own
+must come from SRD 5.1 (the 2014 rules): nothing from SRD 5.2.1 or the
+2024 rules. Anything else stays in your own
 `homebrew/`, which git ignores.
 [docs/DEVELOPING.md](docs/DEVELOPING.md) has the build switches and where
 things live.
 
 ## License
 
-The code is MIT. The base pack in `content/` uses SRD material under these
-two attribution statements:
+The code is MIT. The base pack in `content/` uses SRD material under this
+attribution statement:
 
 > This work includes material taken from the System Reference Document 5.1 (“SRD 5.1”) by Wizards of the Coast LLC and available at https://dnd.wizards.com/resources/systems-reference-document. The SRD 5.1 is licensed under the Creative Commons Attribution 4.0 International License available at https://creativecommons.org/licenses/by/4.0/legalcode.
-
-> This work includes material from the System Reference Document 5.2.1 (“SRD 5.2.1”) by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode.
 
 Spells, monsters, items, features, traits, the background and the rules
 use the SRD's own text. The short versions a printed stat block uses
 (`summary`) and the glossary behind the (i) icons are written in our own
 words. Only SRD material is included.
-The apps show the same statements wherever the content goes: on the DM
+The apps show the same statement wherever the content goes: on the DM
 app's Dashboard under Content packs, and in the player app's Settings and
 start screen.

@@ -24,6 +24,29 @@ pub const CHAPTERS: [(&str, &str); 6] = [
 /// Where a rule with no chapter tag goes.
 pub const OTHER: (&str, &str) = ("other", "More rules");
 
+/// The groups of the DM Tools' guides: (tag, name). One with none of these
+/// goes under [`OTHER`].
+pub const GUIDES: [(&str, &str); 4] = [("npcs", "NPCs and creatures"), ("places", "Places and dangers"), ("puzzle", "Puzzles"), ("treasure", "Treasure")];
+
+/// Whether a rule is read on DM Tools, Guides instead of with the other
+/// rules (its `tags` hold `"dm_tools"`).
+pub fn is_guide(x: &Extra) -> bool {
+    is_rule(x) && x.tags.iter().any(|t| t == "dm_tools")
+}
+
+/// The guides among these extras, in the groups of [`GUIDES`], each by name.
+pub fn guides<'a>(extras: impl IntoIterator<Item = &'a Extra>) -> Vec<(&'static str, Vec<&'a Extra>)> {
+    let mut out: Vec<(&'static str, Vec<&Extra>)> = GUIDES.iter().chain(std::iter::once(&OTHER)).map(|(_, name)| (*name, Vec::new())).collect();
+    for x in extras.into_iter().filter(|x| is_guide(x)) {
+        out[GUIDES.iter().position(|(k, _)| x.tags.iter().any(|t| t == k)).unwrap_or(GUIDES.len())].1.push(x);
+    }
+    for (_, v) in &mut out {
+        v.sort_by_key(|x| x.name.to_lowercase());
+    }
+    out.retain(|(_, v)| !v.is_empty());
+    out
+}
+
 /// Whether an extra is a rule to read.
 pub fn is_rule(x: &Extra) -> bool {
     x.mode == ExtraMode::List && x.tags.iter().any(|t| t == "rules" || t == "srd_rules")
@@ -315,6 +338,17 @@ mod tests {
         assert_eq!(hits.len(), 1, "a part whose heading is found isn't found again by its text");
         assert_eq!(search(&lib, "lull", true)[0].under, "Gusts");
         assert!(search(&lib, "only dm", false).is_empty());
+    }
+
+    #[test]
+    fn a_guide_is_read_on_dm_tools() {
+        let mut lib = Library::default();
+        for (id, tags) in [("kites", &["rules", "playing"][..]), ("knot", &["rules", "dm_tools", "puzzle"]), ("wind", &["rules", "dm_tools"]), ("list", &["dm_tools"])] {
+            lib.extras.insert(id.into(), rule(id, id, tags, "Words.", &[]));
+        }
+        let g = guides(lib.extras.values());
+        assert_eq!(g.iter().map(|(n, v)| (*n, v[0].id.as_str(), v.len())).collect::<Vec<_>>(), vec![("Puzzles", "knot", 1), (OTHER.1, "wind", 1)], "only rules, grouped by tag");
+        assert!(!is_guide(&lib.extras["kites"]));
     }
 
     #[test]

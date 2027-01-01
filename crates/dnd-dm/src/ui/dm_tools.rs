@@ -20,6 +20,9 @@ pub enum Section {
     Weather,
     Downtime,
     Tools,
+    Guides,
+    Sidekicks,
+    Modules,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -55,7 +58,14 @@ pub struct ToolsState {
     /// The Traps & hazards section.
     pub traps: crate::ui::dm_traps::TrapsState,
     /// The Downtime section.
+    pub weather: crate::ui::dm_weather::Picked,
     pub downtime: crate::ui::dm_downtime::DowntimeState,
+    /// The Guides section: a book's rules for the DM.
+    pub guides: crate::ui::content_rules::RulesState,
+    /// The Modules section.
+    pub modules: crate::ui::dm_modules::ModulesUi,
+    /// The Sidekicks section.
+    pub sidekicks: crate::ui::dm_sidekicks::SidekicksState,
     rng: Rng,
     open: Option<String>,
     /// Picture-taking runs: `DND_DM_TREASURE=<challenge>` rolls a hoard twice.
@@ -73,6 +83,9 @@ impl Default for ToolsState {
                 Some("weather") => Section::Weather,
                 Some("downtime") => Section::Downtime,
                 Some("tools") => Section::Tools,
+                Some("guides") => Section::Guides,
+                Some("sidekicks") => Section::Sidekicks,
+                Some("modules") => Section::Modules,
                 _ => Section::Treasure,
             },
             roll: Roll::Individual,
@@ -88,8 +101,12 @@ impl Default for ToolsState {
             tool: std::env::var("DND_DM_SELECT").ok().filter(|_| shot),
             tool_find: String::new(),
             note: String::new(),
+            weather: std::env::var("DND_DM_SELECT").ok().filter(|_| shot).map(crate::ui::dm_weather::Picked::Effect).unwrap_or_default(),
             downtime: Default::default(),
+            sidekicks: Default::default(),
+            modules: if shot { crate::ui::dm_modules::ModulesUi::from_env() } else { Default::default() },
             traps: crate::ui::dm_traps::TrapsState { selected: std::env::var("DND_DM_SELECT").ok().filter(|_| traps_shot), ..Default::default() },
+            guides: crate::ui::content_rules::RulesState { open: std::env::var("DND_DM_SELECT").ok().filter(|_| shot), ..Default::default() },
             rng: Rng::from_time(),
             open: None,
             auto: std::env::var("DND_DM_SHOT").ok().and(std::env::var("DND_DM_TREASURE").ok()),
@@ -117,22 +134,45 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
         if theme::chip(ui, st.section == Section::Downtime, "⏳ Downtime").clicked() {
             st.section = Section::Downtime;
         }
+        if theme::chip(ui, st.section == Section::Sidekicks, "🐾 Sidekicks").on_hover_text("A weak creature that comes along with the party and gains levels with it").clicked() {
+            st.section = Section::Sidekicks;
+        }
         if theme::chip(ui, st.section == Section::Tools, "🔧 Tools").on_hover_text("What each tool proficiency is good for, from a book's tool_uses.toml").clicked() {
             st.section = Section::Tools;
         }
-        if !st.note.is_empty() {
+        if theme::chip(ui, st.section == Section::Guides, "📖 Guides").on_hover_text("What your books say about running the game: puzzles, strange places, NPCs who come along").clicked() {
+            st.section = Section::Guides;
+        }
+        if theme::chip(ui, st.section == Section::Modules, "🗺 Modules").on_hover_text("Run an adventure from its pages").clicked() {
+            st.section = Section::Modules;
+        }
+        if !st.note.is_empty() && st.section != Section::Modules {
             ui.add_space(12.0);
             ui.label(theme::accent(&st.note));
         }
     });
     ui.separator();
+    let mut edit = None;
+    let mut left = None;
     let changed = match st.section {
         Section::Treasure => theme::edge_scroll(ui, egui::ScrollArea::vertical().auto_shrink([false, false]), |ui| treasure_page(ui, st, &w.library, &mut w.campaign.characters, app.no_campaign)),
         Section::Traps => theme::edge_scroll(ui, egui::ScrollArea::vertical().auto_shrink([false, false]), |ui| crate::ui::dm_traps::page(ui, &mut st.traps, w)),
-        Section::Weather => theme::edge_scroll(ui, egui::ScrollArea::vertical().auto_shrink([false, false]), |ui| crate::ui::dm_weather::page(ui, w)),
-        Section::Downtime => theme::edge_scroll(ui, egui::ScrollArea::vertical().auto_shrink([false, false]), |ui| crate::ui::dm_downtime::page(ui, &mut st.downtime, w)),
+        Section::Weather => crate::ui::dm_weather::page(ui, &mut st.weather, w),
+        Section::Downtime => crate::ui::dm_downtime::page(ui, &mut st.downtime, w),
         Section::Tools => {
             theme::edge_scroll(ui, egui::ScrollArea::vertical().auto_shrink([false, false]), |ui| tools_page(ui, st, &w.library));
+            false
+        }
+        Section::Sidekicks => {
+            theme::edge_scroll(ui, egui::ScrollArea::vertical().auto_shrink([false, false]), |ui| crate::ui::dm_sidekicks::page(ui, &mut st.sidekicks, w));
+            false
+        }
+        Section::Modules => {
+            left = Some(crate::ui::dm_modules::page(ui, &mut st.modules, w, &mut st.haul, app.no_campaign));
+            false
+        }
+        Section::Guides => {
+            edit = crate::ui::content_rules::page(ui, &mut st.guides, w, true);
             false
         }
     };
@@ -140,6 +180,12 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
         w.touch();
     }
     drop(guard);
+    if let Some(l) = left {
+        crate::ui::dm_modules::leave(app, l);
+    }
+    if let Some(id) = edit {
+        crate::ui::content::open_entry(app, Kind::Extra, &id);
+    }
     if let Some(id) = app.tools.open.take() {
         crate::ui::content::open_entry(app, Kind::Item, &id);
     }

@@ -160,9 +160,9 @@ pub fn show(ui: &mut egui::Ui, g: &mut Graph, web: &Web, touch: bool) -> Option<
         return None;
     }
     let visible = |id: &str| shown.iter().any(|n| n.id == id);
-    let mut edges: Vec<(String, String, String, bool)> = web.links.iter().filter(|(a, b, _)| visible(a) && visible(b)).map(|(a, b, l)| (a.clone(), b.clone(), l.clone(), false)).collect();
+    let mut edges: Vec<(String, String, bool)> = web.links.iter().filter(|(a, b, _)| visible(a) && visible(b)).map(|(a, b, _)| (a.clone(), b.clone(), false)).collect();
     if g.with_events {
-        edges.extend(web.event_links.iter().filter(|(a, b, _)| visible(a) && visible(b)).map(|(a, b, l)| (a.clone(), b.clone(), l.clone(), true)));
+        edges.extend(web.event_links.iter().filter(|(a, b, _)| visible(a) && visible(b)).map(|(a, b, _)| (a.clone(), b.clone(), true)));
     }
 
     // new or removed entries: place the new ones on a ring and settle again
@@ -197,7 +197,7 @@ pub fn show(ui: &mut egui::Ui, g: &mut Graph, web: &Web, touch: bool) -> Option<
                     *push.get_mut(ib.as_str()).unwrap() -= f;
                 }
             }
-            for (a, b, _, from_event) in &edges {
+            for (a, b, from_event) in &edges {
                 let d = g.pos[a] - g.pos[b];
                 let len = d.length().max(1.0);
                 let f = d / len * (len * len / k) * if *from_event { 0.5 } else { 1.0 };
@@ -285,8 +285,7 @@ pub fn show(ui: &mut egui::Ui, g: &mut Graph, web: &Web, touch: bool) -> Option<
     let focus = g.dragging.clone().or(hovered.clone());
 
     // the connections, then the entries over them
-    let font = egui::FontId::proportional(12.0);
-    for (a, b, label, from_event) in &edges {
+    for (a, b, from_event) in &edges {
         let (pa, pb) = (to_screen(g.pos[a]), to_screen(g.pos[b]));
         let lit = focus.as_deref().map(|f| f == a || f == b).unwrap_or(false);
         let color = if lit { theme::TEXT } else if *from_event { theme::LINE } else { theme::EDGE };
@@ -299,9 +298,6 @@ pub fn show(ui: &mut egui::Ui, g: &mut Graph, web: &Web, touch: bool) -> Option<
             let tip = pb - dir * (R + 2.0);
             let side = egui::vec2(-dir.y, dir.x) * 4.5;
             painter.add(egui::Shape::convex_polygon(vec![tip, tip - dir * 9.0 + side, tip - dir * 9.0 - side], color, egui::Stroke::NONE));
-        }
-        if !label.is_empty() && (lit || !*from_event) {
-            painter.text(pa + (pb - pa) / 2.0, egui::Align2::CENTER_CENTER, label, font.clone(), if lit { theme::TEXT } else { theme::MUTED });
         }
     }
     for n in &shown {

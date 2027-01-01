@@ -1,9 +1,0 @@
-id = "skilled"
-name = "Skilled"
-description = "You gain proficiency in any combination of three skills or tools of your choice."
-
-[[features]]
-name = "Skilled"
-description = "Three skills or tools, in any combination."
-options = "skill_choice,tool_choice"
-choose = "3"

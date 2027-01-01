@@ -4,6 +4,7 @@
 //! plays a file of the board's own, a setting's, the campaign's, or any
 //! other file the app knows (by its full path).
 
+use std::collections::BTreeMap;
 use crate::audio::Track;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -21,15 +22,21 @@ pub struct Board {
     /// How loud everything on the board plays, in percent.
     #[serde(default = "full", skip_serializing_if = "is_full")]
     pub master: u8,
+    /// How loud each instrument plays, in percent, where it was changed.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub instruments: BTreeMap<String, u8>,
     #[serde(default, rename = "section")]
     pub sections: Vec<Section>,
+    /// Voices kept by name, to say a line in (NPCs keep their own).
+    #[serde(default, rename = "voice", skip_serializing_if = "Vec::is_empty")]
+    pub voices: Vec<crate::voices::NamedVoice>,
 }
 
 impl Default for Board {
     /// A new board: a section each for music, ambience and effects.
     fn default() -> Self {
         let section = |name: &str, one_at_a_time: bool| Section { name: name.into(), one_at_a_time, pads: Vec::new() };
-        Self { master: 100, sections: vec![section("Music", true), section("Ambience", false), section("Effects", false)] }
+        Self { master: 100, instruments: BTreeMap::new(), sections: vec![section("Music", true), section("Ambience", false), section("Effects", false)], voices: Vec::new() }
     }
 }
 
@@ -146,6 +153,7 @@ mod tests {
         std::fs::write(settings.join("moth").join("audio").join("bells.ogg"), b"x").unwrap();
 
         let mut b = Board::default();
+        b.instruments.insert("lute".into(), 70);
         b.sections[2].pads.push(Pad { colour: "red".into(), ..Pad::own("audio/door.wav") });
         b.sections[0].pads.push(Pad { from: "setting:moth".into(), ..Pad::own("audio/bells.ogg") });
         b.sections[0].pads.push(Pad { from: "campaign".into(), ..Pad::own("audio/gone.ogg") });

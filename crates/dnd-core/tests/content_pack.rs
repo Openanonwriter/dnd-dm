@@ -9,6 +9,16 @@ fn content_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../content")
 }
 
+/// A world from the base pack where actions aren't counted: these tests try
+/// many things in one turn (tests/srd_spells.rs covers the counting).
+fn free_world() -> dnd_core::World {
+    let mut w = dnd_core::World::new(vec![content_dir()]);
+    // the fights here are about other rules: no one carries a pouch or a focus
+    w.campaign.settings.spell_components = false;
+    w.campaign.settings.count_actions = false;
+    w
+}
+
 #[test]
 fn base_pack_loads_without_warnings() {
     let lib = Library::load_packs(&[content_dir()]);
@@ -20,7 +30,7 @@ fn base_pack_loads_without_warnings() {
     assert_eq!(lib.classes.len(), 12);
     assert!(lib.subclasses.len() >= 12);
     assert!(lib.items.len() >= 590);
-    assert!(lib.spells.len() >= 320);
+    assert_eq!(lib.spells.len(), 319, "the SRD 5.1 spells and no others");
     assert!(lib.creatures.len() >= 322);
     assert_eq!(lib.rules.skills.len(), 18);
 }
@@ -435,7 +445,7 @@ fn elf_wizard_spellcasting() {
 
 #[test]
 fn creatures_become_combatants() {
-    let mut world = dnd_core::World::new(vec![content_dir()]);
+    let mut world = free_world();
     let c = world.combatant_from_creature("ogre", None).unwrap();
     assert_eq!(c.hp, 59);
     assert_eq!(c.ac, 11);
@@ -601,7 +611,7 @@ fn players_cannot_upload_rule_breaks_unless_the_dm_allows() {
 
 #[test]
 fn the_dead_stay_dead_until_magic_brings_them_back() {
-    let mut w = dnd_core::World::new(vec![content_dir()]);
+    let mut w = free_world();
     for (id, class) in [("ash", "cleric"), ("bo", "fighter")] {
         let mut ch = Character::new(id, id);
         ch.species = "human".into();
@@ -665,6 +675,8 @@ fn a_campaign_can_leave_out_a_pack_inside_a_pack() {
     std::fs::create_dir_all(hb.join("feats")).unwrap();
     std::fs::write(hb.join("pack.toml"), "name = \"Homebrew\"\n").unwrap();
     std::fs::write(hb.join("BOOK/pack.toml"), "name = \"A Book\"\n").unwrap();
+    std::fs::write(hb.join("BOOK/creature_lore.toml"), "[[lore]]\ntitle = \"Mudfolk\"\ncreatures = [\"mudling\"]\ntext = \"They rose.\"\n").unwrap();
+    std::fs::write(hb.join("works_with.toml"), "pairs = [[\"mudling\", \"newt\"]]\n\n[removed]\nmudling = [\"toad\"]\n").unwrap();
     std::fs::write(hb.join("BOOK/feats/lucky_star.toml"), "id = \"lucky_star\"\nname = \"Lucky Star\"\ndescription = \"x\"\n").unwrap();
     std::fs::write(hb.join("feats/own_feat.toml"), "id = \"own_feat\"\nname = \"Own Feat\"\ndescription = \"x\"\n").unwrap();
     let lib = Library::load_packs(&[content_dir(), hb.clone()]);
@@ -673,6 +685,10 @@ fn a_campaign_can_leave_out_a_pack_inside_a_pack() {
     let ids: Vec<&str> = lib.packs.iter().map(|p| p.id.as_str()).collect();
     assert_eq!(ids, ["content", "homebrew", "homebrew/BOOK"]);
     assert!(lib.packs[2].nested && !lib.packs[1].nested);
+    assert!(lib.creature_lore.iter().any(|l| l.title == "Mudfolk" && l.book == "A Book"));
+    // who works with whom is the DM's, and never goes to players
+    assert!(lib.works_with.with("newt").eq(["mudling"]) && lib.works_with.is_removed("mudling", "toad"));
+    assert!(dnd_core::library::DM_FILES.contains(&dnd_core::works_with::FILE));
     assert_eq!(lib.pack_of(Kind::Feat, "lucky_star").map(|p| p.name.as_str()), Some("A Book"));
     assert_eq!(lib.pack_of(Kind::Feat, "own_feat").map(|p| p.id.as_str()), Some("homebrew"));
 
@@ -942,6 +958,10 @@ fn multiclassing_into_each_class_gives_only_what_the_rules_say() {
         assert_eq!(both.hp_max - alone.hp_max, dnd_core::builder::hit_die_average(class.hit_die) as i32 + con, "{id}: hit points");
         // no class feature of 1st level hands out a proficiency pick of its own
         for f in class.features.iter().filter(|f| f.level == 1) {
+            // (a favored enemy's language is the feature's own, whoever takes it)
+            if f.name == "Favored Enemy Language" {
+                continue;
+            }
             assert!(!f.options.contains("tool_") && !f.options.contains("skill_") && !f.options.contains("language_"), "{id}: {} gives proficiencies to every multiclass", f.name);
         }
     }
@@ -976,7 +996,8 @@ fn a_multiclassed_caster_shares_one_table_of_slots() {
 #[test]
 fn every_srd_monster_is_there_in_the_srds_words() {
     let lib = Library::load_packs(&[content_dir()]);
-    assert_eq!(lib.creatures.len(), 322);
+    // 317 stat blocks, 5 variants, and the Avatar of Death (Deck of Many Things)
+    assert_eq!(lib.creatures.len(), 323);
     // the creatures the app had keep their ids, so saved encounters still find them
     for id in ["goblin", "wolf", "bandit", "skeleton", "zombie", "orc", "hobgoblin", "giant_spider", "ogre", "owlbear", "kobold", "giant_rat", "cultist", "gnoll", "bugbear", "ghoul", "dire_wolf", "brown_bear", "bandit_captain", "mimic", "gelatinous_cube", "minotaur", "wight", "red_dragon_wyrmling", "troll"] {
         assert!(lib.creatures.contains_key(id), "{id}");
@@ -1136,7 +1157,10 @@ fn the_zip_scripts_leave_out_every_dm_table() {
             assert!(text.contains(f), "{script} should leave out {f}");
         }
         assert!(text.contains("fateweaving|dm)"), "{script} should leave out dm/ folders");
+        assert!(text.contains("pack.toml") && text.contains("^private"), "{script} should leave out private packs");
     }
+    let linux = std::fs::read_to_string(root.join("build-linux.sh")).unwrap();
+    assert!(linux.contains("^private"), "build-linux.sh should leave out private packs");
 }
 
 #[test]
@@ -1281,7 +1305,7 @@ fn a_rogue_sneaks_a_barbarian_rages_a_paladin_smites_and_a_champion_crits_on_19(
 #[test]
 fn hold_person_holds_bless_blesses_and_spells_end_on_time() {
     use dnd_core::play::RollMode;
-    let mut w = dnd_core::World::new(vec![content_dir()]);
+    let mut w = free_world();
     let pc = |id: &str, class: &str, level: u32, weapon: &str| {
         let mut ch = Character::new(id, id);
         ch.species = "human".into();
@@ -1375,7 +1399,7 @@ fn hold_person_holds_bless_blesses_and_spells_end_on_time() {
 fn cover_opportunity_attacks_dodge_and_disengage_on_the_map() {
     use dnd_core::grid::Pos;
     use dnd_core::play::RollMode;
-    let mut w = dnd_core::World::new(vec![content_dir()]);
+    let mut w = free_world();
     let mut m = MapState::new("Yard", 12, 6);
     m.cells = vec![".".repeat(12); 6];
     w.campaign.map = m;
@@ -1470,7 +1494,7 @@ fn cover_opportunity_attacks_dodge_and_disengage_on_the_map() {
 #[test]
 fn feature_uses_heal_surge_ki_inspire_turn_cure_recover_and_luck() {
     use dnd_core::play::{AttackOpts, RollMode};
-    let mut w = dnd_core::World::new(vec![content_dir()]);
+    let mut w = free_world();
     let add = |w: &mut dnd_core::World, id: &str, species: &str, class: &str, level: u32, hp: i32| {
         let mut ch = Character::new(id, id);
         ch.species = species.into();
@@ -1611,7 +1635,7 @@ fn feature_uses_heal_surge_ki_inspire_turn_cure_recover_and_luck() {
 #[test]
 fn stroke_of_luck_cleansing_touch_and_sacred_weapon() {
     use dnd_core::play::{AttackOpts, RollMode};
-    let mut w = dnd_core::World::new(vec![content_dir()]);
+    let mut w = free_world();
     let add = |w: &mut dnd_core::World, id: &str, class: &str, sub: Option<&str>, level: u32| {
         let mut ch = Character::new(id, id);
         ch.species = "human".into();
@@ -1663,7 +1687,7 @@ fn stroke_of_luck_cleansing_touch_and_sacred_weapon() {
 #[test]
 fn automatic_class_and_species_features() {
     use dnd_core::play::{AttackOpts, OpenHand, RollMode};
-    let mut w = dnd_core::World::new(vec![content_dir()]);
+    let mut w = free_world();
     let add = |w: &mut dnd_core::World, id: &str, species: &str, class: &str, sub: Option<&str>, level: u32, hp: i32| {
         let mut ch = Character::new(id, id);
         ch.species = species.into();
@@ -1833,7 +1857,7 @@ fn automatic_class_and_species_features() {
 fn items_in_play() {
     use dnd_core::item_use::charges_of;
     use dnd_core::play::RollMode;
-    let mut w = dnd_core::World::new(vec![content_dir()]);
+    let mut w = free_world();
     let item = |w: &dnd_core::World, id: &str| w.library.items.get(id).unwrap().clone();
 
     // charges read from the SRD's own words
@@ -2008,7 +2032,7 @@ fn items_in_play() {
 fn metamagic_invocations_cutting_words_and_more() {
     use dnd_core::class_options::CastOpts;
     use dnd_core::play::RollMode;
-    let mut w = dnd_core::World::new(vec![content_dir()]);
+    let mut w = free_world();
     let add = |w: &mut dnd_core::World, id: &str, class: &str, sub: Option<&str>, level: u32, choice: Option<(&str, &[&str])>| {
         let mut ch = Character::new(id, id);
         ch.species = "human".into();
@@ -2114,12 +2138,12 @@ fn metamagic_invocations_cutting_words_and_more() {
     assert_eq!(points(&w), 10);
 
     // Agonizing Blast: + Charisma on each beam; Repelling Blast pushes 10 feet
-    // (the goblin is held: advantage)
+    // (the goblin is held: advantage). A 10th-level warlock has two beams: the second misses
     w.campaign.encounter.turn = 1;
-    let r = w.with_dice(&[15, 3, 7], |w| w.pc_cast("wlk", "eldritch_blast", 0, std::slice::from_ref(&foes[1]), RollMode::Normal)).unwrap().unwrap();
+    let r = w.with_dice(&[15, 3, 7, 1, 1], |w| w.pc_cast("wlk", "eldritch_blast", 0, std::slice::from_ref(&foes[1]), RollMode::Normal)).unwrap().unwrap();
     assert!(r.text.contains("Repelling Blast pushes it 10 ft"), "{}", r.text);
     assert_eq!(w.campaign.encounter.find(&foes[1]).unwrap().pos, Some(dnd_core::grid::Pos::new(6, 4)));
-    assert!(r.text.contains(&format!("{}", 7 + 3 * 2)), "{}", r.text);
+    assert!(r.text.contains(&format!("hit for {} force", 7 + 3)), "{}", r.text);
 
     // Cutting Words: the bard takes a d8 off the goblin's attack on the fighter
     w.campaign.encounter.turn = 4;
@@ -2139,7 +2163,7 @@ fn metamagic_invocations_cutting_words_and_more() {
 #[test]
 fn wild_shape_takes_a_beast_and_gives_it_back() {
     use dnd_core::play::RollMode;
-    let mut w = dnd_core::World::new(vec![content_dir()]);
+    let mut w = free_world();
     let pc = |id: &str, class: &str, level: u32| {
         let mut ch = Character::new(id, id);
         ch.species = "human".into();
@@ -2242,7 +2266,7 @@ fn spell_areas_hurt_who_starts_a_turn_or_walks_in() {
     use dnd_core::grid::Pos;
     use dnd_core::play::RollMode;
     use dnd_core::spellfx::Aim;
-    let mut w = dnd_core::World::new(vec![content_dir()]);
+    let mut w = free_world();
     for (id, class, level) in [("cle", "cleric", 5), ("ftr", "fighter", 5), ("bo", "fighter", 5), ("hid", "fighter", 5)] {
         let mut ch = Character::new(id, id);
         ch.species = "human".into();
@@ -2279,7 +2303,7 @@ fn spell_areas_hurt_who_starts_a_turn_or_walks_in() {
     let hp = |w: &dnd_core::World, id: &str| w.campaign.encounter.find(id).unwrap().hp;
 
     // Spirit Guardians: the party the cleric can see is spared; nothing happens as it is cast
-    w.pc_cast_at("cle", "spirit_guardians", 3, &[], Some(&Aim { x: 5, y: 5, angle: 0.0 }), RollMode::Normal).unwrap();
+    w.pc_cast_at("cle", "spirit_guardians", 3, &[], Some(&Aim { x: 5, y: 5, angle: 0.0, way: 0 }), RollMode::Normal).unwrap();
     assert_eq!(hp(&w, &gobs[0]), 50, "it acts when a turn starts there, not as it is cast");
     let l = w.campaign.map.lasting.iter().find(|l| l.spell == "spirit_guardians").unwrap().clone();
     assert!(l.spared.contains(&at["ftr"]), "seen: spared");
@@ -2312,7 +2336,7 @@ fn spell_areas_hurt_who_starts_a_turn_or_walks_in() {
     // Moonbeam from a goblin: walking in costs the fighter 2d10 (the DM's app rolls it), their save is theirs
     let ftr_hp = hp(&w, &at["ftr"]);
     w.campaign.encounter.turn = 5;
-    w.creature_cast(&gobs[1], "moonbeam", 2, &[], Some(&Aim { x: 14, y: 12, angle: 0.0 }), RollMode::Normal, 12, 4).unwrap();
+    w.creature_cast(&gobs[1], "moonbeam", 2, &[], Some(&Aim { x: 14, y: 12, angle: 0.0, way: 0 }), RollMode::Normal, 12, 4).unwrap();
     w.campaign.encounter.find_mut(&at["ftr"]).unwrap().pos = Some(Pos::new(11, 12));
     w.with_dice(&[10], |w| w.move_token(&at["ftr"], Pos::new(14, 12), true, 6)).unwrap().unwrap();
     let save = w.asks_for("ftr");
@@ -2325,7 +2349,7 @@ fn spell_areas_hurt_who_starts_a_turn_or_walks_in() {
     assert!(w.asks_for("ftr").is_empty());
 
     // Spike Growth: 2d4 for every 5 feet moved inside it, no save
-    w.creature_cast(&gobs[2], "spike_growth", 2, &[], Some(&Aim { x: 20, y: 15, angle: 0.0 }), RollMode::Normal, 12, 4).unwrap();
+    w.creature_cast(&gobs[2], "spike_growth", 2, &[], Some(&Aim { x: 20, y: 15, angle: 0.0, way: 0 }), RollMode::Normal, 12, 4).unwrap();
     w.campaign.encounter.find_mut(&at["hid"]).unwrap().pos = Some(Pos::new(19, 15));
     let before = hp(&w, &at["hid"]);
     w.with_dice(&[2, 2], |w| w.move_token(&at["hid"], Pos::new(21, 15), true, 6)).unwrap().unwrap();
@@ -2341,7 +2365,7 @@ fn spell_areas_hurt_who_starts_a_turn_or_walks_in() {
 #[test]
 fn grapple_shove_escape_stand_up_and_fear() {
     use dnd_core::grid::Pos;
-    let mut w = dnd_core::World::new(vec![content_dir()]);
+    let mut w = free_world();
     let mut ch = Character::new("ftr", "Ftr");
     ch.species = "human".into();
     ch.classes = vec![ClassLevel { class: "fighter".into(), level: 5, ..Default::default() }];
@@ -2450,7 +2474,7 @@ fn invisible_hide_surprise_and_charmed() {
     use dnd_core::play::RollMode;
     use dnd_core::grid::Pos;
     use dnd_core::view::Viewer;
-    let mut w = dnd_core::World::new(vec![content_dir()]);
+    let mut w = free_world();
     for (id, name) in [("ftr", "Ftr"), ("wiz", "Wiz")] {
         let mut ch = Character::new(id, name);
         ch.species = "human".into();
@@ -2550,7 +2574,7 @@ fn invisible_hide_surprise_and_charmed() {
 fn flanking_changes_the_melee_roll() {
     use dnd_core::grid::Pos;
     use dnd_core::play::RollMode;
-    let mut w = dnd_core::World::new(vec![content_dir()]);
+    let mut w = free_world();
     for id in ["ftr", "wiz"] {
         let mut ch = Character::new(id, id);
         ch.species = "human".into();
@@ -2611,7 +2635,7 @@ fn homebrew_features_work_like_built_in_ones() {
         "#,
     )
     .unwrap();
-    let mut w = dnd_core::World::new(vec![content_dir()]);
+    let mut w = free_world();
     w.library.insert(Entry::Feat(gift), None);
     // a creature trait of another name that works like Evasion
     w.library.creatures.get_mut("goblin").unwrap().traits.push(Feature { name: "Slip Away".into(), works_like: "Evasion".into(), ..Default::default() });
@@ -2688,7 +2712,7 @@ fn features_act_like_spells() {
         "#,
     )
     .unwrap();
-    let mut w = dnd_core::World::new(vec![content_dir()]);
+    let mut w = free_world();
     w.library.insert(Entry::Feat(gift), None);
     let roar: Feature = toml::from_str(r#"
         name = "Made-up Roar"
@@ -2778,7 +2802,7 @@ fn features_go_off_on_their_own() {
         "#,
     )
     .unwrap();
-    let mut w = dnd_core::World::new(vec![content_dir()]);
+    let mut w = free_world();
     w.library.insert(Entry::Feat(gift), None);
     let mut ch = Character::new("fig", "fig");
     ch.species = "human".into();
@@ -2891,7 +2915,7 @@ attack = {{ to_hit = 5, reach = "reach 5 ft., one target", damage = "1d6 + 2", d
 fn creature_traits_act_in_a_fight() {
     use dnd_core::grid::Pos;
     use dnd_core::play::RollMode;
-    let mut w = dnd_core::World::new(vec![content_dir()]);
+    let mut w = free_world();
     let beasts = [
         made_up_beast("pack", "[[traits]]\nname = \"Pack Tactics\"\ndescription = \"Made-up text.\""),
         made_up_beast("pal", ""),
@@ -3003,6 +3027,9 @@ fn creature_traits_act_in_a_fight() {
     assert!(w.campaign.encounter.find(&id["wall"]).unwrap().conditions.contains(&"poisoned".to_string()), "{}", r.text);
 
     // Legendary Resistance: the boss fails the stare's save (2d6 = 8, then a 2), the DM turns it into a success
+    // the fighter began at 0 hit points and was hit there: back from the dead first
+    dnd_core::play::revive(w.campaign.character_mut("fig").unwrap(), 1);
+    w.sync_combatant_from_pc("fig");
     w.heal(&fig, 100);
     w.campaign.encounter.turn = 0;
     let before = hp(&w, &id["boss"]);
@@ -3048,6 +3075,8 @@ turn_end_save = { ability = "con", dc = 12 }
     )
     .unwrap();
     let mut w = dnd_core::World::new(vec![content_dir(), root.clone()]);
+    // the fights here are about other rules: no one carries a pouch or a focus
+    w.campaign.settings.spell_components = false;
     assert!(w.library.rules.conditions.contains(&"made-up gloom".to_string()), "in the condition lists");
     let mut ch = Character::new("fig", "fig");
     ch.species = "human".into();
@@ -3118,7 +3147,7 @@ turn_end_save = { ability = "con", dc = 12 }
 #[test]
 fn new_entries_of_every_kind_play() {
     use dnd_core::play::RollMode;
-    let mut w = dnd_core::World::new(vec![content_dir()]);
+    let mut w = free_world();
     let like = |name: &str, like: &str| Feature { name: name.into(), level: 1, works_like: like.into(), uses: "1".into(), recharge: "short_rest".into(), action: "bonus_action".into(), ..Default::default() };
     let made_up = || vec![like("Made-up Wind", "Second Wind"), like("Made-up Dodge", "Evasion")];
 
@@ -3219,4 +3248,248 @@ fn new_entries_of_every_kind_play() {
     fresh(&mut w);
     let r = w.with_dice(&[4], |w| w.pc_cast("wlk", "made_mend", 3, std::slice::from_ref(&wlk), RollMode::Normal)).unwrap().unwrap();
     assert_eq!(w.campaign.character("wlk").unwrap().hp.current, 17, "{}", r.text);
+}
+
+/// "plus 2d6 fire" on a creature's attack: rolled with every hit, of its own
+/// type, and all of the hit lands at once.
+#[test]
+fn a_creatures_extra_damage_is_rolled_on_a_hit() {
+    use dnd_core::grid::Pos;
+    use dnd_core::play::RollMode;
+    let mut w = free_world();
+    let mut biter = made_up_beast("biter", "");
+    biter.actions[0].attack = Some(Attack { to_hit: 5, reach: "reach 5 ft.".into(), damage: "1d6 + 2".into(), damage_type: "piercing".into(), extra: "plus 2d6 fire".into() });
+    let mut wall = made_up_beast("wall", "");
+    wall.damage_resistances = vec!["fire".into()];
+    for b in [biter, wall, made_up_beast("post", "")] {
+        w.library.insert(Entry::Creature(b), None);
+    }
+    let mut id = std::collections::HashMap::new();
+    for (k, x) in [("biter", 5), ("wall", 6), ("post", 4)] {
+        let mut b = w.combatant_from_creature(k, None).unwrap();
+        (b.visible, b.pos, b.hp, b.hp_max, b.ac) = (true, Some(Pos::new(x, 5)), 100, 100, 10);
+        id.insert(k, b.id.clone());
+        w.campaign.encounter.combatants.push(b);
+    }
+    w.campaign.encounter.active = true;
+    w.touch();
+    let bite = |w: &mut dnd_core::World, dice: &[u32], at: &str| {
+        let before = w.campaign.encounter.find(at).unwrap().hp;
+        let r = w.with_dice(dice, |w| w.creature_attack(&id["biter"], 0, at, RollMode::Normal)).unwrap().unwrap();
+        (before - w.campaign.encounter.find(at).unwrap().hp, r)
+    };
+    // 4 + 2 piercing, 8 fire
+    let (lost, r) = bite(&mut w, &[15, 4, 8], &id["post"]);
+    assert_eq!((lost, r.damage), (14, 14), "{}", r.text);
+    assert!(r.text.contains("for 6 piercing + 8 fire"), "{}", r.text);
+    // half the fire against resistance to it, and all of the bite
+    let (lost, r) = bite(&mut w, &[15, 4, 8], &id["wall"]);
+    assert_eq!(lost, 10, "{}", r.text);
+    // nothing on a miss
+    assert_eq!(bite(&mut w, &[2], &id["post"]).0, 0);
+    // a critical hit doubles both; the house rule maxes the extra dice
+    let (lost, r) = bite(&mut w, &[20, 3, 18], &id["post"]);
+    assert_eq!(lost, (3 + 2) + 18, "{}", r.text);
+    w.campaign.settings.crit_max_dice = true;
+    let (lost, r) = bite(&mut w, &[20, 1, 5], &id["post"]);
+    assert_eq!(lost, (1 + 6 + 2) + (5 + 12), "{}", r.text);
+    w.campaign.settings.crit_max_dice = false;
+    // one hit, one concentration save, for all of it: 8 + 12 is DC 10
+    w.campaign.encounter.find_mut(&id["post"]).unwrap().concentrating_on = "a made-up spell".into();
+    let (_, r) = bite(&mut w, &[15, 6, 12, 19], &id["post"]);
+    assert_eq!(r.text.matches("concentration save").count(), 1, "{}", r.text);
+}
+
+/// What an attack's `extra` may say, and that the built-in creatures' extras
+/// all say something the app rolls.
+#[test]
+fn extra_damage_is_read_from_its_words() {
+    let read = |t: &str| Attack { extra: t.into(), ..Default::default() }.extra_dice();
+    let one = |d: &str, k: &str| vec![(d.to_string(), k.to_string())];
+    assert_eq!(read("plus 2d6 fire"), one("2d6", "fire"));
+    assert_eq!(read("plus 2d10 + 6 slashing"), one("2d10 + 6", "slashing"));
+    assert_eq!(read("Plus 7 (2d6) fire damage."), one("2d6", "fire"));
+    assert_eq!(read("plus 1d6 cold plus 1d4 acid"), [one("1d6", "cold"), one("1d4", "acid")].concat());
+    for note in ["", "the target is grappled", "plus 2d6 poison if it is asleep", "plus 1d6 made-up"] {
+        assert!(read(note).is_empty(), "{note}");
+    }
+    let w = free_world();
+    for c in w.library.creatures.values() {
+        for f in c.actions.iter().chain(&c.reactions).chain(&c.legendary_actions) {
+            let Some(a) = &f.attack else { continue };
+            assert!(a.extra.is_empty() || !a.extra_dice().is_empty(), "{} {}: {}", c.name, f.name, a.extra);
+            // "… damage, or … with two hands, plus 3 (1d6) fire damage"
+            let hit = f.description.split_once("Hit:").map(|h| h.1.split(". ").next().unwrap_or("")).unwrap_or("");
+            let more = hit.split("plus ").skip(1).any(|p| p.starts_with(|c: char| c.is_ascii_digit()) && p.contains(" damage"));
+            assert!(!more || !a.extra.is_empty(), "{} {}: the extra damage is only in its text", c.name, f.name);
+        }
+    }
+}
+
+/// A pack's templates carry its book's name, what it adds to another pack's
+/// creatures shows on them and is never saved with them.
+#[test]
+fn templates_and_additions_come_from_a_pack() {
+    let hb = std::env::temp_dir().join(format!("dnd_templates_{}", std::process::id()));
+    std::fs::create_dir_all(hb.join("BOOK/creatures")).unwrap();
+    std::fs::write(hb.join("BOOK/pack.toml"), "name = \"A Book\"\nprivate = true\n").unwrap();
+    std::fs::write(
+        hb.join("BOOK/creature_templates.toml"),
+        "[[template]]\nid = \"husk\"\nname = \"Husk\"\npage = 3\ncalled = \"{name} Husk\"\nchange = { kind = \"undead\" }\n[[addition]]\ncreatures = [\"goblin\", \"nobody\"]\n[[addition.actions]]\nname = \"Made-up Whistle\"\ndescription = \"It whistles.\"\n",
+    )
+    .unwrap();
+    let mut lib = Library::load_packs(&[content_dir(), hb.clone()]);
+    let _ = std::fs::remove_dir_all(&hb);
+    assert!(lib.warnings.is_empty(), "{:?}", lib.warnings);
+    let whistles = |c: &Creature| c.actions.iter().filter(|a| a.name == "Made-up Whistle").count();
+    let goblin = lib.creatures["goblin"].clone();
+    assert_eq!(whistles(&goblin), 1);
+    assert_eq!(goblin.actions.last().unwrap().added_by, "A Book");
+    assert!(!dnd_core::library::entry_to_toml(&Entry::Creature(goblin.clone())).unwrap().contains("Whistle"), "it stays in the book's file");
+    // edited and put back: still there, once
+    lib.insert(Entry::Creature(goblin.clone()), None);
+    assert_eq!(whistles(&lib.creatures["goblin"]), 1);
+    let t = lib.creature_templates.iter().find(|t| t.name.contains("Husk")).expect("the book's template");
+    let made = dnd_core::creature_templates::apply(t, &goblin, &lib, &Default::default());
+    assert_eq!((made.name.as_str(), made.kind.as_str(), made.description.as_str()), ("Goblin Husk", "undead", "Goblin with the Husk template (A Book, page 3)."));
+    assert!(dnd_core::library::entry_to_toml(&Entry::Creature(made)).unwrap().contains("Whistle"), "its own now");
+}
+
+/// A second book can add to a lair, whichever book is read first.
+#[test]
+fn a_book_adds_to_the_lair_another_gave() {
+    let hb = std::env::temp_dir().join(format!("dnd_more_lair_{}", std::process::id()));
+    let act = |n: &str| format!("[[addition.lair.actions]]\nname = \"{n}\"\ndescription = \"It shakes.\"\n");
+    for (dir, more, names) in [("A", "more = true\n", ["Third", "First"]), ("B", "repeat = \"not_twice\"\n", ["First", "Second"])] {
+        std::fs::create_dir_all(hb.join(dir)).unwrap();
+        std::fs::write(hb.join(dir).join("pack.toml"), format!("name = \"Book {dir}\"\n")).unwrap();
+        std::fs::write(hb.join(dir).join("creature_templates.toml"), format!("[[addition]]\ncreatures = [\"goblin\"]\n[addition.lair]\n{more}{}{}", act(names[0]), act(names[1]))).unwrap();
+    }
+    let mut lib = Library::load_packs(&[content_dir(), hb.clone()]);
+    let _ = std::fs::remove_dir_all(&hb);
+    assert!(lib.warnings.is_empty(), "{:?}", lib.warnings);
+    let names = |c: &Creature| c.lair.as_ref().map(|l| l.actions.iter().map(|a| a.name.clone()).collect::<Vec<_>>()).unwrap_or_default();
+    let mut goblin = lib.creatures["goblin"].clone();
+    assert_eq!(names(&goblin), ["First", "Second", "Third"]);
+    assert_eq!(goblin.lair.as_ref().unwrap().repeat, dnd_core::creature_lairs::Repeat::NotTwice);
+    // a creature's own lair is added to as well, and its file keeps only its own
+    let l = goblin.lair.as_mut().unwrap();
+    l.added_by.clear();
+    l.actions.truncate(1);
+    lib.insert(Entry::Creature(goblin), None);
+    let goblin = lib.creatures["goblin"].clone();
+    assert_eq!(names(&goblin), ["First", "Third"]);
+    let file = dnd_core::library::entry_to_toml(&Entry::Creature(goblin)).unwrap();
+    assert!(file.contains("First") && !file.contains("Third") && !file.contains("more"), "{file}");
+}
+
+/// Resistance in the dark goes by the map's light where the creature stands,
+/// and one whose trait says it is invisible starts so.
+#[test]
+fn shadow_and_invisible_traits_in_a_fight() {
+    use dnd_core::grid::Pos;
+    let mut w = free_world();
+    let gloom = made_up_beast("gloom", "[[traits]]\nname = \"Made-up Gloom\"\ndescription = \"While in dim light or darkness, the gloom has resistance to damage that isn't force or radiant.\"\nworks_like = \"Resistance in Dim Light\"");
+    let sly = made_up_beast("sly", "[[traits]]\nname = \"Invisibility\"\ndescription = \"It turns invisible until it attacks.\"");
+    for b in [gloom, sly] {
+        w.library.insert(Entry::Creature(b), None);
+    }
+    assert_eq!(w.combatant_from_creature("invisible_stalker", None).unwrap().conditions, ["invisible"]);
+    for seen in ["gloom", "sly", "goblin", "imp"] {
+        assert!(w.combatant_from_creature(seen, None).unwrap().conditions.is_empty(), "{seen}");
+    }
+    let mut c = w.combatant_from_creature("gloom", None).unwrap();
+    (c.pos, c.hp, c.hp_max) = (Some(Pos::new(3, 3)), 500, 500);
+    let id = c.id.clone();
+    w.campaign.encounter.combatants.push(c);
+    (w.campaign.map.width, w.campaign.map.height) = (20, 20);
+    let mut hit = |dark: f32, light: u32, kind: &str| {
+        w.campaign.map.darkness = dark;
+        w.campaign.encounter.find_mut(&id).unwrap().light = light;
+        w.deal_damage_as(&id, 10, kind, true).0
+    };
+    assert_eq!(hit(0.0, 0, "fire"), 10, "daylight");
+    assert_eq!(hit(0.5, 0, "fire"), 5, "dim light");
+    assert_eq!(hit(1.0, 0, "slashing"), 5, "the dark");
+    assert_eq!(hit(1.0, 0, "radiant"), 10, "not that kind");
+    assert_eq!(hit(1.0, 20, "fire"), 10, "a torch beside it");
+    // no map: the DM is told
+    w.campaign.map.width = 0;
+    let (lost, note) = w.deal_damage_as(&id, 10, "fire", true);
+    assert!(lost == 10 && note.contains("the DM decides"), "{note}");
+}
+
+/// A spell a trait gives so many times a day is cast with the trait's use,
+/// whether the character has spell slots or not.
+#[test]
+fn a_traits_spell_is_cast_with_its_own_use() {
+    use dnd_core::class_options::{granted_casts, CastOpts};
+    use dnd_core::play::RollMode;
+    let mut w = free_world();
+    w.campaign = Campaign::new("t");
+    w.campaign.settings.players_apply_damage = true;
+    let mut ch = Character::new("ann", "Ann");
+    ch.species = "tiefling".into();
+    ch.classes = vec![ClassLevel { class: "fighter".into(), level: 5, ..Default::default() }];
+    ch.hp.current = 30;
+    w.campaign.characters.push(ch);
+    let me = w.combatant_from_character("ann").unwrap();
+    w.campaign.encounter.combatants.push(me);
+    let mut ogre = w.combatant_from_creature("ogre", None).unwrap();
+    ogre.id = "ogre".into();
+    ogre.visible = true;
+    w.campaign.encounter.combatants.push(ogre);
+    let rebuke = w.library.spells["hellish_rebuke"].clone();
+    let way = granted_casts(&w.sheet("ann").unwrap(), &rebuke);
+    assert_eq!((way.len(), way[0].level), (1, 2), "{way:?}");
+    let by = |f: &str| CastOpts { feature: f.into(), ..Default::default() };
+    let foe = ["ogre".to_string()];
+    let trait_name = way[0].feature.clone();
+    // no slots: only the trait pays
+    assert!(w.pc_cast("ann", "hellish_rebuke", 1, &foe, RollMode::Normal).unwrap_err().contains("slot"));
+    let e = w.pc_cast_with("ann", "hellish_rebuke", 1, &foe, None, RollMode::Normal, &by("Infernal Legacy: Darkness")).unwrap_err();
+    assert!(e.contains("that way"), "{e}");
+    let r = w.pc_cast_with("ann", "hellish_rebuke", 0, &foe, None, RollMode::Normal, &by(&trait_name)).unwrap();
+    assert!(r.text.contains(&trait_name) && !r.text.contains("slot"), "{}", r.text);
+    assert_eq!(w.uses_left("ann", &trait_name), 0);
+    let e = w.pc_cast_with("ann", "hellish_rebuke", 0, &foe, None, RollMode::Normal, &by(&trait_name)).unwrap_err();
+    assert!(e.contains("until you rest"), "{e}");
+    w.rest("ann", true).unwrap();
+    assert_eq!(w.uses_left("ann", &trait_name), 1);
+    // a caster with slots keeps them
+    w.campaign.characters[0].classes = vec![ClassLevel { class: "wizard".into(), level: 5, ..Default::default() }];
+    w.pc_cast_with("ann", "hellish_rebuke", 0, &foe, None, RollMode::Normal, &by(&trait_name)).unwrap();
+    assert!(w.campaign.characters[0].spells.slots_used.iter().all(|n| *n == 0));
+    w.pc_cast("ann", "hellish_rebuke", 1, &foe, RollMode::Normal).unwrap();
+    assert_eq!(w.campaign.characters[0].spells.slots_used[0], 1);
+}
+
+/// The base pack has the SRD's tools and no rating for fights; a book brings
+/// its own of both.
+#[test]
+fn a_book_adds_tools_and_the_table_that_rates_fights() {
+    let root = std::env::temp_dir().join(format!("dnd-booktools-{}", std::process::id()));
+    let hb = root.join("homebrew");
+    std::fs::create_dir_all(hb.join("BOOK")).unwrap();
+    std::fs::write(hb.join("BOOK/pack.toml"), "name = \"Book\"\n[[tools]]\nname = \"Chess set\"\ngroup = \"gaming\"\n[[tools]]\nname = \"dice set\"\ngroup = \"gaming\"\n").unwrap();
+    std::fs::write(hb.join("BOOK/encounter_difficulty.toml"), "thresholds = [[10, 20, 30, 40]]\nmultipliers = [0.5, 1.0, 2.0]\nupto = [1]\n").unwrap();
+    let base = Library::load_packs(&[content_dir()]);
+    let lib = Library::load_packs(&[content_dir(), hb.clone()]);
+    let _ = std::fs::remove_dir_all(&root);
+
+    let gaming = |l: &Library| l.rules.tools.iter().filter(|t| t.group == "gaming").map(|t| t.name.clone()).collect::<Vec<_>>();
+    assert_eq!(gaming(&base), ["Dice set", "Playing card set"], "the SRD's gaming sets");
+    assert_eq!(gaming(&lib), ["Dice set", "Playing card set", "Chess set"], "one added, the one already there not doubled");
+    assert!(lib.feats.contains_key(&dnd_core::model::tool_option_id("Chess set")), "and it can be picked");
+    assert!(lib.warnings.is_empty(), "{:?}", lib.warnings);
+
+    assert!(base.difficulty.is_none(), "the SRD has no table for rating a fight");
+    let a = dnd_core::difficulty::assess(lib.difficulty.as_ref(), &[1, 1], &[15, 15]);
+    assert_eq!((a.thresholds, a.adjusted, a.rating), ([20, 40, 60, 80], 60, Some(dnd_core::difficulty::Rating::Hard)));
+    for id in ["skilled", "land_underdark"] {
+        assert!(!base.feats.contains_key(id), "{id} is not in the SRD 5.1");
+    }
+    for id in ["chromatic_orb", "ray_of_sickness"] {
+        assert!(!base.spells.contains_key(id), "{id} is not in the SRD 5.1");
+    }
 }

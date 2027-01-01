@@ -18,6 +18,8 @@
 /Crooked Moon/
 # campaign settings (worlds, calendars, timelines) stay on your machine
 /campaigns/
+# guides written outside campaigns stay on your machine
+/guides/
 # every character, one file each, whether or not a campaign uses it
 /characters/
 # the DM's soundboard and its sound files stay on your machine

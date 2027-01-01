@@ -35,10 +35,9 @@ fn what(how: &str) -> &'static str {
 impl World {
     /// A combatant's Athletics or Acrobatics bonus.
     pub(crate) fn contest_bonus(&self, cid: &str, skill: &str) -> i32 {
-        let ability = if skill == "acrobatics" { "dex" } else { "str" };
         match self.campaign.encounter.find(cid).map(|c| &c.kind) {
             Some(CombatantKind::Pc { id }) => self.sheet(id).and_then(|s| s.skills.iter().find(|x| x.key == skill).map(|x| x.bonus)).unwrap_or(0),
-            Some(CombatantKind::Creature { template }) => self.library.creatures.get(template).map(|cr| cr.skills.get(skill).copied().unwrap_or_else(|| cr.abilities.modifier(ability))).unwrap_or(0),
+            Some(CombatantKind::Creature { template }) => self.library.creatures.get(template).map_or(0, |cr| self.creature_skill(cr, skill)),
             _ => 0,
         }
     }
@@ -61,14 +60,14 @@ impl World {
         let o = self.combatant_odds(cid, &crate::odds::Call { roll: &roll, known: true, ..Default::default() });
         let name = self.who_is(cid);
         self.rng.about(format!("{why}: {name}'s {} check", cap(skill)));
-        let (d, dtext) = self.d20_mode(o.mode);
+        let (d, dtext) = self.dice_of(cid, |w| w.d20_mode(o.mode));
         let total = i64::from(d + bonus);
         let why = if o.why.is_empty() { String::new() } else { format!("; {}", o.why.join(", ")) };
         (total, format!("{name}'s {} {dtext} {} = {total}{why}", cap(skill), crate::expr::fmt_bonus(i64::from(bonus))))
     }
 
     /// Put a condition on a combatant (and the character it stands for), or take it off.
-    fn mark(&mut self, cid: &str, condition: &str, on: bool) {
+    pub(crate) fn mark(&mut self, cid: &str, condition: &str, on: bool) {
         let pc = self.pc_of(cid);
         if let Some(c) = self.campaign.encounter.find_mut(cid) {
             c.conditions.retain(|x| x != condition);
@@ -118,7 +117,7 @@ impl World {
         let (skill, _) = self.better_skill(target);
         let mut text = format!("{word}: {line}");
         // a character answers with their own roll: it lands when they make it
-        if let Some(pc) = self.pc_of(target) {
+        if let Some(pc) = self.roller(target) {
             let roll = format!("skill:{skill}");
             let call = crate::odds::Call { roll: &roll, known: true, ..Default::default() };
             let effect = AskEffect { combatant: target.into(), source: format!("{}'s {word}", a.name), kind: "contest".into(), by: attacker.into(), choice: how.into(), ..Default::default() };
@@ -155,9 +154,10 @@ impl World {
             }
             "prone" => {
                 self.mark(target, "prone", true);
+                self.went_prone(target);
                 format!(" · {tname} is knocked prone")
             }
-            _ => match self.push_away(attacker, target, 5) {
+            _ => match self.push_any(attacker, target, 5, true) {
                 0 => format!(" · {tname} can't be pushed further that way"),
                 n => format!(" · {tname} is pushed {n} ft away"),
             },
@@ -190,6 +190,10 @@ impl World {
         if !c.conditions.iter().any(|x| x == "grappled") {
             return Err(format!("{} isn't grappled", c.name));
         }
+        // held by an effect that gives its own check (walls that grasp, tentacles)
+        if let Some(e) = self.effects_on(cid).into_iter().find(|e| !e.free_by.is_empty() && e.conditions.iter().any(|x| x == "grappled")) {
+            return self.break_free(cid, e.id);
+        }
         self.can_act(cid)?;
         let (skill, _) = self.better_skill(cid);
         let (total, line) = self.contest_roll(cid, skill, "Escape");
@@ -202,8 +206,22 @@ impl World {
             return Ok(ActionResult { text, total, ..Default::default() });
         }
         let gname = self.who_is(&grappler);
+        // a stat block's own escape DC (a crocodile's bite): a check against it
+        if c.escape_dc > 0 {
+            let free = total >= c.escape_dc as i64;
+            text.push_str(&format!(" against escape DC {}", c.escape_dc));
+            if free {
+                self.let_go_of(cid);
+                text.push_str(&format!(" · {} breaks free", c.name));
+            } else {
+                text.push_str(&format!(" · {gname} keeps hold"));
+            }
+            self.campaign.say(&c.name, text.clone(), "attack");
+            self.touch();
+            return Ok(ActionResult { text, total, hit: Some(free), ..Default::default() });
+        }
         // a character holding on rolls their own Athletics
-        if let Some(pc) = self.pc_of(&grappler) {
+        if let Some(pc) = self.roller(&grappler) {
             let call = crate::odds::Call { roll: "skill:athletics", known: true, ..Default::default() };
             let effect = AskEffect { combatant: grappler.clone(), source: format!("{}'s escape", c.name), kind: "contest".into(), by: cid.into(), choice: "hold".into(), ..Default::default() };
             if self.ask_for(&pc, "skill:athletics", Some(total as i32), &call, effect).is_some() {
@@ -232,7 +250,19 @@ impl World {
         let had = self.campaign.encounter.find_mut(cid).map(|c| std::mem::take(&mut c.grappled_by)).unwrap_or_default();
         if !had.is_empty() {
             self.mark(cid, "grappled", false);
+            let restrained = self.campaign.encounter.find_mut(cid).is_some_and(|c| {
+                c.escape_dc = 0;
+                std::mem::take(&mut c.grapple_restrains)
+            });
+            if restrained {
+                self.mark(cid, "restrained", false);
+            }
         }
+    }
+
+    /// The grapple on this combatant ends (it is swallowed, or freed).
+    pub(crate) fn end_grapple_on(&mut self, cid: &str) {
+        self.let_go_of(cid);
     }
 
     /// Let go of whoever this combatant holds. A line, or an error when
@@ -262,7 +292,7 @@ impl World {
             .combatants
             .iter()
             .filter(|c| !c.grappled_by.is_empty())
-            .filter(|c| self.campaign.encounter.find(&c.grappled_by).is_none() || self.can_act(&c.grappled_by).is_err() || !self.within(&c.grappled_by, &c.id, 5))
+            .filter(|c| self.campaign.encounter.find(&c.grappled_by).is_none() || self.can_act(&c.grappled_by).is_err() || (c.escape_dc == 0 && !self.within(&c.grappled_by, &c.id, 5)))
             .map(|c| c.id.clone())
             .collect();
         for id in lost {
@@ -307,7 +337,14 @@ impl World {
     /// dragging someone grappled one more.
     pub(crate) fn move_cost(&self, cid: &str) -> u32 {
         let prone = self.campaign.encounter.find(cid).is_some_and(|c| c.conditions.iter().any(|x| x == "prone"));
-        1 + u32::from(prone) + u32::from(!self.holding(cid).is_empty())
+        1 + u32::from(prone) + u32::from(!self.holding(cid).is_empty()) + u32::from(self.slow_mode(cid))
+    }
+
+    /// Whether what frightens a combatant is in its line of sight; yes when
+    /// the table doesn't know what that is (a condition the DM set).
+    pub(crate) fn fear_in_sight(&self, cid: &str) -> bool {
+        let by: Vec<String> = self.effects_on(cid).into_iter().filter(|e| e.conditions.iter().any(|k| k == "frightened")).map(|e| e.by).filter(|b| b != cid && self.campaign.encounter.find(b).is_some()).collect();
+        by.is_empty() || by.iter().any(|b| self.sees_clearly(cid, b))
     }
 
     /// A frightened combatant may not end a move closer to what frightens
@@ -335,13 +372,22 @@ impl World {
     /// A player's Grapple or Shove, on their turn.
     pub fn pc_grapple(&mut self, character: &str, target: &str, how: &str) -> Result<ActionResult, String> {
         let cid = self.my_turn_if_fighting(character)?.filter(|_| self.campaign.encounter.active).ok_or("grapple and shove are for your turn in a fight")?;
-        self.grapple(&cid, target, how)
+        // it takes the place of one attack of the Attack action
+        let made = self.campaign.encounter.find(&cid).map_or(0, |c| c.attacks_made);
+        if self.counts_actions(&cid) && made > 0 {
+            let n = self.sheet(character).map_or(1, |s| s.attacks_per_action.max(1));
+            if made >= n {
+                return Err(format!("no attacks left this turn: the Attack action gives you {n}"));
+            }
+            return self.grapple(&cid, target, how);
+        }
+        self.costing(&cid.clone(), crate::turn_budget::Cost::Action, |w| w.grapple(&cid, target, how))
     }
 
     /// A player escapes a grapple, on their turn.
     pub fn pc_escape(&mut self, character: &str) -> Result<ActionResult, String> {
         let cid = self.my_turn_if_fighting(character)?.ok_or("you are not in the fight")?;
-        self.escape_grapple(&cid)
+        self.costing(&cid.clone(), crate::turn_budget::Cost::Action, |w| w.escape_grapple(&cid))
     }
 
     /// A player lets go of whoever they hold, at any time.

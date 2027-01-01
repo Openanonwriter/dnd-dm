@@ -21,9 +21,19 @@ anyhow.workspace = true
 eframe.workspace = true
 egui.workspace = true
 open.workspace = true
+# the letters of names on drawn maps (egui uses it too)
+ab_glyph = "0.2"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 # sound: rodio plays it and reads WAV (hound) and FLAC (claxon); src/decode.rs
 # reads MP3 and Ogg Vorbis. Not rodio's default decoder: symphonia is MPL-2.0.
 rodio = { version = "0.23", default-features = false, features = ["playback", "hound", "claxon"] }
-nanomp3 = "0.1.1" # 0.2 needs a newer Rust than rust-version
+nanomp3 = "0.1.1"
 lewton = "0.10"
+# speech into text (Whisper), on this computer: src/speech.rs.
+# Pinned: a release can need a newer Rust, and this one sets rust-version.
+candle-core = "=0.11.1"
+candle-nn = "=0.11.1"
+candle-transformers = "=0.11.1"
+tokenizers = { version = "0.23", default-features = false, features = ["fancy-regex"] }
+hound = "3"
+serde_json.workspace = true

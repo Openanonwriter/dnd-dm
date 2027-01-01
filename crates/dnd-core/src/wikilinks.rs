@@ -79,6 +79,8 @@ pub enum Target {
     Date(GameDate),
     /// A sound track, by its name: `[[audio:Storm at the Mill]]`.
     Audio(String),
+    /// One of the campaign's own files, by id (`campaign_files::pieces`).
+    File(String),
     /// Nothing (yet): no entry has that name.
     Missing,
 }
@@ -97,6 +99,8 @@ pub enum Source {
     Entity(String),
     /// A timeline event, by id.
     Event(String),
+    /// A campaign's notes on a session: the campaign's key and the number.
+    Session(String, u32),
 }
 
 /// A link to something, with the sentence it was written in.
@@ -231,10 +235,21 @@ impl Calendar {
 
 impl Setting {
     /// The entry a link's name means: the one with that name (ignoring case),
-    /// or that id.
+    /// or that alias, or that id.
     pub fn entity_named(&self, name: &str) -> Option<&crate::setting::Entity> {
         let n = name.trim().to_lowercase();
-        self.entities.iter().find(|e| e.name.trim().to_lowercase() == n).or_else(|| self.entities.iter().find(|e| e.id == name.trim()))
+        self.entities
+            .iter()
+            .find(|e| e.name.trim().to_lowercase() == n)
+            .or_else(|| self.entities.iter().find(|e| !n.is_empty() && e.aliases.iter().any(|a| a.name.trim().to_lowercase() == n)))
+            .or_else(|| self.entities.iter().find(|e| e.id == name.trim()))
+    }
+
+    /// Every name a link can use, with its entry's id: the entries' names
+    /// first, then their aliases.
+    pub fn link_names(&self) -> Vec<(String, String)> {
+        let names = self.entities.iter().map(|e| (e.id.clone(), e.name.clone()));
+        names.chain(self.entities.iter().flat_map(|e| e.aliases.iter().filter(|a| !a.name.trim().is_empty()).map(|a| (e.id.clone(), a.name.clone())))).collect()
     }
 
     /// What a link leads to: an entry first, then a date.
@@ -274,9 +289,18 @@ impl Setting {
         for e in &self.entities {
             v.push((Source::Entity(e.id.clone()), e.description.as_str()));
             v.push((Source::Entity(e.id.clone()), e.dm_notes.as_str()));
+            for a in &e.aliases {
+                v.push((Source::Entity(e.id.clone()), a.description.as_str()));
+                v.push((Source::Entity(e.id.clone()), a.told.as_str()));
+            }
         }
         for ev in &self.timeline {
             v.push((Source::Event(ev.id.clone()), ev.description.as_str()));
+        }
+        for c in &self.campaigns {
+            for n in &c.sessions {
+                v.push((Source::Session(c.id.clone(), n.number), n.notes.as_str()));
+            }
         }
         v
     }
@@ -335,12 +359,15 @@ impl Setting {
         let Some(e) = self.entity(id) else { return Vec::new() };
         let mut out: Vec<Mention> = Vec::new();
         for (from, text) in self.texts() {
-            if from == Source::Entity(id.to_string()) {
+            // notes are written in their campaign, so no link can be made here
+            if from == Source::Entity(id.to_string()) || matches!(from, Source::Session(..)) {
                 continue;
             }
-            for at in plain_mentions(text, &e.name) {
-                if !out.iter().any(|m| m.from == from) {
-                    out.push(Mention { from: from.clone(), snippet: snippet(text, at..at + e.name.len()) });
+            for name in std::iter::once(&e.name).chain(e.aliases.iter().map(|a| &a.name)) {
+                for at in plain_mentions(text, name) {
+                    if !out.iter().any(|m| m.from == from) {
+                        out.push(Mention { from: from.clone(), snippet: snippet(text, at..at + name.len()) });
+                    }
                 }
             }
         }
@@ -350,23 +377,26 @@ impl Setting {
     /// Turn the first unlinked mention of an entry in `from`'s text into a
     /// link. False when there was none.
     pub fn link_mention(&mut self, from: &Source, id: &str) -> bool {
-        let Some(name) = self.entity(id).map(|e| e.name.clone()) else { return false };
+        let Some(names) = self.entity(id).map(|e| std::iter::once(e.name.clone()).chain(e.aliases.iter().map(|a| a.name.clone())).collect::<Vec<_>>()) else { return false };
         let texts: Vec<&mut String> = match from {
             Source::Entity(f) => match self.entities.iter_mut().find(|e| e.id == *f) {
-                Some(e) => vec![&mut e.description, &mut e.dm_notes],
+                Some(e) => [&mut e.description, &mut e.dm_notes].into_iter().chain(e.aliases.iter_mut().flat_map(|a| [&mut a.description, &mut a.told])).collect(),
                 None => return false,
             },
             Source::Event(f) => match self.timeline.iter_mut().find(|ev| ev.id == *f) {
                 Some(ev) => vec![&mut ev.description],
                 None => return false,
             },
+            Source::Session(..) => return false,
         };
         for t in texts {
-            if let Some(&at) = plain_mentions(t, &name).first() {
-                let said = t[at..at + name.len()].to_string();
-                let link = if said == name { format!("[[{name}]]") } else { format!("[[{name}|{said}]]") };
-                t.replace_range(at..at + name.len(), &link);
-                return true;
+            for name in &names {
+                if let Some(&at) = plain_mentions(t, name).first() {
+                    let said = t[at..at + name.len()].to_string();
+                    let link = if said == *name { format!("[[{name}]]") } else { format!("[[{name}|{said}]]") };
+                    t.replace_range(at..at + name.len(), &link);
+                    return true;
+                }
             }
         }
         false
@@ -375,31 +405,17 @@ impl Setting {
     /// An entry was renamed: every link to the old name now says the new one
     /// (keeping its `#part` and `|words`).
     pub fn rename_links(&mut self, old: &str, new: &str) {
-        let (old_l, new) = (old.trim().to_lowercase(), new.trim());
-        if old_l.is_empty() || new.is_empty() || old_l == new.to_lowercase() {
-            return;
-        }
-        let fix = |t: &mut String| {
-            let links = wikilinks(t);
-            for l in links.iter().rev() {
-                if l.target.to_lowercase() == old_l {
-                    let mut s = format!("[[{new}");
-                    if !l.part.is_empty() {
-                        s.push('#');
-                        s.push_str(&l.part);
-                    }
-                    if !l.alias.is_empty() {
-                        s.push('|');
-                        s.push_str(&l.alias);
-                    }
-                    s.push_str("]]");
-                    t.replace_range(l.range.clone(), &s);
-                }
-            }
-        };
+        let fix = |t: &mut String| rename_in(t, old, new);
         for e in &mut self.entities {
             fix(&mut e.description);
             fix(&mut e.dm_notes);
+            for a in &mut e.aliases {
+                fix(&mut a.description);
+                fix(&mut a.told);
+            }
+            for n in &mut e.campaign_notes {
+                fix(&mut n.text);
+            }
         }
         for ev in &mut self.timeline {
             fix(&mut ev.description);
@@ -423,6 +439,31 @@ impl Setting {
     /// The dates an entry's text mentions.
     pub fn dates_of(&self, id: &str) -> Vec<DateMention> {
         self.date_mentions().into_iter().filter(|m| m.from == Source::Entity(id.to_string())).collect()
+    }
+}
+
+/// Make every link to `old` in a text say `new` (keeping its `#part` and
+/// `|words`).
+pub fn rename_in(t: &mut String, old: &str, new: &str) {
+    let (old_l, new) = (old.trim().to_lowercase(), new.trim());
+    if old_l.is_empty() || new.is_empty() || old_l == new.to_lowercase() {
+        return;
+    }
+    let links = wikilinks(t);
+    for l in links.iter().rev() {
+        if l.target.to_lowercase() == old_l {
+            let mut s = format!("[[{new}");
+            if !l.part.is_empty() {
+                s.push('#');
+                s.push_str(&l.part);
+            }
+            if !l.alias.is_empty() {
+                s.push('|');
+                s.push_str(&l.alias);
+            }
+            s.push_str("]]");
+            t.replace_range(l.range.clone(), &s);
+        }
     }
 }
 

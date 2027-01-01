@@ -15,6 +15,8 @@ pub const FATE_PREFIX: &str = "fate:";
 
 /// Before a token's key where its picture is kept with the tarot pictures.
 pub const TOKEN_PREFIX: &str = "token:";
+/// A painted model's facing pictures, kept with the tarot pictures by key.
+pub const MODEL_PREFIX: &str = "model:";
 
 /// Where a content entry's picture is kept with the tarot pictures.
 pub fn picture_key(kind: &str, id: &str, entry: Option<usize>) -> String {
@@ -44,21 +46,51 @@ pub enum Cmd {
     MapMove { x: i32, y: i32 },
     /// Open or close the door nearest this point.
     MapDoor { x: f32, y: f32 },
+    /// Send the photo of our character (a PNG) to the DM, or with `None`
+    /// take it away there.
+    Portrait { id: String, png: Option<Vec<u8>> },
     /// Roll where the whole table sees it.
     Roll { formula: String, label: String, mode: RollMode },
     /// Attack a combatant with attack number `attack` of our sheet.
-    Attack { attack: usize, target: String, mode: RollMode },
-    Cast { spell: String, slot: u32, targets: Vec<String>, mode: RollMode },
+    Attack { attack: usize, target: String, mode: RollMode, opts: dnd_core::play::AttackOpts },
+    Cast { spell: String, slot: u32, targets: Vec<String>, mode: RollMode, aim: Option<dnd_core::spellfx::Aim>, item: String, opts: dnd_core::class_options::CastOpts },
     /// end_turn, short_rest, long_rest, hit_die (arg "d8"), death_save
     Do { action: String, arg: String },
+    /// A roll, attack, spell, hit die or death save with dice the player
+    /// rolled themself, in order; a die still to roll comes back as
+    /// [`Evt::DieAsk`].
+    Own { cmd: Box<Cmd>, dice: Vec<u32> },
     /// Set the spells our character knows.
     ChooseSpells(Vec<String>),
+    /// Take a level the DM gave, with these picks.
+    LevelUp(Box<dnd_core::levelup::LevelPick>),
+    /// Make the roll the DM asked for.
+    Asked(u64, Option<dnd_core::play::RollMode>),
+    /// The same with Bardic Inspiration added, or after a failed roll the
+    /// feature to use on it ("" lets it stand).
+    AskMore { id: u64, mode: Option<dnd_core::play::RollMode>, inspire: bool, chance: Option<String> },
+    /// Use a limited feature (see `dnd_core::features`).
+    Use { feature: String, target: String, amount: u32, choice: String },
+    /// Write the DM.
+    Message(String),
+    /// What the DM and the game sent us has been seen.
+    MessagesRead,
+    /// Whisper; the Stealth roll for it then comes as a roll asked for.
+    Whisper { to: dnd_core::messages::WhisperTo, text: String },
+    /// Take back a whisper not rolled for yet (by its roll's id).
+    TakeBack(u64),
+    /// Fetch the picture of something the DM shared with us.
+    GivenPicture { id: String, seq: u64 },
+    /// Our answer to what the DM sent us alone: read, accept or refuse.
+    Letter { id: u64, answer: String },
     /// Fetch the picture of a tarot card drawn for our character.
     TarotPicture(String),
     /// Fetch a Thread of Fate's symbol.
     FateSymbol(String),
     /// Fetch the picture of a token on the map, by its key.
     TokenPicture(String),
+    /// A painted model's facing pictures, by key (`TokenView::model`).
+    ModelPictures(String),
     /// Fetch a content entry's picture (`entry`: an extra's entry's). It
     /// arrives as a tarot picture under [`picture_key`].
     EntryPicture { kind: String, id: String, entry: Option<usize> },
@@ -77,6 +109,9 @@ pub enum Evt {
     /// true right after a connect (as opposed to a background refresh).
     Seat { seat: Seat, fresh: bool },
     ClaimFailed(String),
+    /// The DM has our photo now, or no longer has it (`mark` of it, or "").
+    PortraitSent { id: String, mark: String },
+    PortraitFailed(String),
     /// What characters can be built from on this server.
     Builder(Box<BuilderOptions>),
     /// The upload worked; this is our new seat.
@@ -95,6 +130,9 @@ pub enum Evt {
     Patched(Character),
     /// How a roll, attack, spell or rest came out (or why it was refused).
     Action(Result<ActionResult, String>),
+    /// The player rolls their own dice and this one is still to roll: nothing
+    /// was done yet. Send `cmd` again with its number after `dice`.
+    DieAsk { cmd: Cmd, dice: Vec<u32>, ask: dnd_core::rng::Ask },
     /// What happened at the table lately.
     Table(Vec<dnd_core::TableEntry>),
     /// Our character after its spells were chosen.
@@ -104,6 +142,18 @@ pub enum Evt {
     TarotPicture { id: String, bytes: Vec<u8> },
     /// What the DM is showing the table, if anything.
     Shown(Option<ShownInfo>),
+    /// What the DM sent us alone and we haven't answered.
+    Letters(Vec<dnd_core::scenes::LetterView>),
+    /// Rolls the DM asks of us.
+    Asks(Vec<dnd_core::asks::AskView>),
+    /// Opportunity attacks, cover, the reaction (an older DM app: none).
+    Tactics(dnd_core::tactics::Tactics),
+    /// Our conversation with the DM.
+    Messages(dnd_core::messages::MessagesView),
+    /// What the DM shared with our character, and the calendar.
+    Journal { id: String, info: Box<dnd_core::journal::JournalInfo> },
+    /// The answer to a letter didn't go through, and why.
+    LetterFailed(String),
     /// The picture the DM is showing (empty when it can't be had).
     ShownPicture { seq: u64, bytes: Vec<u8> },
     /// The map's picture (empty when it can't be had).
@@ -137,6 +187,9 @@ impl Worker {
         if !self.code.is_empty() {
             req = req.set("X-Join-Code", &self.code);
         }
+        if !self.device_id.is_empty() {
+            req = req.set("X-Device-Id", &self.device_id);
+        }
         let resp = req.call().map_err(|e| anyhow::anyhow!("{}", short_err(e)))?;
         Ok(resp.into_json::<T>()?)
     }
@@ -146,6 +199,9 @@ impl Worker {
         let mut req = self.agent.get(&url);
         if !self.code.is_empty() {
             req = req.set("X-Join-Code", &self.code);
+        }
+        if !self.device_id.is_empty() {
+            req = req.set("X-Device-Id", &self.device_id);
         }
         let resp = req.call().map_err(|e| anyhow::anyhow!("{}", short_err(e)))?;
         let mut bytes = Vec::new();
@@ -176,6 +232,20 @@ impl Worker {
         Ok(resp.into_json::<T>()?)
     }
 
+    /// Our character's photo to the DM (or, with `None`, gone from there).
+    fn portrait(&self, id: &str, png: Option<&[u8]>) -> anyhow::Result<Seat> {
+        let url = format!("{}/api/player/characters/{id}/picture", self.base);
+        let mut req = self.agent.request(if png.is_some() { "PUT" } else { "DELETE" }, &url).set("X-Device-Id", &self.device_id);
+        if !self.code.is_empty() {
+            req = req.set("X-Join-Code", &self.code);
+        }
+        let resp = match png {
+            Some(b) => req.set("Content-Type", "image/png").send_bytes(b),
+            None => req.call(),
+        };
+        Ok(resp.map_err(|e| anyhow::anyhow!("{}", short_err(e)))?.into_json()?)
+    }
+
     /// Tell the server who we are; the answer is our seat at the table.
     fn register(&self) -> anyhow::Result<Seat> {
         self.post("/api/player/register", &RegisterReq { device_id: self.device_id.clone(), name: self.name.clone() })
@@ -201,6 +271,21 @@ impl Worker {
             self.send(Evt::Table(t));
         }
         self.load_shown();
+        self.load_letters();
+        // an older DM app has neither
+        self.send(Evt::Asks(self.get("/api/player/asks").unwrap_or_default()));
+        self.send(Evt::Tactics(self.get("/api/player/tactics").unwrap_or_default()));
+        if let Ok(m) = self.get("/api/player/messages") {
+            self.send(Evt::Messages(m));
+        }
+        if let Ok(j) = self.get::<dnd_core::journal::JournalInfo>("/api/player/journal") {
+            self.send(Evt::Journal { id: id.to_string(), info: Box::new(j) });
+        }
+    }
+
+    /// What the DM sent us alone (an older DM app has no such thing).
+    fn load_letters(&self) {
+        self.send(Evt::Letters(self.get("/api/player/letters").unwrap_or_default()));
     }
 
     /// What picture the DM is showing the table, if any.
@@ -214,8 +299,49 @@ impl Worker {
     fn action(&mut self, path: &str, body: &impl serde::Serialize) {
         let r = self.post::<ActionResult>(path, body).map_err(|e| format!("{e}"));
         self.send(Evt::Action(r));
+        // a miss for Stroke of Luck, a reaction spent
+        self.send(Evt::Tactics(self.get("/api/player/tactics").unwrap_or_default()));
         if let Some(id) = self.current.clone() {
             self.load_character(&id);
+        }
+    }
+
+    fn message(&mut self, req: dnd_core::messages::MessageReq) {
+        match self.post("/api/player/messages", &req) {
+            Ok(m) => self.send(Evt::Messages(m)),
+            Err(e) => self.send(Evt::Action(Err(format!("{e}")))),
+        }
+    }
+
+    /// A whisper, or taking one back: then the roll for it is asked, or gone.
+    fn whisper(&mut self, req: dnd_core::messages::WhisperReq) {
+        if let Err(e) = self.post::<u64>("/api/player/whisper", &req) {
+            self.send(Evt::Action(Err(format!("{e}"))));
+        }
+        self.send(Evt::Asks(self.get("/api/player/asks").unwrap_or_default()));
+    }
+
+    /// [`Self::action`] with the player's own dice: a die still to roll
+    /// comes back as a question, not as an error.
+    fn own_action(&mut self, path: &str, body: &serde_json::Value, cmd: Cmd, dice: Vec<u32>) {
+        let url = format!("{}{}", self.base, path);
+        let mut req = self.agent.post(&url).set("Content-Type", "application/json");
+        if !self.code.is_empty() {
+            req = req.set("X-Join-Code", &self.code);
+        }
+        match req.send_string(&body.to_string()) {
+            Err(ureq::Error::Status(428, resp)) => match resp.into_json::<dnd_core::api::DiceAsk>() {
+                Ok(a) => self.send(Evt::DieAsk { cmd, dice, ask: a.ask }),
+                Err(e) => self.send(Evt::Action(Err(format!("{e}")))),
+            },
+            Err(e) => self.send(Evt::Action(Err(short_err(e)))),
+            Ok(resp) => {
+                let r = resp.into_json::<ActionResult>().map_err(|e| format!("{e}"));
+                self.send(Evt::Action(r));
+                if let Some(id) = self.current.clone() {
+                    self.load_character(&id);
+                }
+            }
         }
     }
 
@@ -240,8 +366,13 @@ impl Worker {
         }
     }
 
-    fn start_ws(&self, cmd_tx: Sender<Cmd>) {
+    /// Stop listening to the server we were connected to.
+    fn stop_ws(&self) {
         *self.ws_alive.lock().unwrap() = false;
+    }
+
+    fn start_ws(&mut self, cmd_tx: Sender<Cmd>) {
+        self.stop_ws();
         let alive = Arc::new(Mutex::new(true));
         let ws_url = format!("{}/ws?device={}", self.base.replacen("http://", "ws://", 1), self.device_id);
         let evt = self.evt.clone();
@@ -286,19 +417,8 @@ impl Worker {
                 }
             })
             .ok();
-        // remember the newest flag so a later connect can stop this thread
-        let mut guard = self.ws_alive.lock().unwrap();
-        *guard = true;
-        drop(guard);
-        WS_FLAGS.lock().unwrap().push(alive);
-    }
-}
-
-static WS_FLAGS: Mutex<Vec<Arc<Mutex<bool>>>> = Mutex::new(Vec::new());
-
-fn stop_all_ws() {
-    for f in WS_FLAGS.lock().unwrap().drain(..) {
-        *f.lock().unwrap() = false;
+        // a later connect stops this thread
+        self.ws_alive = alive;
     }
 }
 
@@ -335,7 +455,7 @@ impl Client {
                 while let Ok(cmd) = cmd_rx.recv() {
                     match cmd {
                         Cmd::Shutdown => {
-                            stop_all_ws();
+                            w.stop_ws();
                             break;
                         }
                         Cmd::Connect { url, code, device_id, name } => {
@@ -348,7 +468,7 @@ impl Client {
                             w.code = code;
                             w.device_id = device_id;
                             w.name = name;
-                            stop_all_ws();
+                            w.stop_ws();
                             match w.get::<Info>("/api/info") {
                                 Ok(info) => {
                                     w.send(Evt::Connected(info));
@@ -395,6 +515,13 @@ impl Client {
                                 Err(e) => w.send(Evt::ClaimFailed(format!("{e}"))),
                             }
                         }
+                        Cmd::Portrait { id, png } => match w.portrait(&id, png.as_deref()) {
+                            Ok(seat) => {
+                                w.send(Evt::PortraitSent { id, mark: png.map(|b| dnd_core::portraits::mark(&b)).unwrap_or_default() });
+                                w.send(Evt::Seat { seat, fresh: false });
+                            }
+                            Err(e) => w.send(Evt::PortraitFailed(format!("{e}"))),
+                        },
                         Cmd::RollAbilities => {
                             let req = RollAbilitiesReq { device_id: w.device_id.clone() };
                             match w.post::<Seat>("/api/player/abilities/roll", &req) {
@@ -413,10 +540,49 @@ impl Client {
                         }
                         Cmd::MapMove { x, y } => w.map_action("/api/player/map/move", &MapMoveReq { device_id: w.device_id.clone(), x, y }),
                         Cmd::MapDoor { x, y } => w.map_action("/api/player/map/door", &MapDoorReq { device_id: w.device_id.clone(), x, y }),
-                        Cmd::Roll { formula, label, mode } => w.action("/api/player/roll", &TableRollReq { device_id: w.device_id.clone(), formula, label, mode }),
-                        Cmd::Attack { attack, target, mode } => w.action("/api/player/attack", &AttackReq { device_id: w.device_id.clone(), attack, target, mode }),
-                        Cmd::Cast { spell, slot, targets, mode } => w.action("/api/player/cast", &CastReq { device_id: w.device_id.clone(), spell, slot, targets, mode }),
-                        Cmd::Do { action, arg } => w.action("/api/player/do", &DoReq { device_id: w.device_id.clone(), action, arg }),
+                        Cmd::Roll { formula, label, mode } => w.action("/api/player/roll", &TableRollReq { device_id: w.device_id.clone(), formula, label, mode, dice: None }),
+                        Cmd::Attack { attack, target, mode, opts } => w.action("/api/player/attack", &AttackReq { device_id: w.device_id.clone(), attack, target, mode, dice: None, opts }),
+                        Cmd::Cast { spell, slot, targets, mode, aim, item, opts } => w.action("/api/player/cast", &CastReq { device_id: w.device_id.clone(), spell, slot, targets, mode, aim, item, opts, dice: None }),
+                        Cmd::Do { action, arg } => w.action("/api/player/do", &DoReq { device_id: w.device_id.clone(), action, arg, dice: None }),
+                        Cmd::Asked(id, mode) => w.action("/api/player/asks", &dnd_core::asks::AskReq { device_id: w.device_id.clone(), id, dice: None, mode , ..Default::default() }),
+                        Cmd::AskMore { id, mode, inspire, chance } => w.action("/api/player/asks", &dnd_core::asks::AskReq { device_id: w.device_id.clone(), id, dice: None, mode, inspire, chance }),
+                        Cmd::Use { feature, target, amount, choice } => w.action("/api/player/use", &dnd_core::api::UseReq { device_id: w.device_id.clone(), feature, target, amount, choice, dice: None }),
+                        Cmd::Message(text) => w.message(dnd_core::messages::MessageReq { device_id: w.device_id.clone(), text, read: false }),
+                        Cmd::MessagesRead => w.message(dnd_core::messages::MessageReq { device_id: w.device_id.clone(), text: String::new(), read: true }),
+                        Cmd::Whisper { to, text } => w.whisper(dnd_core::messages::WhisperReq { device_id: w.device_id.clone(), to, text, cancel: None }),
+                        Cmd::TakeBack(ask) => w.whisper(dnd_core::messages::WhisperReq { device_id: w.device_id.clone(), cancel: Some(ask), ..Default::default() }),
+                        Cmd::GivenPicture { id, seq } => {
+                            let bytes = w.get_bytes(&format!("/api/player/given/{id}/picture")).unwrap_or_default();
+                            // kept with the tarot pictures, as entries' are
+                            w.send(Evt::TarotPicture { id: format!("given:{id}:{seq}"), bytes });
+                        }
+                        Cmd::Own { cmd, dice } => {
+                            let (id, d) = (w.device_id.clone(), Some(dice.clone()));
+                            fn to<T: serde::Serialize>(v: &T) -> serde_json::Value { serde_json::to_value(v).unwrap_or_default() }
+                            let sent = match (*cmd).clone() {
+                                Cmd::Roll { formula, label, mode } => Some(("/api/player/roll", to(&TableRollReq { device_id: id, formula, label, mode, dice: d }))),
+                                Cmd::Attack { attack, target, mode, opts } => Some(("/api/player/attack", to(&AttackReq { device_id: id, attack, target, mode, dice: d, opts }))),
+                                Cmd::Cast { spell, slot, targets, mode, aim, item, opts } => Some(("/api/player/cast", to(&CastReq { device_id: id, spell, slot, targets, mode, aim, item, opts, dice: d }))),
+                                Cmd::Do { action, arg } => Some(("/api/player/do", to(&DoReq { device_id: id, action, arg, dice: d }))),
+                                Cmd::Asked(ask, mode) => Some(("/api/player/asks", to(&dnd_core::asks::AskReq { device_id: id, id: ask, dice: d, mode , ..Default::default() }))),
+                                Cmd::AskMore { id: ask, mode, inspire, chance } => Some(("/api/player/asks", to(&dnd_core::asks::AskReq { device_id: id, id: ask, dice: d, mode, inspire, chance }))),
+                                Cmd::Use { feature, target, amount, choice } => Some(("/api/player/use", to(&dnd_core::api::UseReq { device_id: id, feature, target, amount, choice, dice: d }))),
+                                _ => None,
+                            };
+                            if let Some((path, body)) = sent {
+                                w.own_action(path, &body, *cmd, dice);
+                            }
+                        }
+                        Cmd::LevelUp(pick) => w.action("/api/player/level_up", &dnd_core::levelup::LevelUpReq { device_id: w.device_id.clone(), pick: *pick }),
+                        Cmd::Letter { id, answer } => {
+                            match w.post("/api/player/letters", &dnd_core::scenes::LetterReq { device_id: w.device_id.clone(), id, answer }) {
+                                Ok(l) => w.send(Evt::Letters(l)),
+                                Err(e) => w.send(Evt::LetterFailed(format!("{e}"))),
+                            }
+                            if let Some(id) = w.current.clone() {
+                                w.load_character(&id);
+                            }
+                        }
                         Cmd::ChooseSpells(known) => match w.post::<Character>("/api/player/spells", &SpellsReq { device_id: w.device_id.clone(), known }) {
                             Ok(c) => {
                                 w.send(Evt::SpellsChosen(c));
@@ -451,6 +617,10 @@ impl Client {
                         Cmd::TokenPicture(id) => {
                             let bytes = w.get_bytes(&format!("/api/player/token/{id}")).unwrap_or_default();
                             w.send(Evt::TarotPicture { id: format!("{TOKEN_PREFIX}{id}"), bytes });
+                        }
+                        Cmd::ModelPictures(key) => {
+                            let bytes = w.get_bytes(&format!("/api/player/model/{key}")).unwrap_or_default();
+                            w.send(Evt::TarotPicture { id: format!("{MODEL_PREFIX}{key}"), bytes });
                         }
                         Cmd::Leave => w.current = None,
                         Cmd::Refresh => {

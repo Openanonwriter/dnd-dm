@@ -38,6 +38,9 @@ pub struct CharListed {
     pub level: u32,
     #[serde(default)]
     pub class_line: String,
+    /// The DM has locked its build.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub locked: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -156,11 +159,22 @@ pub struct Seat {
     /// for (campaign-wide, or for the assigned character).
     #[serde(default)]
     pub allow_rule_breaks: bool,
+    /// The DM keeps to themself how death saves go.
+    #[serde(default)]
+    pub hide_death_saves: bool,
+    /// The DM lets players roll their own dice at the table: requests may
+    /// carry `dice` (see [`DiceAsk`]).
+    #[serde(default)]
+    pub own_dice: bool,
     /// Every character that belongs to this player in this campaign (built
     /// by them or made for them by the DM); between sessions they may switch
     /// to any of these with `/api/player/claim`.
     #[serde(default)]
     pub mine: Vec<CharListed>,
+    /// The mark of the photo the DM has of the assigned character
+    /// (`portraits::mark`), "" for none. Absent: this server takes no photos.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture: Option<String>,
     /// Ids in `mine` this player built themselves (they may rebuild those).
     #[serde(default)]
     pub made: Vec<String>,
@@ -236,6 +250,10 @@ pub struct BuilderOptions {
     /// without their DM notes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub extras: Vec<crate::model::Extra>,
+    /// Homebrew conditions, with the book each comes from (see
+    /// [`crate::conditions`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub conditions: Vec<crate::conditions::Condition>,
     /// The Threads of Fate as players may see them: no touchpoints, no
     /// placements (see [`crate::fateweaving`]).
     #[serde(default, skip_serializing_if = "crate::fateweaving::Fateweaving::is_empty")]
@@ -245,10 +263,25 @@ pub struct BuilderOptions {
     /// player turns it on.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub fateweaving_book: String,
+    /// Optional books that add features to classes ([`crate::model::Feature::added_by`]):
+    /// those features stay out until the player turns their book on.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub added_books: std::collections::BTreeSet<String>,
     /// Threads of Fate characters in the campaign already follow (filled
     /// by the server, which also refuses them).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fateweaving_taken: Vec<String>,
+    /// Lifestyles, for the player's sheet (see [`crate::downtime`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lifestyles: Vec<crate::downtime::Lifestyle>,
+    /// What starting above 1st level brings in this campaign, by level (see
+    /// [`crate::higher_start`]; filled by the server).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub start_treasure: Vec<crate::higher_start::Row>,
+    /// Books off until a campaign turns them on that this campaign turned
+    /// on, by name: the phone's own copies of the others stay hidden.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub campaign_books_on: Vec<String>,
 }
 
 impl BuilderOptions {
@@ -264,7 +297,23 @@ impl BuilderOptions {
 
     /// Every optional book these options have entries from, by name.
     pub fn optional_books(&self) -> std::collections::BTreeSet<String> {
-        self.optional.values().chain(std::iter::once(&self.fateweaving_book).filter(|b| !b.is_empty())).cloned().collect()
+        self.optional.values().chain(std::iter::once(&self.fateweaving_book).filter(|b| !b.is_empty())).chain(self.added_books.iter()).chain(self.conditions.iter().map(|c| &c.book).filter(|b| !b.is_empty())).cloned().collect()
+    }
+
+    /// These options with only the entries `keep` keeps.
+    pub fn keeping(&self, keep: impl Fn(crate::model::Kind, &str) -> bool) -> BuilderOptions {
+        use crate::model::Kind;
+        let mut o = self.clone();
+        o.species.retain(|x| keep(Kind::Species, &x.id));
+        o.classes.retain(|x| keep(Kind::Class, &x.id));
+        o.subclasses.retain(|x| keep(Kind::Subclass, &x.id));
+        o.backgrounds.retain(|x| keep(Kind::Background, &x.id));
+        o.feats.retain(|x| keep(Kind::Feat, &x.id));
+        o.spells.retain(|x| keep(Kind::Spell, &x.id));
+        o.item_entries.retain(|x| keep(Kind::Item, &x.id));
+        o.items.retain(|id, _| keep(Kind::Item, id));
+        o.extras.retain(|x| keep(Kind::Extra, &x.id));
+        o
     }
 
     /// These options without the entries of the optional books not in `on`.
@@ -276,16 +325,11 @@ impl BuilderOptions {
             let b = self.optional_book(kind, id);
             b.is_empty() || on.iter().any(|o| o == b)
         };
-        let mut o = self.clone();
-        o.species.retain(|x| keep(Kind::Species, &x.id));
-        o.classes.retain(|x| keep(Kind::Class, &x.id));
-        o.subclasses.retain(|x| keep(Kind::Subclass, &x.id));
-        o.backgrounds.retain(|x| keep(Kind::Background, &x.id));
-        o.feats.retain(|x| keep(Kind::Feat, &x.id));
-        o.spells.retain(|x| keep(Kind::Spell, &x.id));
-        o.item_entries.retain(|x| keep(Kind::Item, &x.id));
-        o.items.retain(|id, _| keep(Kind::Item, id));
-        o.extras.retain(|x| keep(Kind::Extra, &x.id));
+        let mut o = self.keeping(keep);
+        for c in &mut o.classes {
+            c.features.retain(|f| f.added_by.is_empty() || !self.added_books.contains(&f.added_by) || on.contains(&f.added_by));
+        }
+        o.conditions.retain(|c| c.book.is_empty() || on.contains(&c.book));
         // the Threads of Fate go with their book
         if !self.fateweaving_book.is_empty() && !on.iter().any(|b| *b == self.fateweaving_book) {
             o.fateweaving = Default::default();
@@ -303,6 +347,18 @@ pub struct TableRollReq {
     pub label: String,
     #[serde(default)]
     pub mode: crate::play::RollMode,
+    /// The player's own dice, in order (see [`DiceAsk`]); none: the DM's app rolls.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dice: Option<Vec<u32>>,
+}
+
+/// The answer when a player rolling their own dice (requests with `dice`)
+/// has a die still to roll: nothing was done; send the request again with
+/// that die's number added to `dice`. Sent with status 428.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct DiceAsk {
+    pub error: String,
+    pub ask: crate::rng::Ask,
 }
 
 /// A player attacking a combatant with one of the attacks on their sheet.
@@ -314,6 +370,11 @@ pub struct AttackReq {
     pub target: String,
     #[serde(default)]
     pub mode: crate::play::RollMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dice: Option<Vec<u32>>,
+    /// Sneak Attack, Divine Smite, Reckless Attack.
+    #[serde(default)]
+    pub opts: crate::play::AttackOpts,
 }
 
 /// A player casting a spell. `slot` 0 = cantrip, or a ritual without a slot.
@@ -323,10 +384,21 @@ pub struct CastReq {
     pub spell: String,
     #[serde(default)]
     pub slot: u32,
+    /// Cast from this item's charges (its id); then `slot` is the charges to spend.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub item: String,
     #[serde(default)]
     pub targets: Vec<String>,
     #[serde(default)]
     pub mode: crate::play::RollMode,
+    /// Where a spell with an area is put on the map.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aim: Option<crate::spellfx::Aim>,
+    /// Metamagic, and who Careful Spell shields.
+    #[serde(default, flatten)]
+    pub opts: crate::class_options::CastOpts,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dice: Option<Vec<u32>>,
 }
 
 /// A player choosing which spells their character knows.
@@ -336,14 +408,36 @@ pub struct SpellsReq {
     pub known: Vec<String>,
 }
 
+/// A player uses a limited feature of theirs (see `crate::features`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct UseReq {
+    pub device_id: String,
+    pub feature: String,
+    /// On whom (a combatant id, or a character id out of a fight).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub target: String,
+    /// How many (Lay on Hands' points).
+    #[serde(default)]
+    pub amount: u32,
+    /// Which way (Ki: `flurry`; Font of Magic: `points:2`).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub choice: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dice: Option<Vec<u32>>,
+}
+
 /// Small things a player does for their own character: `end_turn`,
-/// `short_rest`, `long_rest`, `hit_die` (with `arg` = "d8"), `death_save`.
+/// `short_rest`, `long_rest`, `hit_die` (with `arg` = "d8"), `death_save`,
+/// `dash`, `drop_concentration`, `end_spell` (`arg` = a lasting spell's id)
+/// and `move_spell` (`arg` = "id,x,y" in squares).
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct DoReq {
     pub device_id: String,
     pub action: String,
     #[serde(default)]
     pub arg: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dice: Option<Vec<u32>>,
 }
 
 /// One row of the DM's device list.
@@ -381,6 +475,8 @@ pub struct PlayerPatch {
     pub inventory: Option<Vec<InventoryItem>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notes: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub journal: Option<crate::journal::Journal>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub appearance: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -420,6 +516,7 @@ impl PlayerPatch {
             currency: Some(c.currency.clone()),
             inventory: Some(c.inventory.iter().filter(|i| !i.hidden).cloned().collect()),
             notes: Some(c.notes.clone()),
+            journal: Some(c.journal.clone()),
             appearance: Some(c.appearance.clone()),
             personality: Some(c.personality.clone()),
             ideals: Some(c.ideals.clone()),
@@ -443,7 +540,7 @@ impl PlayerPatch {
         macro_rules! changed {
             ($($f:ident),*) => { Self { $($f: if all.$f != was.$f { all.$f } else { None }),* } };
         }
-        let mut p = changed!(hp, death_saves, spells, conditions, exhaustion, inspiration, currency, inventory, notes, appearance, personality, ideals, bonds, flaws, backstory, player, custom, uses, fate);
+        let mut p = changed!(hp, death_saves, spells, conditions, exhaustion, inspiration, currency, inventory, notes, journal, appearance, personality, ideals, bonds, flaws, backstory, player, custom, uses, fate);
         p.fate = fate_diff(old.fate.as_ref(), new.fate.as_ref());
         p
     }
@@ -458,6 +555,8 @@ impl Character {
             if dead {
                 v.current = self.hp.current;
             }
+            // the maximum is worked out, or the DM's
+            v.max_override = self.hp.max_override;
             self.hp = v;
         }
         if let Some(v) = p.death_saves {
@@ -471,27 +570,50 @@ impl Character {
             self.spells = v;
         }
         if let Some(v) = p.uses {
+            // spending a use of Rage starts one
+            let raged = v.iter().any(|(k, n)| k.eq_ignore_ascii_case("rage") && *n > self.uses.get(k).copied().unwrap_or(0));
+            if raged && !self.conditions.iter().any(|c| c == "raging") {
+                self.conditions.push("raging".into());
+            }
             self.uses = v;
         }
         // conditions and exhaustion are the DM's to set (and the server's,
         // e.g. concentrating): what a player's app sends for them is ignored
         let _ = (p.conditions, p.exhaustion);
-        if let Some(v) = p.inspiration {
+        // once it has been in a game, the player spends and the DM gives
+        if let Some(v) = p.inspiration.filter(|v| !*v || !self.played) {
             self.inspiration = v;
         }
         if let Some(v) = p.currency {
-            self.currency = v;
+            // coins may be changed into others of the same worth
+            if !self.played || v.in_copper() <= self.currency.in_copper() {
+                self.currency = v;
+            }
         }
-        if let Some(mut visible) = p.inventory {
-            // keep DM-only fields of the visible items the player sent back
+        if let Some(sent) = p.inventory {
+            // each item sent back is one the character has: the one in the same place, or the next like it
             let old_visible: Vec<&InventoryItem> = self.inventory.iter().filter(|i| !i.hidden).collect();
-            for (i, item) in visible.iter_mut().enumerate() {
+            let mut used = vec![false; old_visible.len()];
+            let mut visible = Vec::new();
+            for (i, mut item) in sent.into_iter().enumerate() {
+                let same = |o: &InventoryItem| o.item == item.item && o.custom == item.custom && o.name == item.name;
+                let at = if old_visible.get(i).is_some_and(|o| !used[i] && same(o)) { Some(i) } else { (0..old_visible.len()).find(|&j| !used[j] && same(old_visible[j])) };
                 item.hidden = false;
-                if let Some(old) = old_visible.get(i) {
-                    if old.item == item.item {
-                        item.dm_notes = old.dm_notes.clone();
+                item.dm_notes.clear();
+                (item.cursed, item.curse_known) = (false, false);
+                if let Some(j) = at {
+                    used[j] = true;
+                    item.dm_notes = old_visible[j].dm_notes.clone();
+                    // the curse is the DM's (and attuning's: `attunement::hold`)
+                    (item.cursed, item.curse_known) = (old_visible[j].cursed, old_visible[j].curse_known);
+                    if self.played {
+                        item.qty = item.qty.min(old_visible[j].qty);
                     }
+                } else if self.played || !item.custom {
+                    // new things come from the DM; before the first game a player may note their own
+                    continue;
                 }
+                visible.push(item);
             }
             let hidden: Vec<InventoryItem> = self.inventory.iter().filter(|i| i.hidden).cloned().collect();
             visible.extend(hidden);
@@ -499,6 +621,9 @@ impl Character {
         }
         if let Some(v) = p.notes {
             self.notes = v;
+        }
+        if let Some(v) = p.journal {
+            self.journal.take(v);
         }
         if let Some(v) = p.appearance {
             self.appearance = v;

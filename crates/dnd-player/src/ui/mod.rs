@@ -1,14 +1,29 @@
+pub mod asks;
+pub mod react;
 pub mod browse;
 pub mod connect;
 pub mod map;
 pub mod create;
+pub mod letter;
+pub mod level;
+pub mod messages;
+pub mod notes;
 pub mod pick;
 pub mod shelf;
 pub mod sheet;
 pub mod spells;
+pub mod uses;
 
 #[derive(Default)]
 pub struct UiState {
+    /// What the DM sent this player alone.
+    pub letters: letter::Letters,
+    /// Rolls the DM asked for.
+    pub asks: asks::Asks,
+    /// The conversation with the DM.
+    pub messages: messages::Messages,
+    /// The Notes page.
+    pub notes: notes::NotesUi,
     pub spell_filter: String,
     pub damage_amount: i32,
     pub show_feature: Option<String>,
@@ -35,6 +50,8 @@ pub struct UiState {
     /// Save and exit was tapped with these still missing: the pop-up asking
     /// whether to save and leave anyway is open.
     pub save_exit_ask: Option<Vec<String>>,
+    /// Taking a level the DM gave.
+    pub level: level::LevelUi,
 }
 
 pub fn bonus(v: i32) -> String {
@@ -77,6 +94,7 @@ pub fn portrait_card(app: &mut crate::PlayerApp, ui: &mut egui::Ui, who: &crate:
             });
             #[cfg(not(target_os = "android"))]
             ui.label(theme::muted("or drop a JPEG, PNG or WebP file on this window").small());
+            ui.label(theme::muted("Your DM gets this picture when you play this character in their game.").small());
         }
     });
 }

@@ -14,6 +14,7 @@ campaigns/ashen-reach/
   setting.toml     name, words, calendar
   entities.toml    NPCs, places, factions
   timeline.toml    history, secrets, sessions, planned events
+  campaigns.toml   the campaigns played here, with their sessions' notes
   maps/<id>.toml   world maps; the pictures sit beside them
 ```
 
@@ -107,9 +108,24 @@ a letter, a ticket, a scene of a place, a chart for the DM. It is an entry
 like any other, with its picture in `image`, so it shows on the Files tab and
 the DM shows it with "Show to players".
 
+An entry can have other names, and a box for each campaign that sent its
+findings (the DM app's Campaign > Files):
+
+```toml
+[[entities.aliases]]
+id = "a1"               # unique within the entry; campaigns refer to it
+name = "Old Marta"      # [[Old Marta]] links to the entry too
+description = "A stooped herb seller."   # for the DM
+told = "She sells herbs by the well."    # for players who only know this name
+
+[[entities.campaign_notes]]
+campaign = "ash_road"   # the campaign's id in campaigns.toml
+text = "She sheltered the party after the bandits."
+```
+
 `visibility` is `"dm"` (the default) or `"lore"`. Older files that say
 `"players"` read as `"lore"`. What one party has learned is kept by its
-campaign (`revealed` in `campaign.toml`), not here, because two parties in
+campaign (`files` in `campaign.toml`), not here, because two parties in
 the same world know different things.
 
 Entries and timeline events can keep sound tracks, to play in the DM app.
@@ -128,6 +144,26 @@ volume = 60                # percent (default 100)
 `[[audio:Harbour at dusk]]` in an entry's or event's text, or in the
 campaign's notes, is a button that plays it.
 
+## campaigns.toml
+
+Written by the DM app: each campaign played in the setting, and its sessions'
+notes to read on the timeline. The notes belong to the campaign (its
+`campaign.toml`, where each session also has its prep, which never comes
+here), so change them on the Campaign screen: changes made in this file are
+replaced the next time that campaign is opened.
+
+```toml
+[[campaigns]]
+id = "webb_crooked_moon"     # what its events on the timeline say
+name = "Webb of the Moon"
+
+[[campaigns.sessions]]
+number = 1
+title = "The mill"
+date = { year = 1042, month = "frostfall", day = 1 }
+notes = "They saved the miller."
+```
+
 ## timeline.toml
 
 ```toml
@@ -137,7 +173,7 @@ title = "Party arrives in Cinderholm"
 date = { year = 1042, month = "frostfall", day = 1 }
 kind = "session"        # history, secret, session, planned, ... anything
 visibility = "lore"
-campaign = "webb_crooked_moon"   # the campaign's save folder; leave out for world history
+campaign = "webb_crooked_moon"   # the campaign's id in campaigns.toml; leave out for world history
 session = 12
 entities = ["loc-cinderholm", "npc-varra"]
 description = "They came in through the ash gate."

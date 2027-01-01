@@ -95,6 +95,27 @@ fn slots_left(sheet: &Sheet, ch: &Character, level: u32) -> u32 {
     n
 }
 
+/// "Concentrating on Bless" with a button to stop: allowed at any time, also
+/// when it isn't our turn. Nothing while we don't concentrate.
+pub fn concentration_row(app: &mut PlayerApp, ui: &mut egui::Ui) {
+    // in a fight the map knows best: our copy of the sheet waits while edits
+    // are on their way
+    let held = match (&app.map, app.my_token()) {
+        (Some(m), Some(_)) => m.concentrating.clone(),
+        _ => app.character.as_ref().filter(|c| c.conditions.iter().any(|x| x == "concentrating")).map(|_| String::new()),
+    };
+    let Some(spell) = held else { return };
+    let mut lose = false;
+    ui.horizontal_wrapped(|ui| {
+        ui.label(egui::RichText::new(if spell.is_empty() { "Concentrating".to_string() } else { format!("Concentrating on {spell}") }).small().strong());
+        dnd_mapview::help::term(ui, "concentration");
+        lose = ui.add_enabled(app.online, egui::Button::new("Drop concentration")).on_hover_text("The spell ends. You can do this at any time, also when it isn't your turn").clicked();
+    });
+    if lose {
+        app.act(Cmd::Do { action: "drop_concentration".into(), arg: String::new() });
+    }
+}
+
 /// Normal / advantage / disadvantage for the next d20.
 pub fn mode_row(app: &mut PlayerApp, ui: &mut egui::Ui) {
     use dnd_core::play::RollMode::*;
@@ -150,6 +171,11 @@ pub fn target_row(app: &mut PlayerApp, ui: &mut egui::Ui, with_self: bool) {
                 (false, None) if Some(id) == me.as_ref() => format!("{name} (you)"),
                 (false, None) => name.clone(),
             };
+            // cover from walls or someone in the way
+            let label = match app.tactics.cover.iter().find(|(c, _)| c == id) {
+                Some((_, k)) if !*down => format!("{label} · {k}"),
+                _ => label,
+            };
             let text = egui::RichText::new(label).color(if on { egui::Color32::WHITE } else if *down { theme::MUTED } else if *pc { theme::PC_BLUE } else { theme::TEXT });
             if theme::chip(ui, on, text).clicked() {
                 if on {
@@ -199,6 +225,7 @@ pub fn tab(app: &mut PlayerApp, ui: &mut egui::Ui) {
             ui.label(egui::RichText::new(g.save_dc.to_string()).strong().color(theme::ORANGE));
         });
     }
+    concentration_row(app, ui);
     slots(app, ui, &s);
     match app.builder_lib.take() {
         Some(lib) => {
@@ -249,7 +276,7 @@ fn slots(app: &mut PlayerApp, ui: &mut egui::Ui, s: &Sheet) {
 
 fn book(app: &mut PlayerApp, ui: &mut egui::Ui, s: &Sheet, lib: &Library) {
     let Some(ch) = app.character.clone() else { return };
-    let live = app.game_live();
+    let live = app.game_live() || ch.locked;
     mode_row(app, ui);
     target_row(app, ui, true);
 
@@ -307,6 +334,10 @@ fn book(app: &mut PlayerApp, ui: &mut egui::Ui, s: &Sheet, lib: &Library) {
                     ui.label(if ready { name.strong() } else { name.color(theme::MUTED) });
                     let e = effect(sp);
                     ui.add(egui::Label::new(theme::muted(if e.is_empty() { facts(sp) } else { e }).small()));
+                    // a costly material component, and whether they carry it
+                    if let Some((line, have)) = dnd_core::components::need_line(&ch, lib, sp) {
+                        ui.add(egui::Label::new(egui::RichText::new(line).small().color(if have { theme::MUTED } else { theme::BAD })).wrap());
+                    }
                 });
                 if name_tapped(ui, head.response.rect, ("spell_head", &sp.id)) {
                     app.ui_state.spell_open = if open { String::new() } else { sp.id.clone() };
@@ -315,7 +346,12 @@ fn book(app: &mut PlayerApp, ui: &mut egui::Ui, s: &Sheet, lib: &Library) {
                     }
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if sp.level == 0 {
+                    if sp.level > 0 && s.at_will.contains(&sp.id) {
+                        // an invocation's spell: at will, no slot
+                        if ui.add(theme::primary("Cast at will")).on_hover_text("An invocation lets you cast it without a slot").clicked() {
+                            cast = Some((sp.id.clone(), 0));
+                        }
+                    } else if sp.level == 0 {
                         if ui.add(theme::primary("Cast")).clicked() {
                             cast = Some((sp.id.clone(), 0));
                         }
@@ -351,6 +387,9 @@ fn book(app: &mut PlayerApp, ui: &mut egui::Ui, s: &Sheet, lib: &Library) {
             });
             if open {
                 ui.separator();
+                if app.online {
+                    metamagic_row(app, ui, s, sp, None);
+                }
                 details(ui, sp);
                 let chosen = ch.spells.known.contains(&sp.id);
                 if chosen && !live && ui.button("Forget this spell").on_hover_text("Between games you may swap the spells you chose").clicked() {
@@ -376,7 +415,20 @@ fn book(app: &mut PlayerApp, ui: &mut egui::Ui, s: &Sheet, lib: &Library) {
     }
     if let Some((spell, slot)) = cast {
         let (targets, mode) = (app.targets.clone(), app.mode);
-        app.act(Cmd::Cast { spell, slot, targets, mode });
+        // one with an area is put on the map first, when we are on it
+        let me = app.my_token();
+        let on_map = app.map.as_ref().zip(me.as_ref()).filter(|(m, me)| m.tokens.iter().any(|t| &t.id == *me));
+        match (lib.spells.get(&spell).filter(|s| dnd_core::spellfx::area_of(s).is_some()), on_map, app.online) {
+            (Some(sp), Some((map, me)), true) => {
+                app.cast_item.clear();
+                app.map_ui.aiming = Some(dnd_mapview::aim::Aiming::new(sp, slot, me, map, targets.first().map(String::as_str)));
+                app.tab = crate::app::Tab::Party;
+            }
+            _ => {
+                let opts = take_opts(app, &spell);
+                app.act(Cmd::Cast { spell, slot, targets, mode, aim: None, item: String::new(), opts })
+            }
+        }
     }
     if let Some(id) = forget {
         let known: Vec<String> = ch.spells.known.iter().filter(|k| *k != &id).cloned().collect();
@@ -772,4 +824,94 @@ pub fn builder_section(ui: &mut egui::Ui, lib: &Library, draft: &mut Character, 
         open_picks.push("more prepared spells".to_string());
     }
     open_picks
+}
+
+/// The Metamagic picked for this spell, taken for its casting (and cleared).
+pub fn take_opts(app: &mut PlayerApp, spell: &str) -> dnd_core::class_options::CastOpts {
+    let (id, opts) = std::mem::take(&mut app.cast_opts);
+    if id == spell {
+        opts
+    } else {
+        Default::default()
+    }
+}
+
+/// A sorcerer's Metamagic for this spell: the options that fit it, with
+/// their cost in sorcery points. With Careful Spell, who it shields among
+/// `caught` (the creatures an aimed spell catches; else the targets picked
+/// on the Combat tab); with Heightened Spell and several targets, which one.
+pub fn metamagic_row(app: &mut PlayerApp, ui: &mut egui::Ui, s: &Sheet, spell: &Spell, caught: Option<&[(String, String)]>) {
+    use dnd_core::class_options::{known_metamagic, metamagic_cost, metamagic_name, metamagic_refusal};
+    let known: Vec<&str> = known_metamagic(s).into_iter().filter(|k| metamagic_refusal(k, spell).is_none()).collect();
+    if known.is_empty() {
+        return;
+    }
+    let Some(ch) = app.character.as_ref() else { return };
+    let left = dnd_core::features::pool_of(s, "Font of Magic").map(|(pool, max)| max.saturating_sub(ch.uses.get(&pool).copied().unwrap_or(0))).unwrap_or(0);
+    if app.cast_opts.0 != spell.id {
+        app.cast_opts = (spell.id.clone(), Default::default());
+    }
+    let targets: Vec<(String, String)> = match caught {
+        Some(c) => c.to_vec(),
+        None => app.targets.iter().filter_map(|id| app.encounter.as_ref().and_then(|e| e.combatants.iter().find(|c| &c.id == id)).map(|c| (c.id.clone(), c.name.clone()))).collect(),
+    };
+    let opts = &mut app.cast_opts.1;
+    let mut spent: u32 = opts.metamagic.iter().map(|k| metamagic_cost(k, spell, spell.level)).sum();
+    ui.horizontal_wrapped(|ui| {
+        ui.label(theme::muted("Metamagic").small());
+        for k in &known {
+            let cost = metamagic_cost(k, spell, spell.level);
+            let mut on = opts.metamagic.iter().any(|x| x == k);
+            let name = metamagic_name(k).unwrap_or(k).trim_end_matches(" Spell");
+            let r = ui.add_enabled(on || spent + cost <= left, egui::Button::new(format!("{name} {cost}")).selected(on));
+            if r.on_hover_text(format!("{} sorcery point{}", cost, if cost == 1 { "" } else { "s" })).clicked() {
+                on = !on;
+                if on {
+                    // one option a spell; Empowered Spell goes with another
+                    if *k != "empowered" {
+                        opts.metamagic.retain(|x| x == "empowered");
+                    }
+                    opts.metamagic.push(k.to_string());
+                } else {
+                    opts.metamagic.retain(|x| x != k);
+                }
+                spent = opts.metamagic.iter().map(|k| metamagic_cost(k, spell, spell.level)).sum();
+            }
+        }
+        ui.label(theme::muted(format!("{left} left")).small()).on_hover_text("Sorcery points left");
+    });
+    if !opts.metamagic.iter().any(|x| x == "careful") {
+        opts.protect.clear();
+    } else {
+        let most = s.abilities.modifier("cha").max(1) as usize;
+        ui.horizontal_wrapped(|ui| {
+            ui.label(theme::muted(format!("Careful: shield up to {most}")).small());
+            if targets.is_empty() {
+                ui.label(theme::muted("(pick the targets first)").small());
+            }
+            for (id, name) in &targets {
+                let mut on = opts.protect.contains(id);
+                if ui.add_enabled(on || opts.protect.len() < most, egui::Checkbox::new(&mut on, name)).changed() {
+                    if on {
+                        opts.protect.push(id.clone());
+                    } else {
+                        opts.protect.retain(|p| p != id);
+                    }
+                }
+            }
+        });
+    }
+    if opts.metamagic.iter().any(|x| x == "heightened") && targets.len() > 1 {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(theme::muted("Heightened: disadvantage for").small());
+            for (id, name) in &targets {
+                ui.radio_value(&mut opts.heighten, id.clone(), name);
+            }
+        });
+    } else {
+        opts.heighten.clear();
+    }
+    if opts.metamagic.iter().any(|x| x == "empowered") {
+        ui.label(theme::muted(format!("Empowered: when you roll the damage, roll up to {} of the dice again before you give the total.", s.abilities.modifier("cha").max(1))).small());
+    }
 }

@@ -57,9 +57,9 @@ pub mod tile {
 
 /// Things worth placing on a map. The name is all that is saved; how one
 /// looks is up to the app drawing it.
-pub const PROP_KINDS: [&str; 20] = [
+pub const PROP_KINDS: [&str; 23] = [
     "chest", "barrel", "crate", "table", "chair", "bed", "bookshelf", "pillar", "statue", "altar", "stairs", "campfire", "tree", "bush", "boulder", "well",
-    "trap", "rug", "bones", "portal",
+    "trap", "rug", "bones", "portal", "web", "slime", "mold",
 ];
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -150,6 +150,12 @@ pub struct Prop {
     pub hidden: bool,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub note: String,
+    /// A trap or hazard it is (an id, see `crate::traps`).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub trap: String,
+    /// The trap is disarmed or used up.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub spent: bool,
 }
 
 /// A note pinned to a square.
@@ -193,6 +199,10 @@ pub struct MapState {
     pub height: u32,
     #[serde(default = "five")]
     pub feet_per_square: u32,
+    /// Draw the grid over it (off for a town map or a region drawn to a scale bar:
+    /// squares still count for moving and measuring).
+    #[serde(default = "yes", skip_serializing_if = "is_yes")]
+    pub grid: bool,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub notes: String,
     /// Old-style marked squares; folded into `cells` and `markers` on load.
@@ -229,6 +239,9 @@ pub struct MapState {
     /// them out.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub audio: Vec<crate::audio::Track>,
+    /// Spells that stay on this map: fog, a web, a wall of fire.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lasting: Vec<crate::spellfx::Lasting>,
 }
 
 fn thirty() -> u32 {
@@ -245,6 +258,9 @@ fn five() -> u32 {
 }
 fn yes() -> bool {
     true
+}
+fn is_yes(v: &bool) -> bool {
+    *v
 }
 fn torch() -> String {
     "ff9a2e".into()
@@ -269,6 +285,7 @@ impl Default for MapState {
             width: 30,
             height: 20,
             feet_per_square: 5,
+            grid: true,
             notes: String::new(),
             marks: BTreeMap::new(),
             cells: Vec::new(),
@@ -282,6 +299,7 @@ impl Default for MapState {
             start: None,
             parked: Vec::new(),
             audio: Vec::new(),
+            lasting: Vec::new(),
         }
     }
 }

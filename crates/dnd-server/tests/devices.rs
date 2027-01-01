@@ -114,3 +114,46 @@ fn devices_survive_save_and_auto_assign_by_name() {
     assert_eq!(loaded.devices, camp.devices);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A photo goes to the DM only for the player's own character, and only a
+/// PNG of a sensible size.
+#[test]
+fn a_photo_is_taken_only_for_your_own_character() {
+    let dir = std::env::temp_dir().join(format!("dnd_photo_srv_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut world = World::new(Vec::new());
+    world.campaign.settings.join_code = "owl".into();
+    world.campaign.characters.push(Character::new("thia", "Thia"));
+    world.campaign.characters.push(Character::new("borin", "Borin"));
+    world.portraits_dir = Some(dir.clone());
+    world.campaign.register_device("device-sam-0001", "Sam");
+    world.campaign.assign_device("device-sam-0001", Some("thia"));
+    let world = Arc::new(RwLock::new(world));
+    let server = dnd_server::start_local(world.clone(), 0).unwrap();
+    let base = format!("http://127.0.0.1:{}", server.addr.port());
+    let png = |side: u32, size: usize| {
+        let mut b = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+        b.extend(side.to_be_bytes());
+        b.extend(side.to_be_bytes());
+        b.resize(size, 0);
+        b
+    };
+    let send = |method: &str, ch: &str, device: &str, code: &str, body: &[u8]| {
+        status(ureq::request(method, &format!("{base}/api/player/characters/{ch}/picture")).set("X-Device-Id", device).set("X-Join-Code", code).send_bytes(body))
+    };
+    let sam = "device-sam-0001";
+    // as big as a photo gets (more than the server takes for anything else)
+    assert_eq!(send("PUT", "thia", sam, "owl", &png(768, 3_000_000)), 200);
+    assert_eq!(send("PUT", "thia", sam, "wrong", &png(768, 100)), 401);
+    assert_eq!(send("PUT", "borin", sam, "owl", &png(768, 100)), 403);
+    assert_eq!(send("PUT", "thia", "device-kim-0003", "owl", &png(768, 100)), 403);
+    assert_eq!(send("PUT", "thia", "", "owl", &png(768, 100)), 403);
+    assert_eq!(send("PUT", "nobody", sam, "owl", &png(768, 100)), 404);
+    assert_eq!(send("PUT", "thia", sam, "owl", b"<html>not a picture, but long enough</html>"), 400);
+    assert_eq!(send("PUT", "thia", sam, "owl", &png(50_000, 100)), 400);
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+    assert_eq!(send("DELETE", "thia", "device-kim-0003", "owl", b""), 403);
+    assert_eq!(send("DELETE", "thia", sam, "owl", b""), 200);
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+    let _ = std::fs::remove_dir_all(dir);
+}

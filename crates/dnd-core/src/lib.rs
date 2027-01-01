@@ -8,15 +8,27 @@
 //! The crate is UI-free so the same code backs the Windows DM app, the LAN
 //! server and (later) the Android player app.
 
+pub mod abr;
 pub mod api;
+pub mod asks;
+pub mod messages;
+pub mod campaign_files;
+pub mod journal;
 pub mod builder;
 pub mod action_economy;
 pub mod classic_sheet;
 pub mod export;
+pub mod creature_book;
+pub mod creature_numbers;
+pub mod creature_traits;
 pub mod describe;
+pub mod difficulty;
+pub mod drawing;
 pub mod expr;
 pub mod glossary;
 pub mod grid;
+pub mod levelup;
+pub mod scenes;
 pub mod library;
 pub mod wikilinks;
 pub mod mapgen;
@@ -26,12 +38,48 @@ pub mod range;
 pub mod requirements;
 pub mod rng;
 pub mod save;
+pub mod sessions;
 pub mod setting;
 pub mod sheet;
+pub mod spell_list;
+pub mod spellfx;
+pub mod spell_effects;
+pub mod tactics;
+pub mod feature_effects;
+pub mod feature_review;
+pub mod features;
+pub mod item_use;
+pub mod class_options;
+pub mod wild_shape;
+pub mod areas;
+pub mod components;
+pub mod conditions;
+pub mod grapple;
+pub mod unseen;
+pub mod passives;
+pub mod table_map;
 pub mod tarot;
+pub mod treasure;
+pub mod traps;
+pub mod weather;
+pub mod downtime;
+pub mod item_power;
+pub mod higher_start;
+pub mod loyalty;
+pub mod optional_rules;
+pub mod tools;
+pub mod triggers;
+pub mod rule_book;
+pub mod attunement;
+pub mod odds;
 pub mod book_maps;
+pub mod book_sheet;
 pub mod encounter_cards;
 pub mod fateweaving;
+pub mod find;
+pub mod paint;
+pub mod portraits;
+pub mod stl;
 pub mod tokens;
 pub mod audio;
 pub mod soundboard;
@@ -75,6 +123,17 @@ pub struct World {
     /// The campaign's save folder, where pictures dropped on the Map screen
     /// are kept (`maps/pictures/`), when the app knows it (not saved).
     pub save_dir: Option<std::path::PathBuf>,
+    /// Where the characters' photos are kept, when the app knows it (not
+    /// saved; see [`portraits`]).
+    pub portraits_dir: Option<std::path::PathBuf>,
+    /// The folder the settings are in, when the app knows it (not saved):
+    /// pictures shared with players come from it.
+    pub settings_dir: Option<std::path::PathBuf>,
+    /// The spells that just went off, for the apps to animate (not saved;
+    /// see [`spellfx`]).
+    pub effects: Vec<spellfx::Shot>,
+    /// The damage being dealt is a critical hit's (Undead Fortitude).
+    pub crit_now: bool,
 }
 
 /// A picture the DM shows the table: an NPC's portrait, a handout.
@@ -84,6 +143,17 @@ pub struct Shown {
     pub seq: u64,
     pub title: String,
     pub path: std::path::PathBuf,
+}
+
+/// What happens to the current encounter when a future one takes its place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Now {
+    /// It is put away with the future ones.
+    Shelve,
+    /// The new one is added to it.
+    Join,
+    /// It is thrown away.
+    Clear,
 }
 
 impl World {
@@ -103,6 +173,59 @@ impl World {
             }
         }
         book_maps::resolve(image, &self.library.maps)
+    }
+
+    /// The STL of a combatant's model: its character's own, or the one its
+    /// kind of creature has (beside the creature's file). None without one.
+    pub fn model_of(&self, c: &crate::model::Combatant) -> Option<std::path::PathBuf> {
+        self.model3d_of(c).map(|(p, _)| p)
+    }
+
+    /// The same, with how the model is stood up and turned.
+    pub fn model3d_of(&self, c: &crate::model::Combatant) -> Option<(std::path::PathBuf, crate::model::Model3d)> {
+        use crate::model::CombatantKind;
+        match &c.kind {
+            CombatantKind::Pc { id } => {
+                let ch = self.campaign.character(id)?;
+                Some((self.model_path(ch)?, ch.model.clone()))
+            }
+            CombatantKind::Creature { template } => {
+                let cr = self.library.creatures.get(template)?;
+                Some((cr.model.path(self.library.source_of(Kind::Creature, template)?.parent()?)?, cr.model.clone()))
+            }
+            CombatantKind::Custom => None,
+        }
+    }
+
+    /// The models of everything standing on the map, once each, while the
+    /// campaign shows models as tokens: for the DM app to make their facing
+    /// pictures.
+    pub fn models_on_map(&self) -> Vec<(std::path::PathBuf, crate::model::Model3d)> {
+        if !self.campaign.settings.model_tokens {
+            return Vec::new();
+        }
+        let mut out: Vec<(std::path::PathBuf, crate::model::Model3d)> = Vec::new();
+        for c in self.campaign.encounter.combatants.iter().filter(|c| c.pos.is_some()) {
+            if let Some(m) = self.model3d_of(c).filter(|m| !out.iter().any(|o| o.0 == m.0)) {
+                out.push(m);
+            }
+        }
+        out
+    }
+
+    /// The facing pictures of the token `id` (a combatant's id) on the map.
+    pub fn facings_of_token(&self, id: &str) -> Option<std::path::PathBuf> {
+        self.facings_of(self.campaign.encounter.combatants.iter().find(|c| c.id == id)?)
+    }
+
+    /// The facing pictures a combatant stands on the map as, once the DM app
+    /// has made them and while the campaign shows models as tokens.
+    pub fn facings_of(&self, c: &crate::model::Combatant) -> Option<std::path::PathBuf> {
+        if !self.campaign.settings.model_tokens {
+            return None;
+        }
+        let p = paint::facings_for(&self.model_of(c)?);
+        p.is_file().then_some(p)
     }
 
     /// The token picture a combatant is drawn with: the DM's choice, else the
@@ -156,7 +279,7 @@ pub const PRESENCE_WINDOW: std::time::Duration = std::time::Duration::from_secs(
 impl World {
     pub fn new(content_dirs: Vec<std::path::PathBuf>) -> Self {
         let library = Library::load_packs(&content_dirs);
-        Self { library, campaign: Campaign::new("New Campaign"), setting: None, content_dirs, rng: Rng::from_time(), revision: 1, presence: Default::default(), roster: Vec::new(), shown: None, save_dir: None }
+        Self { library, campaign: Campaign::new("New Campaign"), setting: None, content_dirs, rng: Rng::from_time(), revision: 1, presence: Default::default(), roster: Vec::new(), shown: None, save_dir: None, portraits_dir: None, settings_dir: None, effects: Vec::new(), crit_now: false }
     }
 
     /// Note that a player device is alive right now.
@@ -174,11 +297,26 @@ impl World {
     }
 
     pub fn touch(&mut self) {
+        self.settle_death_saves();
+        self.settle_shapes();
+        self.settle_grapples();
+        self.settle_desk();
+        self.settle_spells();
+        self.settle_auras();
+        self.settle_conditions();
+        self.settle_effects();
         self.revision += 1;
     }
 
     pub fn sheet(&self, character_id: &str) -> Option<Sheet> {
-        self.character_anywhere(character_id).map(|c| derive(c, &self.library))
+        self.character_anywhere(character_id).map(|c| {
+            let mut s = derive(c, &self.library);
+            // the variant encumbrance rule is the campaign's to turn on
+            if self.campaign.settings.variant_encumbrance {
+                crate::item_use::variant_encumbrance(&mut s);
+            }
+            s
+        })
     }
 
     /// A character of the campaign, or else of the roster.
@@ -212,6 +350,13 @@ impl World {
         let ch = self.roster.remove(i);
         self.campaign.log(format!("{} joined the campaign", ch.name));
         self.campaign.characters.push(ch);
+        // joining a game that is running: locked like the others
+        if self.campaign.settings.game_live {
+            if let Some(c) = self.campaign.character_mut(id) {
+                c.locked = true;
+                c.played = true;
+            }
+        }
         self.touch();
         true
     }
@@ -258,9 +403,14 @@ impl World {
 
     /// Build a combatant for a library creature.
     pub fn combatant_from_creature(&mut self, template: &str, label: Option<&str>) -> Option<Combatant> {
-        let c = self.library.creatures.get(template)?.clone();
+        self.creature_for(&self.campaign.encounter, template, label)
+    }
+
+    /// The same, for any encounter (one prepared for later).
+    pub fn creature_for(&self, encounter: &Encounter, template: &str, label: Option<&str>) -> Option<Combatant> {
+        let c = self.library.creatures.get(template)?;
         let name = label.map(|s| s.to_string()).unwrap_or_else(|| c.name.clone());
-        let id = self.campaign.encounter.unique_id(&name);
+        let id = encounter.unique_id(&name);
         let hp = if c.hp > 0 { c.hp } else if !c.hp_formula.is_empty() {
             expr::eval(&c.hp_formula, &expr::Env::new(), expr::Mode::Average, None).map(|r| r.int() as i32).unwrap_or(1)
         } else {
@@ -275,8 +425,88 @@ impl World {
             ac: c.ac,
             size: c.size.clone(),
             initiative: 0,
+            damage_threshold: c.damage_threshold(),
             ..Default::default()
         })
+    }
+
+    /// Put some of a library creature in an encounter, numbered when there
+    /// are several ("Goblin 1", "Goblin 2").
+    pub fn add_creatures(&self, encounter: &mut Encounter, template: &str, count: u32) {
+        for _ in 0..count {
+            let Some(mut c) = self.creature_for(encounter, template, None) else { return };
+            if count > 1 {
+                let n = c.id.rsplit('_').next().filter(|s| s.parse::<u32>().is_ok()).unwrap_or("1").to_string();
+                c.name = format!("{} {n}", c.name);
+            }
+            encounter.combatants.push(c);
+        }
+    }
+
+    /// Put every player character that isn't in the current encounter in it.
+    pub fn add_party(&mut self) {
+        let ids: Vec<String> = self.campaign.characters.iter().map(|c| c.id.clone()).collect();
+        for id in ids {
+            let already = self.campaign.encounter.combatants.iter().any(|c| matches!(&c.kind, CombatantKind::Pc { id: x } if *x == id));
+            if !already {
+                if let Some(c) = self.combatant_from_character(&id) {
+                    self.campaign.encounter.combatants.push(c);
+                }
+            }
+        }
+    }
+
+    /// Put the current encounter away with the future ones, and leave the
+    /// current one empty. Player characters aren't kept in it: they change
+    /// before it comes back. Nor are places on the map.
+    pub fn shelve_encounter(&mut self) {
+        let mut e = std::mem::take(&mut self.campaign.encounter);
+        e.end();
+        e.combatants.retain(|c| !matches!(c.kind, CombatantKind::Pc { .. }));
+        for c in e.combatants.iter_mut() {
+            c.pos = None;
+            c.initiative = 0;
+        }
+        if !e.combatants.is_empty() || !e.name.is_empty() || !e.notes.is_empty() {
+            self.campaign.future.push(e);
+        }
+        self.touch();
+    }
+
+    /// Make a future encounter the current one. What is there now joins it,
+    /// is put away with the future ones, or goes.
+    pub fn bring_encounter(&mut self, index: usize, now: Now) {
+        if index >= self.campaign.future.len() {
+            return;
+        }
+        let e = self.campaign.future.remove(index);
+        self.campaign.log(format!("encounter '{}' is the current one", e.name));
+        match now {
+            Now::Shelve => {
+                self.shelve_encounter();
+                self.campaign.encounter = e;
+            }
+            Now::Clear => self.campaign.encounter = e,
+            Now::Join => {
+                let to = &mut self.campaign.encounter;
+                if to.name.is_empty() {
+                    to.name = e.name;
+                }
+                if !e.notes.is_empty() {
+                    to.notes = [to.notes.trim_end(), e.notes.as_str()].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n");
+                }
+                for mut c in e.combatants {
+                    // "Goblin 1" beside another Goblin 1 becomes the next free number
+                    if to.combatants.iter().any(|x| x.name == c.name) {
+                        let base = c.name.trim_end_matches(|ch: char| ch.is_ascii_digit()).trim_end().to_string();
+                        c.name = (2..).map(|n| format!("{base} {n}")).find(|n| !to.combatants.iter().any(|x| x.name == *n)).unwrap_or(c.name);
+                    }
+                    c.id = to.unique_id(&c.id);
+                    to.combatants.push(c);
+                }
+            }
+        }
+        self.touch();
     }
 
     /// Build a combatant for a player character using the derived sheet.
@@ -298,8 +528,51 @@ impl World {
         })
     }
 
+    /// Do `act` with the dice a person rolled by hand (`given`, in order)
+    /// instead of rolled here. When it needs a die there is no number for
+    /// yet, everything it did is put back and that die is returned.
+    pub fn with_dice<R>(&mut self, given: &[u32], act: impl FnOnce(&mut World) -> R) -> Result<R, rng::Ask> {
+        let saved = (self.campaign.clone(), self.roster.clone(), self.revision, self.effects.clone());
+        self.rng.script(given.to_vec());
+        let out = act(self);
+        match self.rng.end_script() {
+            None => Ok(out),
+            Some(ask) => {
+                (self.campaign, self.roster, self.revision, self.effects) = saved;
+                Err(ask)
+            }
+        }
+    }
+
+    /// How hard the fight being set up is (2014 rules): the player characters
+    /// in it against its creatures. The second number counts the creatures
+    /// that couldn't be weighed (typed in by hand, or without XP or CR).
+    pub fn encounter_difficulty(&self) -> (difficulty::Assessment, usize) {
+        self.difficulty_of(&self.campaign.encounter, &[])
+    }
+
+    /// The same for any encounter, with `levels` of characters beside the
+    /// ones in it.
+    pub fn difficulty_of(&self, encounter: &Encounter, levels: &[u32]) -> (difficulty::Assessment, usize) {
+        let mut levels = levels.to_vec();
+        let mut xp = Vec::new();
+        let mut unknown = 0;
+        for c in &encounter.combatants {
+            match &c.kind {
+                CombatantKind::Pc { id } => levels.push(self.campaign.character(id).map(|ch| ch.total_level()).unwrap_or(1).max(1)),
+                CombatantKind::Creature { template } => match self.library.creatures.get(template).map(|cr| if cr.xp > 0 { cr.xp } else { difficulty::xp_for_cr(&cr.cr) }) {
+                    Some(x) if x > 0 => xp.push(x),
+                    _ => unknown += 1,
+                },
+                CombatantKind::Custom => unknown += 1,
+            }
+        }
+        (difficulty::assess(&levels, &xp), unknown)
+    }
+
     /// Roll a formula with the world RNG.
     pub fn roll(&mut self, formula: &str) -> Result<expr::EvalResult, expr::ExprError> {
+        self.rng.about(formula);
         expr::roll(formula, &expr::Env::new(), &mut self.rng)
     }
 
@@ -317,10 +590,33 @@ impl World {
                 }
                 CombatantKind::Custom => 0,
             };
-            rolls.push((c.id.clone(), bonus));
+            rolls.push((c.id.clone(), c.name.clone(), bonus));
         }
-        for (id, bonus) in rolls {
-            let d = self.rng.roll_die(20) as i32;
+        // the optional initiative score: no roll
+        if let Some(s) = self.initiative_score().cloned() {
+            for (id, name, bonus) in rolls {
+                if let Some(c) = self.campaign.encounter.find_mut(&id) {
+                    c.initiative = s.base + bonus;
+                }
+                self.campaign.log(format!("{name}: {} {} {} = {}", s.name.to_lowercase(), s.base, expr::fmt_bonus(bonus as i64), s.base + bonus));
+            }
+            self.campaign.encounter.sort_by_initiative();
+            self.touch();
+            return;
+        }
+        for (id, name, bonus) in rolls {
+            // a character's initiative is their player's to roll
+            if let Some(pc) = self.pc_of(&id).filter(|pc| self.campaign.character(pc).is_some()) {
+                self.campaign.asks.retain(|a| !(a.total.is_none() && a.effect.as_ref().is_some_and(|e| e.kind == "initiative" && e.combatant == id)));
+                let effect = crate::asks::AskEffect { combatant: id.clone(), source: "Initiative".into(), kind: "initiative".into(), ..Default::default() };
+                if self.ask_for(&pc, "initiative", None, &crate::odds::Call { roll: "initiative", ..Default::default() }, effect).is_some() {
+                    self.campaign.log(format!("{name}: initiative asked of their player"));
+                    continue;
+                }
+            }
+            let o = self.combatant_odds(&id, &crate::odds::Call { roll: "initiative", ..Default::default() });
+            self.rng.about(format!("{name}: initiative"));
+            let (d, _) = self.d20_mode(o.mode);
             if let Some(c) = self.campaign.encounter.find_mut(&id) {
                 c.initiative = d + bonus;
             }
@@ -328,5 +624,70 @@ impl World {
         }
         self.campaign.encounter.sort_by_initiative();
         self.touch();
+    }
+}
+
+#[cfg(test)]
+mod future_encounter_tests {
+    use super::*;
+
+    fn world() -> World {
+        let mut w = World::new(vec![std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content")]);
+        w.campaign.characters.push(Character { id: "thia".into(), name: "Thia".into(), ..Default::default() });
+        let mut e = Encounter { name: "Ambush".into(), notes: "At the ford.".into(), ..Default::default() };
+        w.add_creatures(&mut e, "goblin", 3);
+        w.campaign.future.push(e);
+        w
+    }
+    fn names(e: &Encounter) -> Vec<&str> {
+        e.combatants.iter().map(|c| c.name.as_str()).collect()
+    }
+
+    #[test]
+    fn a_prepared_encounter_becomes_the_current_one() {
+        let mut w = world();
+        assert_eq!(names(&w.campaign.future[0]), ["Goblin 1", "Goblin 2", "Goblin 3"]);
+        assert!(w.campaign.encounter.combatants.is_empty());
+        // weighed against a party that isn't in it
+        assert!(w.difficulty_of(&w.campaign.future[0], &[1, 1, 1, 1]).0.rating > difficulty::Rating::Trivial);
+        w.bring_encounter(0, Now::Clear);
+        assert!(w.campaign.future.is_empty());
+        assert_eq!((w.campaign.encounter.name.as_str(), w.campaign.encounter.combatants.len()), ("Ambush", 3));
+        // put away again, without the party that joined it
+        w.add_party();
+        w.add_party();
+        assert_eq!(w.campaign.encounter.combatants.len(), 4);
+        w.start_encounter();
+        w.shelve_encounter();
+        assert!(w.campaign.encounter.combatants.is_empty() && !w.campaign.encounter.active);
+        assert_eq!((names(&w.campaign.future[0]).len(), w.campaign.future[0].active), (3, false));
+    }
+
+    #[test]
+    fn one_can_join_the_fight_or_swap_with_it() {
+        let mut w = world();
+        let mut now = Encounter { name: "Camp".into(), ..Default::default() };
+        w.add_creatures(&mut now, "goblin", 2);
+        w.campaign.encounter = now;
+        let mut swapped = World::new(Vec::new());
+        swapped.campaign = w.campaign.clone();
+        w.bring_encounter(0, Now::Join);
+        assert_eq!(names(&w.campaign.encounter), ["Goblin 1", "Goblin 2", "Goblin 3", "Goblin 4", "Goblin 5"]);
+        let mut ids: Vec<_> = w.campaign.encounter.combatants.iter().map(|c| c.id.clone()).collect();
+        ids.dedup();
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), 5);
+        assert_eq!((w.campaign.encounter.name.as_str(), w.campaign.encounter.notes.as_str()), ("Camp", "At the ford."));
+        swapped.bring_encounter(0, Now::Shelve);
+        assert_eq!((swapped.campaign.encounter.name.as_str(), swapped.campaign.future[0].name.as_str()), ("Ambush", "Camp"));
+    }
+
+    #[test]
+    fn future_encounters_are_saved_with_the_campaign() {
+        let w = world();
+        let text = toml::to_string(&w.campaign).unwrap();
+        let back: Campaign = toml::from_str(&text).unwrap();
+        assert_eq!(back.future, w.campaign.future);
     }
 }

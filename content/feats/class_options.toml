@@ -27,22 +27,26 @@ id = "style_dueling"
 name = "Dueling"
 action = "passive"
 tags = ["option", "fighting_style", "fighting_style_paladin", "fighting_style_ranger"]
-description = "When you wield a melee weapon in one hand and no other weapons, you gain a +2 bonus to damage rolls with that weapon."
-modifiers = [{ target = "damage.melee", op = "note", note = "+2 with a one-handed weapon and no other weapon (Dueling)" }]
+description = "When you are wielding a melee weapon in one hand and no other weapons, you gain a +2 bonus to damage rolls with that weapon."
+summary = "When you wield a melee weapon in one hand and no other weapons, you gain a +2 bonus to damage rolls with that weapon."
+modifiers = [{ target = "damage.one_handed", op = "add", value = "2" }]
 
 [[feats]]
 id = "style_great_weapon"
 name = "Great Weapon Fighting"
 action = "passive"
 tags = ["option", "fighting_style", "fighting_style_paladin"]
-description = "When you roll a 1 or 2 on a damage die for an attack with a melee weapon you wield in two hands, you can reroll the die and must use the new roll. The weapon must have the two-handed or versatile property."
+description = "When you roll a 1 or 2 on a damage die for an attack you make with a melee weapon that you are wielding with two hands, you can reroll the die and must use the new roll, even if the new roll is a 1 or a 2. The weapon must have the two-handed or versatile property for you to gain this benefit."
+summary = "When you roll a 1 or 2 on a damage die for an attack with a melee weapon you wield in two hands, you can reroll the die and must use the new roll. The weapon must have the two-handed or versatile property."
+modifiers = [{ target = "damage.reroll", op = "max", value = "2" }]
 
 [[feats]]
 id = "style_protection"
 name = "Protection"
 action = "reaction"
 tags = ["option", "fighting_style", "fighting_style_paladin"]
-description = "When a creature you can see attacks a target other than you within 5 feet of you, you can use your reaction to impose disadvantage on the attack roll. You must be wielding a shield."
+description = "When a creature you can see attacks a target other than you that is within 5 feet of you, you can use your reaction to impose disadvantage on the attack roll. You must be wielding a shield."
+summary = "When a creature you can see attacks a target other than you within 5 feet of you, you can use your reaction to impose disadvantage on the attack roll. You must be wielding a shield."
 
 [[feats]]
 id = "style_two_weapon"
@@ -50,6 +54,7 @@ name = "Two-Weapon Fighting"
 action = "passive"
 tags = ["option", "fighting_style", "fighting_style_ranger"]
 description = "When you engage in two-weapon fighting, you can add your ability modifier to the damage of the second attack."
+modifiers = [{ target = "attack.offhand_mod", op = "grant" }]
 
 # ------------------------------------------------------------ metamagic
 
@@ -58,56 +63,73 @@ id = "meta_careful"
 name = "Careful Spell"
 action = "free"
 tags = ["option", "metamagic"]
-description = "When you cast a spell that forces other creatures to make a saving throw, spend 1 sorcery point and choose up to your Charisma modifier (minimum 1) of them: they automatically succeed on the save."
+description = "When you cast a spell that forces other creatures to make a saving throw, you can protect some of those creatures from the spell's full force. To do so, you spend 1 sorcery point and choose a number of those creatures up to your Charisma modifier (minimum of one creature). A chosen creature automatically succeeds on its saving throw against the spell."
+summary = "When you cast a spell that forces other creatures to make a saving throw, spend 1 sorcery point and choose up to your Charisma modifier (minimum 1) of them: they automatically succeed on the save."
 
 [[feats]]
 id = "meta_distant"
 name = "Distant Spell"
 action = "free"
 tags = ["option", "metamagic"]
-description = "Spend 1 sorcery point to double the range of a spell with a range of 5 feet or more, or make a touch spell's range 30 feet."
+description = '''
+When you cast a spell that has a range of 5 feet or greater, you can spend 1 sorcery point to double the range of the spell.
+
+When you cast a spell that has a range of touch, you can spend 1 sorcery point to make the range of the spell 30 feet.'''
+summary = "Spend 1 sorcery point to double the range of a spell with a range of 5 feet or more, or make a touch spell's range 30 feet."
 
 [[feats]]
 id = "meta_empowered"
 name = "Empowered Spell"
 action = "free"
 tags = ["option", "metamagic"]
-description = "When you roll damage for a spell, spend 1 sorcery point to reroll up to your Charisma modifier (minimum 1) of the damage dice; you must use the new rolls. Works even if you use another Metamagic option on the spell."
+description = '''
+When you roll damage for a spell, you can spend 1 sorcery point to reroll a number of the damage dice up to your Charisma modifier (minimum of one). You must use the new rolls.
+
+You can use Empowered Spell even if you have already used a different Metamagic option during the casting of the spell.'''
+summary = "When you roll damage for a spell, spend 1 sorcery point to reroll up to your Charisma modifier (minimum 1) of the damage dice; you must use the new rolls. Works even if you use another Metamagic option on the spell."
 
 [[feats]]
 id = "meta_extended"
 name = "Extended Spell"
 action = "free"
 tags = ["option", "metamagic"]
-description = "Spend 1 sorcery point to double the duration of a spell with a duration of 1 minute or longer, to a maximum of 24 hours."
+description = "When you cast a spell that has a duration of 1 minute or longer, you can spend 1 sorcery point to double its duration, to a maximum duration of 24 hours."
+summary = "Spend 1 sorcery point to double the duration of a spell with a duration of 1 minute or longer, to a maximum of 24 hours."
 
 [[feats]]
 id = "meta_heightened"
 name = "Heightened Spell"
 action = "free"
 tags = ["option", "metamagic"]
-description = "Spend 3 sorcery points to give one target of a spell disadvantage on its first saving throw against the spell."
+description = "When you cast a spell that forces a creature to make a saving throw to resist its effects, you can spend 3 sorcery points to give one target of the spell disadvantage on its first saving throw made against the spell."
+summary = "Spend 3 sorcery points to give one target of a spell disadvantage on its first saving throw against the spell."
 
 [[feats]]
 id = "meta_quickened"
 name = "Quickened Spell"
 action = "free"
 tags = ["option", "metamagic"]
-description = "Spend 2 sorcery points to change a spell's casting time from 1 action to 1 bonus action."
+description = "When you cast a spell that has a casting time of 1 action, you can spend 2 sorcery points to change the casting time to 1 bonus action for this casting."
+summary = "Spend 2 sorcery points to change a spell's casting time from 1 action to 1 bonus action."
 
 [[feats]]
 id = "meta_subtle"
 name = "Subtle Spell"
 action = "free"
 tags = ["option", "metamagic"]
-description = "Spend 1 sorcery point to cast a spell without any somatic or verbal components."
+description = "When you cast a spell, you can spend 1 sorcery point to cast it without any somatic or verbal components."
+summary = "Spend 1 sorcery point to cast a spell without any somatic or verbal components."
 
 [[feats]]
 id = "meta_twinned"
 name = "Twinned Spell"
 action = "free"
 tags = ["option", "metamagic"]
-description = "When you cast a spell that targets only one creature and can't target the caster at its current level, spend sorcery points equal to the spell's level (1 for a cantrip) to target a second creature in range with it."
+description = '''
+When you cast a spell that targets only one creature and doesn't have a range of self, you can spend a number of sorcery points equal to the spell's level to target a second creature in range with the same spell (1 sorcery point if the spell is a cantrip).
+
+To be eligible, a spell must be incapable of targeting more than one creature at the spell's current level. For example, magic missile and scorching ray aren't eligible, but ray of frost and chromatic orb are.'''
+summary = "When you cast a spell that targets only one creature and can't target the caster at its current level, spend sorcery points equal to the spell's level (1 for a cantrip) to target a second creature in range with it."
 
 # ------------------------------------------------------------ pact boons
 
@@ -115,7 +137,13 @@ description = "When you cast a spell that targets only one creature and can't ta
 id = "pact_chain"
 name = "Pact of the Chain"
 tags = ["option", "pact_boon"]
-description = "You learn find familiar and can cast it as a ritual. Your familiar can also be an imp, pseudodragon, quasit or sprite. When you take the Attack action, you can forgo one of your attacks to let your familiar make one attack with its reaction."
+description = '''
+You learn the find familiar spell and can cast it as a ritual. The spell doesn't count against your number of spells known.
+
+When you cast the spell, you can choose one of the normal forms for your familiar or one of the following special forms: imp, pseudodragon, quasit, or sprite.
+
+Additionally, when you take the Attack action, you can forgo one of your own attacks to allow your familiar to make one attack of its own with its reaction.'''
+summary = "You learn find familiar and can cast it as a ritual. Your familiar can also be an imp, pseudodragon, quasit or sprite. When you take the Attack action, you can forgo one of your attacks to let your familiar make one attack with its reaction."
 spells = ["find_familiar"]
 
 [[feats]]
@@ -123,13 +151,33 @@ id = "pact_blade"
 name = "Pact of the Blade"
 action = "action"
 tags = ["option", "pact_boon"]
-description = "Action: create a pact weapon in your empty hand, in any melee form you like. You are proficient with it while you wield it, and it counts as magical. It vanishes if it is more than 5 feet from you for a minute, if you dismiss it or summon another, or if you die. You can also bond a magic weapon over a 1-hour ritual and summon it the same way (not an artifact or sentient weapon)."
+description = '''
+You can use your action to create a pact weapon in your empty hand. You can choose the form that this melee weapon takes each time you create it. You are proficient with it while you wield it. This weapon counts as magical for the purpose of overcoming resistance and immunity to nonmagical attacks and damage.
+
+Your pact weapon disappears if it is more than 5 feet away from you for 1 minute or more. It also disappears if you use this feature again, if you dismiss the weapon (no action required), or if you die.
+
+You can transform one magic weapon into your pact weapon by performing a special ritual while you hold the weapon. You perform the ritual over the course of 1 hour, which can be done during a short rest. You can then dismiss the weapon, shunting it into an extradimensional space, and it appears whenever you create your pact weapon thereafter. You can't affect an artifact or a sentient weapon in this way. The weapon ceases being your pact weapon if you die, if you perform the 1-hour ritual on a different weapon, or if you use a 1-hour ritual to break your bond to it. The weapon appears at your feet if it is in the extradimensional space when the bond breaks.'''
+summary = "Action: create a pact weapon in your empty hand, in any melee form you like. You are proficient with it while you wield it, and it counts as magical. It vanishes if it is more than 5 feet from you for a minute, if you dismiss it or summon another, or if you die. You can also bond a magic weapon over a 1-hour ritual and summon it the same way (not an artifact or sentient weapon)."
 
 [[feats]]
 id = "pact_tome"
 name = "Pact of the Tome"
 tags = ["option", "pact_boon"]
-description = "Your patron gives you a Book of Shadows. Choose three cantrips from any class's spell list: while you have the book they count as warlock cantrips and don't count against your cantrips known. If you lose it, a 1-hour ceremony during a rest makes a new one."
+description = '''
+Your patron gives you a grimoire called a Book of Shadows. When you gain this feature, choose three cantrips from any class's spell list (the three needn't be from the same list). While the book is on your person, you can cast those cantrips at will. They don't count against your number of cantrips known. If they don't appear on the warlock spell list, they are nonetheless warlock spells for you.
+
+If you lose your Book of Shadows, you can perform a 1-hour ceremony to receive a replacement from your patron. This ceremony can be performed during a short or long rest, and it destroys the previous book. The book turns to ash when you die.
+
+> ### Your Pact Boon
+>
+> Each Pact Boon option produces a special creature or an object that reflects your patron's nature.
+>
+> Pact of the Chain. Your familiar is more cunning than a typical familiar. Its default form can be a reflection of your patron, with sprites and pseudodragons tied to the Archfey and imps and quasits tied to the Fiend. Because the Great Old One's nature is inscrutable, any familiar form is suitable for it.
+>
+> Pact of the Blade. If your patron is the Archfey, your weapon might be a slender blade wrapped in leafy vines. If you serve the Fiend, your weapon could be an axe made of black metal and adorned with decorative flames. If your patron is the Great Old One, your weapon might be an ancient-looking spear, with a gemstone embedded in its head, carved to look like a terrible unblinking eye.
+>
+> Pact of the Tome. Your Book of Shadows might be a fine, gilt-edged tome with spells of enchantment and illusion, gifted to you by the lordly Archfey. It could be a weighty tome bound in demon hide studded with iron, holding spells of conjuration and a wealth of forbidden lore about the sinister regions of the cosmos, a gift of the Fiend. Or it could be the tattered diary of a lunatic driven mad by contact with the Great Old One, holding scraps of spells that only your own burgeoning insanity allows you to understand and cast.'''
+summary = "Your patron gives you a Book of Shadows. Choose three cantrips from any class's spell list: while you have the book they count as warlock cantrips and don't count against your cantrips known. If you lose it, a 1-hour ceremony during a rest makes a new one."
 
 [[feats.features]]
 name = "Book of Shadows"
@@ -146,7 +194,11 @@ action = "passive"
 requires = "spell.eldritch_blast"
 prerequisite = "eldritch blast cantrip"
 tags = ["option", "eldritch_invocation"]
-description = "When you cast eldritch blast, add your Charisma modifier to the damage it deals on a hit."
+description = '''
+Prerequisite: eldritch blast cantrip
+
+When you cast eldritch blast, add your Charisma modifier to the damage it deals on a hit.'''
+summary = "When you cast eldritch blast, add your Charisma modifier to the damage it deals on a hit."
 
 [[feats]]
 id = "inv_armor_of_shadows"
@@ -160,7 +212,11 @@ name = "Ascendant Step"
 requires = "class.warlock.level >= 9"
 prerequisite = "9th level"
 tags = ["option", "eldritch_invocation"]
-description = "You can cast levitate on yourself at will, without expending a spell slot or material components."
+description = '''
+Prerequisite: 9th level
+
+You can cast levitate on yourself at will, without expending a spell slot or material components.'''
+summary = "You can cast levitate on yourself at will, without expending a spell slot or material components."
 
 [[feats]]
 id = "inv_beast_speech"
@@ -181,7 +237,11 @@ name = "Bewitching Whispers"
 requires = "class.warlock.level >= 7"
 prerequisite = "7th level"
 tags = ["option", "eldritch_invocation"]
-description = "You can cast compulsion once using a warlock spell slot. You can't do so again until you finish a long rest."
+description = '''
+Prerequisite: 7th level
+
+You can cast compulsion once using a warlock spell slot. You can't do so again until you finish a long rest.'''
+summary = "You can cast compulsion once using a warlock spell slot. You can't do so again until you finish a long rest."
 
 [[feats]]
 id = "inv_book_of_ancient_secrets"
@@ -189,7 +249,13 @@ name = "Book of Ancient Secrets"
 requires = "feat.pact_tome"
 prerequisite = "Pact of the Tome"
 tags = ["option", "eldritch_invocation"]
-description = "Inscribe two 1st-level ritual spells from any class's list in your Book of Shadows; you can cast them as rituals while holding it. You can add other ritual spells you find of up to half your warlock level (rounded up), at 50 gp and 2 hours per spell level."
+description = '''
+Prerequisite: Pact of the Tome feature
+
+You can now inscribe magical rituals in your Book of Shadows. Choose two 1st-level spells that have the ritual tag from any class's spell list (the two needn't be from the same list). The spells appear in the book and don't count against the number of spells you know. With your Book of Shadows in hand, you can cast the chosen spells as rituals. You can't cast the spells except as rituals, unless you've learned them by some other means. You can also cast a warlock spell you know as a ritual if it has the ritual tag.
+
+On your adventures, you can add other ritual spells to your Book of Shadows. When you find such a spell, you can add it to the book if the spell's level is equal to or less than half your warlock level (rounded up) and if you can spare the time to transcribe the spell. For each level of the spell, the transcription process takes 2 hours and costs 50 gp for the rare inks needed to inscribe it.'''
+summary = "Inscribe two 1st-level ritual spells from any class's list in your Book of Shadows; you can cast them as rituals while holding it. You can add other ritual spells you find of up to half your warlock level (rounded up), at 50 gp and 2 hours per spell level."
 
 [[feats]]
 id = "inv_chains_of_carceri"
@@ -197,7 +263,11 @@ name = "Chains of Carceri"
 requires = "class.warlock.level >= 15 && feat.pact_chain"
 prerequisite = "15th level, Pact of the Chain"
 tags = ["option", "eldritch_invocation"]
-description = "You can cast hold monster at will — targeting a celestial, fiend or elemental — without a slot or material components. You must finish a long rest before using this on the same creature again."
+description = '''
+Prerequisite: 15th level, Pact of the Chain feature
+
+You can cast hold monster at will-targeting a celestial, fiend, or elemental-without expending a spell slot or material components. You must finish a long rest before you can use this invocation on the same creature again.'''
+summary = "You can cast hold monster at will — targeting a celestial, fiend or elemental — without a slot or material components. You must finish a long rest before using this on the same creature again."
 
 [[feats]]
 id = "inv_devils_sight"
@@ -213,7 +283,11 @@ name = "Dreadful Word"
 requires = "class.warlock.level >= 7"
 prerequisite = "7th level"
 tags = ["option", "eldritch_invocation"]
-description = "You can cast confusion once using a warlock spell slot. You can't do so again until you finish a long rest."
+description = '''
+Prerequisite: 7th level
+
+You can cast confusion once using a warlock spell slot. You can't do so again until you finish a long rest.'''
+summary = "You can cast confusion once using a warlock spell slot. You can't do so again until you finish a long rest."
 
 [[feats]]
 id = "inv_eldritch_sight"
@@ -228,7 +302,11 @@ action = "passive"
 requires = "spell.eldritch_blast"
 prerequisite = "eldritch blast cantrip"
 tags = ["option", "eldritch_invocation"]
-description = "When you cast eldritch blast, its range is 300 feet."
+description = '''
+Prerequisite: eldritch blast cantrip
+
+When you cast eldritch blast, its range is 300 feet.'''
+summary = "When you cast eldritch blast, its range is 300 feet."
 
 [[feats]]
 id = "inv_eyes_of_the_rune_keeper"
@@ -247,7 +325,8 @@ id = "inv_gaze_of_two_minds"
 name = "Gaze of Two Minds"
 action = "action"
 tags = ["option", "eldritch_invocation"]
-description = "Action: touch a willing humanoid and perceive through its senses until the end of your next turn (extendable with your action each turn). While doing so you are blinded and deafened to your own surroundings."
+description = "You can use your action to touch a willing humanoid and perceive through its senses until the end of your next turn. As long as the creature is on the same plane of existence as you, you can use your action on subsequent turns to maintain this connection, extending the duration until the end of your next turn. While perceiving through the other creature's senses, you benefit from any special senses possessed by that creature, and you are blinded and deafened to your own surroundings."
+summary = "Action: touch a willing humanoid and perceive through its senses until the end of your next turn (extendable with your action each turn). While doing so you are blinded and deafened to your own surroundings."
 
 [[feats]]
 id = "inv_lifedrinker"
@@ -256,7 +335,11 @@ action = "passive"
 requires = "class.warlock.level >= 12 && feat.pact_blade"
 prerequisite = "12th level, Pact of the Blade"
 tags = ["option", "eldritch_invocation"]
-description = "When you hit a creature with your pact weapon, it takes extra necrotic damage equal to your Charisma modifier (minimum 1)."
+description = '''
+Prerequisite: 12th level, Pact of the Blade feature
+
+When you hit a creature with your pact weapon, the creature takes extra necrotic damage equal to your Charisma modifier (minimum 1).'''
+summary = "When you hit a creature with your pact weapon, it takes extra necrotic damage equal to your Charisma modifier (minimum 1)."
 
 [[feats]]
 id = "inv_mask_of_many_faces"
@@ -270,7 +353,11 @@ name = "Master of Myriad Forms"
 requires = "class.warlock.level >= 15"
 prerequisite = "15th level"
 tags = ["option", "eldritch_invocation"]
-description = "You can cast alter self at will, without expending a spell slot."
+description = '''
+Prerequisite: 15th level
+
+You can cast alter self at will, without expending a spell slot.'''
+summary = "You can cast alter self at will, without expending a spell slot."
 
 [[feats]]
 id = "inv_minions_of_chaos"
@@ -278,7 +365,11 @@ name = "Minions of Chaos"
 requires = "class.warlock.level >= 9"
 prerequisite = "9th level"
 tags = ["option", "eldritch_invocation"]
-description = "You can cast conjure elemental once using a warlock spell slot. You can't do so again until you finish a long rest."
+description = '''
+Prerequisite: 9th level
+
+You can cast conjure elemental once using a warlock spell slot. You can't do so again until you finish a long rest.'''
+summary = "You can cast conjure elemental once using a warlock spell slot. You can't do so again until you finish a long rest."
 
 [[feats]]
 id = "inv_mire_the_mind"
@@ -286,7 +377,11 @@ name = "Mire the Mind"
 requires = "class.warlock.level >= 5"
 prerequisite = "5th level"
 tags = ["option", "eldritch_invocation"]
-description = "You can cast slow once using a warlock spell slot. You can't do so again until you finish a long rest."
+description = '''
+Prerequisite: 5th level
+
+You can cast slow once using a warlock spell slot. You can't do so again until you finish a long rest.'''
+summary = "You can cast slow once using a warlock spell slot. You can't do so again until you finish a long rest."
 
 [[feats]]
 id = "inv_misty_visions"
@@ -301,7 +396,11 @@ action = "action"
 requires = "class.warlock.level >= 5"
 prerequisite = "5th level"
 tags = ["option", "eldritch_invocation"]
-description = "When you are in an area of dim light or darkness, you can use your action to become invisible until you move or take an action or reaction."
+description = '''
+Prerequisite: 5th level
+
+When you are in an area of dim light or darkness, you can use your action to become invisible until you move or take an action or a reaction.'''
+summary = "When you are in an area of dim light or darkness, you can use your action to become invisible until you move or take an action or reaction."
 
 [[feats]]
 id = "inv_otherworldly_leap"
@@ -309,7 +408,11 @@ name = "Otherworldly Leap"
 requires = "class.warlock.level >= 9"
 prerequisite = "9th level"
 tags = ["option", "eldritch_invocation"]
-description = "You can cast jump on yourself at will, without expending a spell slot or material components."
+description = '''
+Prerequisite: 9th level
+
+You can cast jump on yourself at will, without expending a spell slot or material components.'''
+summary = "You can cast jump on yourself at will, without expending a spell slot or material components."
 
 [[feats]]
 id = "inv_repelling_blast"
@@ -318,7 +421,11 @@ action = "passive"
 requires = "spell.eldritch_blast"
 prerequisite = "eldritch blast cantrip"
 tags = ["option", "eldritch_invocation"]
-description = "When you hit a creature with eldritch blast, you can push it up to 10 feet away from you in a straight line."
+description = '''
+Prerequisite: eldritch blast cantrip
+
+When you hit a creature with eldritch blast, you can push the creature up to 10 feet away from you in a straight line.'''
+summary = "When you hit a creature with eldritch blast, you can push it up to 10 feet away from you in a straight line."
 
 [[feats]]
 id = "inv_sculptor_of_flesh"
@@ -326,7 +433,11 @@ name = "Sculptor of Flesh"
 requires = "class.warlock.level >= 7"
 prerequisite = "7th level"
 tags = ["option", "eldritch_invocation"]
-description = "You can cast polymorph once using a warlock spell slot. You can't do so again until you finish a long rest."
+description = '''
+Prerequisite: 7th level
+
+You can cast polymorph once using a warlock spell slot. You can't do so again until you finish a long rest.'''
+summary = "You can cast polymorph once using a warlock spell slot. You can't do so again until you finish a long rest."
 
 [[feats]]
 id = "inv_sign_of_ill_omen"
@@ -334,7 +445,11 @@ name = "Sign of Ill Omen"
 requires = "class.warlock.level >= 5"
 prerequisite = "5th level"
 tags = ["option", "eldritch_invocation"]
-description = "You can cast bestow curse once using a warlock spell slot. You can't do so again until you finish a long rest."
+description = '''
+Prerequisite: 5th level
+
+You can cast bestow curse once using a warlock spell slot. You can't do so again until you finish a long rest.'''
+summary = "You can cast bestow curse once using a warlock spell slot. You can't do so again until you finish a long rest."
 
 [[feats]]
 id = "inv_thief_of_five_fates"
@@ -349,7 +464,11 @@ action = "passive"
 requires = "class.warlock.level >= 5 && feat.pact_blade"
 prerequisite = "5th level, Pact of the Blade"
 tags = ["option", "eldritch_invocation"]
-description = "You can attack with your pact weapon twice, instead of once, whenever you take the Attack action on your turn."
+description = '''
+Prerequisite: 5th level, Pact of the Blade feature
+
+You can attack with your pact weapon twice, instead of once, whenever you take the Attack action on your turn.'''
+summary = "You can attack with your pact weapon twice, instead of once, whenever you take the Attack action on your turn."
 
 [[feats]]
 id = "inv_visions_of_distant_realms"
@@ -357,7 +476,11 @@ name = "Visions of Distant Realms"
 requires = "class.warlock.level >= 15"
 prerequisite = "15th level"
 tags = ["option", "eldritch_invocation"]
-description = "You can cast arcane eye at will, without expending a spell slot."
+description = '''
+Prerequisite: 15th level
+
+You can cast arcane eye at will, without expending a spell slot.'''
+summary = "You can cast arcane eye at will, without expending a spell slot."
 
 [[feats]]
 id = "inv_voice_of_the_chain_master"
@@ -365,7 +488,11 @@ name = "Voice of the Chain Master"
 requires = "feat.pact_chain"
 prerequisite = "Pact of the Chain"
 tags = ["option", "eldritch_invocation"]
-description = "You can communicate telepathically with your familiar and perceive through its senses at any distance on the same plane. While doing so you can speak through it in your own voice."
+description = '''
+Prerequisite: Pact of the Chain feature
+
+You can communicate telepathically with your familiar and perceive through your familiar's senses as long as you are on the same plane of existence. Additionally, while perceiving through your familiar's senses, you can also speak through your familiar in your own voice, even if your familiar is normally incapable of speech.'''
+summary = "You can communicate telepathically with your familiar and perceive through its senses at any distance on the same plane. While doing so you can speak through it in your own voice."
 
 [[feats]]
 id = "inv_whispers_of_the_grave"
@@ -373,7 +500,11 @@ name = "Whispers of the Grave"
 requires = "class.warlock.level >= 9"
 prerequisite = "9th level"
 tags = ["option", "eldritch_invocation"]
-description = "You can cast speak with dead at will, without expending a spell slot."
+description = '''
+Prerequisite: 9th level
+
+You can cast speak with dead at will, without expending a spell slot.'''
+summary = "You can cast speak with dead at will, without expending a spell slot."
 
 [[feats]]
 id = "inv_witch_sight"
@@ -381,7 +512,11 @@ name = "Witch Sight"
 requires = "class.warlock.level >= 15"
 prerequisite = "15th level"
 tags = ["option", "eldritch_invocation"]
-description = "You can see the true form of any shapechanger or creature concealed by illusion or transmutation magic within 30 feet of you and within line of sight."
+description = '''
+Prerequisite: 15th level
+
+You can see the true form of any shapechanger or creature concealed by illusion or transmutation magic while the creature is within 30 feet of you and within line of sight.'''
+summary = "You can see the true form of any shapechanger or creature concealed by illusion or transmutation magic within 30 feet of you and within line of sight."
 
 # ------------------------------------------------------------ draconic ancestry
 # Used by the dragonborn (breath weapon + resistance) and the Draconic
@@ -457,50 +592,6 @@ action = "passive"
 tags = ["option", "draconic_ancestry"]
 description = "Damage type: cold. Dragonborn breath weapon: 15 ft. cone, Constitution save. Dragonborn resist cold damage."
 
-# ------------------------------------------------------------ giant ancestry (goliath)
-
-[[feats]]
-id = "giant_cloud"
-name = "Cloud's Jaunt (Cloud Giant)"
-action = "bonus_action"
-tags = ["option", "giant_ancestry"]
-description = "Bonus action: magically teleport up to 30 feet to an unoccupied space you can see. Uses equal your proficiency bonus per long rest."
-
-[[feats]]
-id = "giant_fire"
-name = "Fire's Burn (Fire Giant)"
-action = "free"
-tags = ["option", "giant_ancestry"]
-description = "When you hit a target with an attack roll and deal damage to it, you can also deal it 1d10 fire damage. Uses equal your proficiency bonus per long rest."
-
-[[feats]]
-id = "giant_frost"
-name = "Frost's Chill (Frost Giant)"
-action = "free"
-tags = ["option", "giant_ancestry"]
-description = "When you hit a target with an attack roll and deal damage to it, you can also deal it 1d6 cold damage and reduce its speed by 10 feet until the start of your next turn. Uses equal your proficiency bonus per long rest."
-
-[[feats]]
-id = "giant_hill"
-name = "Hill's Tumble (Hill Giant)"
-action = "free"
-tags = ["option", "giant_ancestry"]
-description = "When you hit a Large or smaller creature with an attack roll and deal damage to it, you can give it the prone condition. Uses equal your proficiency bonus per long rest."
-
-[[feats]]
-id = "giant_stone"
-name = "Stone's Endurance (Stone Giant)"
-action = "reaction"
-tags = ["option", "giant_ancestry"]
-description = "Reaction when you take damage: roll 1d12, add your Constitution modifier, and reduce the damage by that total. Uses equal your proficiency bonus per long rest."
-
-[[feats]]
-id = "giant_storm"
-name = "Storm's Thunder (Storm Giant)"
-action = "reaction"
-tags = ["option", "giant_ancestry"]
-description = "Reaction when a creature within 60 feet damages you: deal it 1d8 thunder damage. Uses equal your proficiency bonus per long rest."
-
 # ------------------------------------------------------------ hunter (ranger)
 
 [[feats]]
@@ -508,21 +599,24 @@ id = "hunter_colossus_slayer"
 name = "Colossus Slayer"
 action = "passive"
 tags = ["option", "hunter_prey"]
-description = "Once per turn, when you hit a creature with a weapon attack and it is below its hit point maximum, it takes an extra 1d8 damage."
+description = "Your tenacity can wear down the most potent foes. When you hit a creature with a weapon attack, the creature takes an extra 1d8 damage if it's below its hit point maximum. You can deal this extra damage only once per turn."
+summary = "Once per turn, when you hit a creature with a weapon attack and it is below its hit point maximum, it takes an extra 1d8 damage."
 
 [[feats]]
 id = "hunter_giant_killer"
 name = "Giant Killer"
 action = "reaction"
 tags = ["option", "hunter_prey"]
-description = "When a Large or larger creature within 5 feet of you hits or misses you with an attack, you can use your reaction to attack it immediately after its attack, if you can see it."
+description = "When a Large or larger creature within 5 feet of you hits or misses you with an attack, you can use your reaction to attack that creature immediately after its attack, provided that you can see the creature."
+summary = "When a Large or larger creature within 5 feet of you hits or misses you with an attack, you can use your reaction to attack it immediately after its attack, if you can see it."
 
 [[feats]]
 id = "hunter_horde_breaker"
 name = "Horde Breaker"
 action = "free"
 tags = ["option", "hunter_prey"]
-description = "Once on each of your turns when you make a weapon attack, you can make another attack with the same weapon against a different creature within 5 feet of the original target and within range."
+description = "Once on each of your turns when you make a weapon attack, you can make another attack with the same weapon against a different creature that is within 5 feet of the original target and within range of your weapon."
+summary = "Once on each of your turns when you make a weapon attack, you can make another attack with the same weapon against a different creature within 5 feet of the original target and within range."
 
 [[feats]]
 id = "hunter_escape_the_horde"
@@ -536,7 +630,8 @@ id = "hunter_multiattack_defense"
 name = "Multiattack Defense"
 action = "passive"
 tags = ["option", "hunter_defense"]
-description = "When a creature hits you with an attack, you gain +4 AC against all subsequent attacks made by that creature for the rest of the turn."
+description = "When a creature hits you with an attack, you gain a +4 bonus to AC against all subsequent attacks made by that creature for the rest of the turn."
+summary = "When a creature hits you with an attack, you gain +4 AC against all subsequent attacks made by that creature for the rest of the turn."
 
 [[feats]]
 id = "hunter_steel_will"
@@ -551,35 +646,40 @@ id = "hunter_volley"
 name = "Volley"
 action = "action"
 tags = ["option", "hunter_multiattack"]
-description = "Action: make a ranged attack against any number of creatures within 10 feet of a point you can see within your weapon's range. You need ammunition for each target and roll separately for each."
+description = "You can use your action to make a ranged attack against any number of creatures within 10 feet of a point you can see within your weapon's range. You must have ammunition for each target, as normal, and you make a separate attack roll for each target."
+summary = "Action: make a ranged attack against any number of creatures within 10 feet of a point you can see within your weapon's range. You need ammunition for each target and roll separately for each."
 
 [[feats]]
 id = "hunter_whirlwind"
 name = "Whirlwind Attack"
 action = "action"
 tags = ["option", "hunter_multiattack"]
-description = "Action: make a melee attack against any number of creatures within 5 feet of you, with a separate attack roll for each target."
+description = "You can use your action to make a melee attack against any number of creatures within 5 feet of you, with a separate attack roll for each target."
+summary = "Action: make a melee attack against any number of creatures within 5 feet of you, with a separate attack roll for each target."
 
 [[feats]]
 id = "hunter_evasion"
 name = "Evasion"
 action = "passive"
 tags = ["option", "hunter_superior"]
-description = "When an effect allows a Dexterity save for half damage, you take none on a success and half on a failure."
+description = "When you are subjected to an effect, such as a red dragon's fiery breath or a lightning bolt spell, that allows you to make a Dexterity saving throw to take only half damage, you instead take no damage if you succeed on the saving throw, and only half damage if you fail."
+summary = "When an effect allows a Dexterity save for half damage, you take none on a success and half on a failure."
 
 [[feats]]
 id = "hunter_stand_against_the_tide"
 name = "Stand Against the Tide"
 action = "reaction"
 tags = ["option", "hunter_superior"]
-description = "When a hostile creature misses you with a melee attack, you can use your reaction to force it to repeat the same attack against another creature (not itself) of your choice."
+description = "When a hostile creature misses you with a melee attack, you can use your reaction to force that creature to repeat the same attack against another creature (other than itself) of your choice."
+summary = "When a hostile creature misses you with a melee attack, you can use your reaction to force it to repeat the same attack against another creature (not itself) of your choice."
 
 [[feats]]
 id = "hunter_uncanny_dodge"
 name = "Uncanny Dodge"
 action = "reaction"
 tags = ["option", "hunter_superior"]
-description = "When an attacker you can see hits you with an attack, you can use your reaction to halve the attack's damage against you."
+description = "When an attacker that you can see hits you with an attack, you can use your reaction to halve the attack's damage against you."
+summary = "When an attacker you can see hits you with an attack, you can use your reaction to halve the attack's damage against you."
 
 # ------------------------------------------------------------ circle of the land
 

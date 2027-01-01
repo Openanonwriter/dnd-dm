@@ -1,0 +1,423 @@
+# Lifestyle expenses, food, drink and lodging, services and trade goods from
+# the SRD's Expenses and Trade Goods tables, with the SRD's own text where it
+# has one. Prices are per day where the SRD says so.
+
+# ------------------------------------------------------------ lifestyles
+
+[[items]]
+id = "lifestyle_wretched"
+name = "Lifestyle, wretched (per day)"
+kind = "service"
+description = "You live in inhumane conditions. With no place to call home, you shelter wherever you can, sneaking into barns, huddling in old crates, and relying on the good graces of people better off than you. A wretched lifestyle presents abundant dangers. Violence, disease, and hunger follow you wherever you go. Other wretched people covet your armor, weapons, and adventuring gear, which represent a fortune by their standards. You are beneath the notice of most people."
+
+[[items]]
+id = "lifestyle_squalid"
+name = "Lifestyle, squalid (per day)"
+kind = "service"
+cost = "1 sp"
+description = "You live in a leaky stable, a mud-floored hut just outside town, or a vermin-infested boarding house in the worst part of town. You have shelter from the elements, but you live in a desperate and often violent environment, in places rife with disease, hunger, and misfortune. You are beneath the notice of most people, and you have few legal protections. Most people at this lifestyle level have suffered some terrible setback. They might be disturbed, marked as exiles, or suffer from disease."
+
+[[items]]
+id = "lifestyle_poor"
+name = "Lifestyle, poor (per day)"
+kind = "service"
+cost = "2 sp"
+description = "A poor lifestyle means going without the comforts available in a stable community. Simple food and lodgings, threadbare clothing, and unpredictable conditions result in a sufficient, though probably unpleasant, experience. Your accommodations might be a room in a flophouse or in the common room above a tavern. You benefit from some legal protections, but you still have to contend with violence, crime, and disease. People at this lifestyle level tend to be unskilled laborers, costermongers, peddlers, thieves, mercenaries, and other disreputable types."
+
+[[items]]
+id = "lifestyle_modest"
+name = "Lifestyle, modest (per day)"
+kind = "service"
+cost = "1 gp"
+description = "A modest lifestyle keeps you out of the slums and ensures that you can maintain your equipment. You live in an older part of town, renting a room in a boarding house, inn, or temple. You don't go hungry or thirsty, and your living conditions are clean, if simple. Ordinary people living modest lifestyles include soldiers with families, laborers, students, priests, hedge wizards, and the like."
+
+[[items]]
+id = "lifestyle_comfortable"
+name = "Lifestyle, comfortable (per day)"
+kind = "service"
+cost = "2 gp"
+description = "Choosing a comfortable lifestyle means that you can afford nicer clothing and can easily maintain your equipment. You live in a small cottage in a middle-class neighborhood or in a private room at a fine inn. You associate with merchants, skilled tradespeople, and military officers."
+
+[[items]]
+id = "lifestyle_wealthy"
+name = "Lifestyle, wealthy (per day)"
+kind = "service"
+cost = "4 gp"
+description = "Choosing a wealthy lifestyle means living a life of luxury, though you might not have achieved the social status associated with the old money of nobility or royalty. You live a lifestyle comparable to that of a highly successful merchant, a favored servant of the royalty, or the owner of a few small businesses. You have respectable lodgings, usually a spacious home in a good part of town or a comfortable suite at a fine inn. You likely have a small staff of servants."
+
+[[items]]
+id = "lifestyle_aristocratic"
+name = "Lifestyle, aristocratic (per day)"
+kind = "service"
+cost = "10 gp minimum"
+description = "You live a life of plenty and comfort. You move in circles populated by the most powerful people in the community. You have excellent lodgings, perhaps a townhouse in the nicest part of town or rooms in the finest inn. You dine at the best restaurants, retain the most skilled and fashionable tailor, and have servants attending to your every need. You receive invitations to the social gatherings of the rich and powerful, and spend evenings in the company of politicians, guild leaders, high priests, and nobility. You must also contend with the highest levels of deceit and treachery. The wealthier you are, the greater the chance you will be drawn into political intrigue as a pawn or participant."
+
+# ------------------------------------------------- food, drink and lodging
+
+[[items]]
+id = "ale_gallon"
+name = "Ale (gallon)"
+kind = "consumable"
+cost = "2 sp"
+description = "The Food, Drink, and Lodging table gives prices for individual food items and a single night's lodging. These prices are included in your total lifestyle expenses."
+
+[[items]]
+id = "ale_mug"
+name = "Ale (mug)"
+kind = "consumable"
+cost = "4 cp"
+description = "The Food, Drink, and Lodging table gives prices for individual food items and a single night's lodging. These prices are included in your total lifestyle expenses."
+
+[[items]]
+id = "banquet"
+name = "Banquet (per person)"
+kind = "consumable"
+cost = "10 gp"
+description = "The Food, Drink, and Lodging table gives prices for individual food items and a single night's lodging. These prices are included in your total lifestyle expenses."
+
+[[items]]
+id = "bread_loaf"
+name = "Bread, loaf"
+kind = "consumable"
+cost = "2 cp"
+description = "The Food, Drink, and Lodging table gives prices for individual food items and a single night's lodging. These prices are included in your total lifestyle expenses."
+
+[[items]]
+id = "cheese_hunk"
+name = "Cheese, hunk"
+kind = "consumable"
+cost = "1 sp"
+description = "The Food, Drink, and Lodging table gives prices for individual food items and a single night's lodging. These prices are included in your total lifestyle expenses."
+
+[[items]]
+id = "inn_stay_squalid"
+name = "Inn stay, squalid (per day)"
+kind = "service"
+cost = "7 cp"
+description = "The Food, Drink, and Lodging table gives prices for individual food items and a single night's lodging. These prices are included in your total lifestyle expenses."
+
+[[items]]
+id = "inn_stay_poor"
+name = "Inn stay, poor (per day)"
+kind = "service"
+cost = "1 sp"
+description = "The Food, Drink, and Lodging table gives prices for individual food items and a single night's lodging. These prices are included in your total lifestyle expenses."
+
+[[items]]
+id = "inn_stay_modest"
+name = "Inn stay, modest (per day)"
+kind = "service"
+cost = "5 sp"
+description = "The Food, Drink, and Lodging table gives prices for individual food items and a single night's lodging. These prices are included in your total lifestyle expenses."
+
+[[items]]
+id = "inn_stay_comfortable"
+name = "Inn stay, comfortable (per day)"
+kind = "service"
+cost = "8 sp"
+description = "The Food, Drink, and Lodging table gives prices for individual food items and a single night's lodging. These prices are included in your total lifestyle expenses."
+
+[[items]]
+id = "inn_stay_wealthy"
+name = "Inn stay, wealthy (per day)"
+kind = "service"
+cost = "2 gp"
+description = "The Food, Drink, and Lodging table gives prices for individual food items and a single night's lodging. These prices are included in your total lifestyle expenses."
+
+[[items]]
+id = "inn_stay_aristocratic"
+name = "Inn stay, aristocratic (per day)"
+kind = "service"
+cost = "4 gp"
+description = "The Food, Drink, and Lodging table gives prices for individual food items and a single night's lodging. These prices are included in your total lifestyle expenses."
+
+[[items]]
+id = "meals_squalid"
+name = "Meals, squalid (per day)"
+kind = "consumable"
+cost = "3 cp"
+description = "The Food, Drink, and Lodging table gives prices for individual food items and a single night's lodging. These prices are included in your total lifestyle expenses."
+
+[[items]]
+id = "meals_poor"
+name = "Meals, poor (per day)"
+kind = "consumable"
+cost = "6 cp"
+description = "The Food, Drink, and Lodging table gives prices for individual food items and a single night's lodging. These prices are included in your total lifestyle expenses."
+
+[[items]]
+id = "meals_modest"
+name = "Meals, modest (per day)"
+kind = "consumable"
+cost = "3 sp"
+description = "The Food, Drink, and Lodging table gives prices for individual food items and a single night's lodging. These prices are included in your total lifestyle expenses."
+
+[[items]]
+id = "meals_comfortable"
+name = "Meals, comfortable (per day)"
+kind = "consumable"
+cost = "5 sp"
+description = "The Food, Drink, and Lodging table gives prices for individual food items and a single night's lodging. These prices are included in your total lifestyle expenses."
+
+[[items]]
+id = "meals_wealthy"
+name = "Meals, wealthy (per day)"
+kind = "consumable"
+cost = "8 sp"
+description = "The Food, Drink, and Lodging table gives prices for individual food items and a single night's lodging. These prices are included in your total lifestyle expenses."
+
+[[items]]
+id = "meals_aristocratic"
+name = "Meals, aristocratic (per day)"
+kind = "consumable"
+cost = "2 gp"
+description = "The Food, Drink, and Lodging table gives prices for individual food items and a single night's lodging. These prices are included in your total lifestyle expenses."
+
+[[items]]
+id = "meat_chunk"
+name = "Meat, chunk"
+kind = "consumable"
+cost = "3 sp"
+description = "The Food, Drink, and Lodging table gives prices for individual food items and a single night's lodging. These prices are included in your total lifestyle expenses."
+
+[[items]]
+id = "wine_common"
+name = "Wine, common (pitcher)"
+kind = "consumable"
+cost = "2 sp"
+description = "The Food, Drink, and Lodging table gives prices for individual food items and a single night's lodging. These prices are included in your total lifestyle expenses."
+
+[[items]]
+id = "wine_fine"
+name = "Wine, fine (bottle)"
+kind = "consumable"
+cost = "10 gp"
+description = "The Food, Drink, and Lodging table gives prices for individual food items and a single night's lodging. These prices are included in your total lifestyle expenses."
+
+# ---------------------------------------------------------------- services
+
+[[items]]
+id = "coach_cab_between_towns"
+name = "Coach cab, between towns (per mile)"
+kind = "service"
+cost = "3 cp"
+description = "Adventurers can pay nonplayer characters to assist them or act on their behalf in a variety of circumstances. Most such hirelings have fairly ordinary skills, while others are masters of a craft or art, and a few are experts with specialized adventuring skills."
+
+[[items]]
+id = "coach_cab_within_city"
+name = "Coach cab, within a city"
+kind = "service"
+cost = "1 cp"
+description = "Adventurers can pay nonplayer characters to assist them or act on their behalf in a variety of circumstances. Most such hirelings have fairly ordinary skills, while others are masters of a craft or art, and a few are experts with specialized adventuring skills."
+
+[[items]]
+id = "hireling_skilled"
+name = "Hireling, skilled (per day)"
+kind = "service"
+cost = "2 gp"
+description = "Skilled hirelings include anyone hired to perform a service that involves a proficiency (including weapon, tool, or skill): a mercenary, artisan, scribe, and so on. The pay shown is a minimum; some expert hirelings require more pay. Untrained hirelings are hired for menial work that requires no particular skill and can include laborers, porters, maids, and similar workers."
+
+[[items]]
+id = "hireling_untrained"
+name = "Hireling, untrained (per day)"
+kind = "service"
+cost = "2 sp"
+description = "Skilled hirelings include anyone hired to perform a service that involves a proficiency (including weapon, tool, or skill): a mercenary, artisan, scribe, and so on. The pay shown is a minimum; some expert hirelings require more pay. Untrained hirelings are hired for menial work that requires no particular skill and can include laborers, porters, maids, and similar workers."
+
+[[items]]
+id = "messenger"
+name = "Messenger (per mile)"
+kind = "service"
+cost = "2 cp"
+description = "Adventurers can pay nonplayer characters to assist them or act on their behalf in a variety of circumstances. Most such hirelings have fairly ordinary skills, while others are masters of a craft or art, and a few are experts with specialized adventuring skills."
+
+[[items]]
+id = "road_or_gate_toll"
+name = "Road or gate toll"
+kind = "service"
+cost = "1 cp"
+description = "Adventurers can pay nonplayer characters to assist them or act on their behalf in a variety of circumstances. Most such hirelings have fairly ordinary skills, while others are masters of a craft or art, and a few are experts with specialized adventuring skills."
+
+[[items]]
+id = "ships_passage"
+name = "Ship's passage (per mile)"
+kind = "service"
+cost = "1 sp"
+description = "Adventurers can pay nonplayer characters to assist them or act on their behalf in a variety of circumstances. Most such hirelings have fairly ordinary skills, while others are masters of a craft or art, and a few are experts with specialized adventuring skills."
+
+# ------------------------------------------------------------- trade goods
+
+[[items]]
+id = "trade_wheat"
+name = "Wheat (1 lb.)"
+kind = "trade"
+cost = "1 cp"
+weight = 1.0
+description = "Merchants commonly exchange trade goods without using currency. The Trade Goods table shows the value of commonly exchanged goods."
+
+[[items]]
+id = "trade_flour"
+name = "Flour (1 lb.)"
+kind = "trade"
+cost = "2 cp"
+weight = 1.0
+description = "Merchants commonly exchange trade goods without using currency. The Trade Goods table shows the value of commonly exchanged goods."
+
+[[items]]
+id = "trade_chicken"
+name = "Chicken"
+kind = "trade"
+cost = "2 cp"
+description = "Merchants commonly exchange trade goods without using currency. The Trade Goods table shows the value of commonly exchanged goods."
+
+[[items]]
+id = "trade_salt"
+name = "Salt (1 lb.)"
+kind = "trade"
+cost = "5 cp"
+weight = 1.0
+description = "Merchants commonly exchange trade goods without using currency. The Trade Goods table shows the value of commonly exchanged goods."
+
+[[items]]
+id = "trade_iron"
+name = "Iron (1 lb.)"
+kind = "trade"
+cost = "1 sp"
+weight = 1.0
+description = "Merchants commonly exchange trade goods without using currency. The Trade Goods table shows the value of commonly exchanged goods."
+
+[[items]]
+id = "trade_canvas"
+name = "Canvas (1 sq. yd.)"
+kind = "trade"
+cost = "1 sp"
+description = "Merchants commonly exchange trade goods without using currency. The Trade Goods table shows the value of commonly exchanged goods."
+
+[[items]]
+id = "trade_copper"
+name = "Copper (1 lb.)"
+kind = "trade"
+cost = "5 sp"
+weight = 1.0
+description = "Merchants commonly exchange trade goods without using currency. The Trade Goods table shows the value of commonly exchanged goods."
+
+[[items]]
+id = "trade_cotton_cloth"
+name = "Cotton cloth (1 sq. yd.)"
+kind = "trade"
+cost = "5 sp"
+description = "Merchants commonly exchange trade goods without using currency. The Trade Goods table shows the value of commonly exchanged goods."
+
+[[items]]
+id = "trade_ginger"
+name = "Ginger (1 lb.)"
+kind = "trade"
+cost = "1 gp"
+weight = 1.0
+description = "Merchants commonly exchange trade goods without using currency. The Trade Goods table shows the value of commonly exchanged goods."
+
+[[items]]
+id = "trade_goat"
+name = "Goat"
+kind = "trade"
+cost = "1 gp"
+description = "Merchants commonly exchange trade goods without using currency. The Trade Goods table shows the value of commonly exchanged goods."
+
+[[items]]
+id = "trade_cinnamon"
+name = "Cinnamon (1 lb.)"
+kind = "trade"
+cost = "2 gp"
+weight = 1.0
+description = "Merchants commonly exchange trade goods without using currency. The Trade Goods table shows the value of commonly exchanged goods."
+
+[[items]]
+id = "trade_pepper"
+name = "Pepper (1 lb.)"
+kind = "trade"
+cost = "2 gp"
+weight = 1.0
+description = "Merchants commonly exchange trade goods without using currency. The Trade Goods table shows the value of commonly exchanged goods."
+
+[[items]]
+id = "trade_sheep"
+name = "Sheep"
+kind = "trade"
+cost = "2 gp"
+description = "Merchants commonly exchange trade goods without using currency. The Trade Goods table shows the value of commonly exchanged goods."
+
+[[items]]
+id = "trade_cloves"
+name = "Cloves (1 lb.)"
+kind = "trade"
+cost = "3 gp"
+weight = 1.0
+description = "Merchants commonly exchange trade goods without using currency. The Trade Goods table shows the value of commonly exchanged goods."
+
+[[items]]
+id = "trade_pig"
+name = "Pig"
+kind = "trade"
+cost = "3 gp"
+description = "Merchants commonly exchange trade goods without using currency. The Trade Goods table shows the value of commonly exchanged goods."
+
+[[items]]
+id = "trade_silver"
+name = "Silver (1 lb.)"
+kind = "trade"
+cost = "5 gp"
+weight = 1.0
+description = "Merchants commonly exchange trade goods without using currency. The Trade Goods table shows the value of commonly exchanged goods."
+
+[[items]]
+id = "trade_linen"
+name = "Linen (1 sq. yd.)"
+kind = "trade"
+cost = "5 gp"
+description = "Merchants commonly exchange trade goods without using currency. The Trade Goods table shows the value of commonly exchanged goods."
+
+[[items]]
+id = "trade_silk"
+name = "Silk (1 sq. yd.)"
+kind = "trade"
+cost = "10 gp"
+description = "Merchants commonly exchange trade goods without using currency. The Trade Goods table shows the value of commonly exchanged goods."
+
+[[items]]
+id = "trade_cow"
+name = "Cow"
+kind = "trade"
+cost = "10 gp"
+description = "Merchants commonly exchange trade goods without using currency. The Trade Goods table shows the value of commonly exchanged goods."
+
+[[items]]
+id = "trade_saffron"
+name = "Saffron (1 lb.)"
+kind = "trade"
+cost = "15 gp"
+weight = 1.0
+description = "Merchants commonly exchange trade goods without using currency. The Trade Goods table shows the value of commonly exchanged goods."
+
+[[items]]
+id = "trade_ox"
+name = "Ox"
+kind = "trade"
+cost = "15 gp"
+description = "Merchants commonly exchange trade goods without using currency. The Trade Goods table shows the value of commonly exchanged goods."
+
+[[items]]
+id = "trade_gold"
+name = "Gold (1 lb.)"
+kind = "trade"
+cost = "50 gp"
+weight = 1.0
+description = "Merchants commonly exchange trade goods without using currency. The Trade Goods table shows the value of commonly exchanged goods."
+
+[[items]]
+id = "trade_platinum"
+name = "Platinum (1 lb.)"
+kind = "trade"
+cost = "500 gp"
+weight = 1.0
+description = "Merchants commonly exchange trade goods without using currency. The Trade Goods table shows the value of commonly exchanged goods."
+

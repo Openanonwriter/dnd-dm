@@ -228,7 +228,8 @@ fn item(i: &Item) -> String {
         facts.push(i.rarity.clone());
     }
     if i.requires_attunement {
-        facts.push("needs attunement".into());
+        let by = i.attuned_by();
+        facts.push(if by.is_empty() { "needs attunement".into() } else { format!("needs attunement by {by}") });
     }
     push(&mut o, facts.join(" · "));
     if let Some(w) = &i.weapon {

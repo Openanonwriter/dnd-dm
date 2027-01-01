@@ -22,3 +22,9 @@
 /characters/
 # the DM's soundboard and its sound files stay on your machine
 /soundboard/
+# how the DM app shows things (set in the app)
+/view.toml
+# the speech model (fetched from inside the DM app)
+/speech/
+# recorded sessions and their transcripts
+/recordings/

@@ -3,9 +3,19 @@
 //! from square to square. No image files: everything is drawn from shapes,
 //! so the same code runs on Windows and on a phone.
 
+pub mod aim;
 pub mod face;
 pub mod help;
+pub mod links;
+pub mod look;
+pub mod model3d;
+pub mod timeline;
+pub mod turned;
+pub mod web;
+mod lasting;
 mod props;
+pub mod read;
+pub mod spells;
 mod tokens;
 
 use dnd_core::model::{tile, WallKind};
@@ -108,6 +118,12 @@ pub struct DrawOpts<'a> {
     /// Token pictures loaded by the app, by key (`TokenView::picture`). A
     /// token whose picture isn't here (yet) is drawn as a figure.
     pub token_pictures: Option<&'a HashMap<String, egui::TextureId>>,
+    /// Painted models' facing pictures loaded by the app, by key
+    /// (`TokenView::model`). Until one is here the token is drawn as before.
+    pub token_models: Option<&'a HashMap<String, egui::TextureId>>,
+    /// Spell pictures loaded by the app, by spell id: `None` inside for one
+    /// that has none to show. A spell waits a moment for one not here yet.
+    pub spell_pictures: Option<&'a HashMap<String, Option<spells::Picture>>>,
 }
 
 /// Remembered between frames: where each token is on its way to.
@@ -115,6 +131,13 @@ pub struct DrawOpts<'a> {
 pub struct Anim {
     pub tokens: HashMap<String, TokenAnim>,
     map: String,
+    /// Spells playing or waiting to, and the newest one known of.
+    pub(crate) spells: Vec<spells::Playing>,
+    pub(crate) last_spell: u64,
+    /// Those that stay on the map.
+    pub(crate) staying: Vec<lasting::Staying>,
+    /// Spell animations are turned off.
+    pub no_spells: bool,
 }
 
 impl Anim {
@@ -259,8 +282,13 @@ fn gradient_quad(mesh: &mut Mesh, corners: [Pos2; 4], colors: [Color32; 4]) {
 pub fn draw(painter: &Painter, rect: Rect, cam: &Camera, view: &MapView, anim: &mut Anim, time: f64, opts: &DrawOpts) {
     let p = painter.with_clip_rect(rect);
     p.rect_filled(rect, 0.0, VOID);
-    if anim.map != view.id {
+    let opened = anim.map != view.id;
+    if opened {
+        anim.staying.clear();
         anim.tokens.clear();
+        if !anim.map.is_empty() {
+            anim.spells.clear();
+        }
         anim.map = view.id.clone();
     }
     let s = cam.zoom;
@@ -475,8 +503,15 @@ pub fn draw(painter: &Painter, rect: Rect, cam: &Camera, view: &MapView, anim: &
         }
     }
 
+    // ---- spells that stay, under whoever stands in them
+    lasting::draw_all(&p, rect, cam, &view.lasting, anim, time, opened);
+
     // ---- tokens
     tokens::draw_all(&p, rect, cam, view, anim, time, opts);
+
+    // ---- spells going off
+    anim.take_spells(&view.effects, time);
+    spells::draw_all(&p, rect, cam, anim, time, opts);
 }
 
 fn draw_wall(p: &Painter, rect: Rect, cam: &Camera, w: &dnd_core::model::Wall, dm: bool) {

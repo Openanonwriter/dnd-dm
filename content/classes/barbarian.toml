@@ -19,78 +19,118 @@ from = ["animal_handling", "athletics", "intimidation", "nature", "perception", 
 name = "Rage"
 action = "bonus_action"
 level = 1
-description = "Bonus action, while not wearing heavy armor: for 1 minute you have advantage on Strength checks and saves, add your rage damage to melee weapon attacks using Strength (+2; +3 at 9th level, +4 at 16th), and resist bludgeoning, piercing and slashing damage. You can't cast or concentrate on spells. It ends early if you are knocked out or your turn ends without you attacking a hostile creature or taking damage since your last turn. Unlimited rages at 20th level."
+description = '''
+In battle, you fight with primal ferocity. On your turn, you can enter a rage as a bonus action.
+
+While raging, you gain the following benefits if you aren't wearing heavy armor:
+
+* You have advantage on Strength checks and Strength saving throws.
+* When you make a melee weapon attack using Strength, you gain a bonus to the damage roll that increases as you gain levels as a barbarian, as shown in the Rage Damage column of the Barbarian table.
+* You have resistance to bludgeoning, piercing, and slashing damage.
+
+If you are able to cast spells, you can't cast them or concentrate on them while raging.
+
+Your rage lasts for 1 minute. It ends early if you are knocked unconscious or if your turn ends and you haven't attacked a hostile creature since your last turn or taken damage since then. You can also end your rage on your turn as a bonus action.
+
+Once you have raged the number of times shown for your barbarian level in the Rages column of the Barbarian table, you must finish a long rest before you can rage again.'''
+summary = "Bonus action, while not wearing heavy armor: for 1 minute you have advantage on Strength checks and saves, add your rage damage to melee weapon attacks using Strength (+2; +3 at 9th level, +4 at 16th), and resist bludgeoning, piercing and slashing damage. You can't cast or concentrate on spells. It ends early if you are knocked out or your turn ends without you attacking a hostile creature or taking damage since your last turn. Unlimited rages at 20th level."
 uses = "if(class.barbarian.level >= 20, 99, if(class.barbarian.level >= 17, 6, if(class.barbarian.level >= 12, 5, if(class.barbarian.level >= 6, 4, if(class.barbarian.level >= 3, 3, 2)))))"
 recharge = "long_rest"
-modifiers = [{ target = "damage.melee", op = "note", note = "+2 rage damage while raging (+3 at 9th, +4 at 16th)" }, { target = "resistance.bludgeoning", op = "grant", note = "while raging" }, { target = "resistance.piercing", op = "grant", note = "while raging" }, { target = "resistance.slashing", op = "grant", note = "while raging" }]
+modifiers = [{ target = "damage.strength", op = "add", value = "if(class.barbarian.level >= 16, 4, if(class.barbarian.level >= 9, 3, 2))", condition = "raging && !armor_heavy", note = "Rage" }, { target = "resistance.bludgeoning", op = "grant", note = "while raging" }, { target = "resistance.piercing", op = "grant", note = "while raging" }, { target = "resistance.slashing", op = "grant", note = "while raging" }]
 
 [[features]]
 name = "Unarmored Defense"
 action = "passive"
 level = 1
-description = "While you wear no armor, your AC is 10 + Dexterity modifier + Constitution modifier. You can still use a shield."
+description = "While you are not wearing any armor, your Armor Class equals 10 + your Dexterity modifier + your Constitution modifier. You can use a shield and still gain this benefit."
+summary = "While you wear no armor, your AC is 10 + Dexterity modifier + Constitution modifier. You can still use a shield."
 modifiers = [{ target = "ac.base", op = "max", value = "10 + dex_mod + con_mod", condition = "!armored" }]
 
 [[features]]
 name = "Reckless Attack"
 action = "free"
 level = 2
-description = "When you make your first attack on your turn, you can attack recklessly: advantage on melee weapon attacks using Strength this turn, but attacks against you have advantage until your next turn."
+description = "Starting at 2nd level, you can throw aside all concern for defense to attack with fierce desperation. When you make your first attack on your turn, you can decide to attack recklessly. Doing so gives you advantage on melee weapon attack rolls using Strength during this turn, but attack rolls against you have advantage until your next turn."
+summary = "When you make your first attack on your turn, you can attack recklessly: advantage on melee weapon attacks using Strength this turn, but attacks against you have advantage until your next turn."
+modifiers = [{ target = "attack.reckless", op = "grant" }]
 
 [[features]]
 name = "Danger Sense"
 action = "passive"
 level = 2
-description = "Advantage on Dexterity saving throws against effects you can see, such as traps and spells, while you aren't blinded, deafened or incapacitated."
+description = '''
+At 2nd level, you gain an uncanny sense of when things nearby aren't as they should be, giving you an edge when you dodge away from danger.
+
+You have advantage on Dexterity saving throws against effects that you can see, such as traps and spells. To gain this benefit, you can't be blinded, deafened, or incapacitated.'''
+summary = "Advantage on Dexterity saving throws against effects you can see, such as traps and spells, while you aren't blinded, deafened or incapacitated."
 modifiers = [{ target = "save.dex", op = "advantage", note = "vs. effects you can see" }]
 
 [[features]]
 name = "Extra Attack"
 action = "free"
 level = 5
-description = "You can attack twice, instead of once, whenever you take the Attack action on your turn."
+description = "Beginning at 5th level, you can attack twice, instead of once, whenever you take the Attack action on your turn."
+summary = "You can attack twice, instead of once, whenever you take the Attack action on your turn."
+modifiers = [{ target = "attack.count", op = "max", value = "2" }]
 
 [[features]]
 name = "Fast Movement"
 action = "passive"
 level = 5
-description = "Your speed increases by 10 feet while you aren't wearing heavy armor."
+description = "Starting at 5th level, your speed increases by 10 feet while you aren't wearing heavy armor."
+summary = "Your speed increases by 10 feet while you aren't wearing heavy armor."
 modifiers = [{ target = "speed", op = "add", value = "10", condition = "!armor_heavy" }]
 
 [[features]]
 name = "Feral Instinct"
 action = "passive"
 level = 7
-description = "Advantage on initiative rolls. If you are surprised at the start of combat but not incapacitated, you can act normally on your first turn if you rage first."
+description = '''
+By 7th level, your instincts are so honed that you have advantage on initiative rolls.
+
+Additionally, if you are surprised at the beginning of combat and aren't incapacitated, you can act normally on your first turn, but only if you enter your rage before doing anything else on that turn.'''
+summary = "Advantage on initiative rolls. If you are surprised at the start of combat but not incapacitated, you can act normally on your first turn if you rage first."
 modifiers = [{ target = "initiative", op = "advantage" }]
 
 [[features]]
 name = "Brutal Critical"
 action = "passive"
 level = 9
-description = "Roll one additional weapon damage die when determining the extra damage for a critical hit with a melee attack. Two additional dice at 13th level, three at 17th."
+description = '''
+Beginning at 9th level, you can roll one additional weapon damage die when determining the extra damage for a critical hit with a melee attack.
+
+This increases to two additional dice at 13th level and three additional dice at 17th level.'''
+summary = "Roll one additional weapon damage die when determining the extra damage for a critical hit with a melee attack. Two additional dice at 13th level, three at 17th."
+modifiers = [{ target = "crit.extra_dice", op = "add", value = "if(class.barbarian.level >= 17, 3, if(class.barbarian.level >= 13, 2, 1))" }]
 
 [[features]]
 name = "Relentless Rage"
 action = "free"
 level = 11
-description = "If you drop to 0 hit points while raging and don't die outright, make a DC 10 Constitution save to drop to 1 hit point instead. Each later use adds 5 to the DC; it resets to 10 after a short or long rest."
+description = '''
+Starting at 11th level, your rage can keep you fighting despite grievous wounds. If you drop to 0 hit points while you're raging and don't die outright, you can make a DC 10 Constitution saving throw. If you succeed, you drop to 1 hit point instead.
+
+Each time you use this feature after the first, the DC increases by 5. When you finish a short or long rest, the DC resets to 10.'''
+summary = "If you drop to 0 hit points while raging and don't die outright, make a DC 10 Constitution save to drop to 1 hit point instead. Each later use adds 5 to the DC; it resets to 10 after a short or long rest."
 
 [[features]]
 name = "Persistent Rage"
 action = "passive"
 level = 15
-description = "Your rage ends early only if you fall unconscious or choose to end it."
+description = "Beginning at 15th level, your rage is so fierce that it ends early only if you fall unconscious or if you choose to end it."
+summary = "Your rage ends early only if you fall unconscious or choose to end it."
 
 [[features]]
 name = "Indomitable Might"
 level = 18
-description = "If your total for a Strength check is less than your Strength score, you can use the score in place of the total."
+description = "Beginning at 18th level, if your total for a Strength check is less than your Strength score, you can use that score in place of the total."
+summary = "If your total for a Strength check is less than your Strength score, you can use the score in place of the total."
 
 [[features]]
 name = "Primal Champion"
 level = 20
-description = "Your Strength and Constitution scores increase by 4. Your maximum for those scores is now 24."
+description = "At 20th level, you embody the power of the wilds. Your Strength and Constitution scores increase by 4. Your maximum for those scores is now 24."
+summary = "Your Strength and Constitution scores increase by 4. Your maximum for those scores is now 24."
 modifiers = [{ target = "ability.str", op = "add", value = "4" }, { target = "ability.con", op = "add", value = "4" }, { target = "ability_max.str", op = "add", value = "4" }, { target = "ability_max.con", op = "add", value = "4" }]
 
 # what multiclassing into this class gives (SRD)

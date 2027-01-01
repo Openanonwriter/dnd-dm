@@ -97,6 +97,17 @@ const ENTRIES: &[(&str, &str)] = &[
     ("reach", "How far away you can hit with a melee attack: usually 5 feet (the squares next to you), 10 feet with a reach weapon like a glaive or whip."),
     ("range", "How far a ranged weapon or spell reaches. '80/320' means normal range 80 feet; up to 320 feet you attack with disadvantage."),
     ("cover", "Something between you and an attacker. Half cover (a low wall) gives +2 AC and Dex saves; three-quarters cover gives +5; full cover means you can't be targeted directly."),
+    // the rules below are in full, in the SRD's words, among the Extras (tag srd_rules)
+    ("grapple", "Instead of one attack, grab a creature no more than one size bigger than you: your Athletics against its Athletics or Acrobatics. If you win it is grappled (speed 0) until it escapes or you let go."),
+    ("shove", "Instead of one attack, push a creature no more than one size bigger than you: your Athletics against its Athletics or Acrobatics. If you win it is knocked prone or pushed 5 feet away."),
+    ("two_weapon_fighting", "Attack with a light melee weapon in one hand, then use your bonus action to attack with a light weapon in the other. The second attack doesn't add your ability modifier to damage unless it's negative."),
+    ("mounted_combat", "Getting on or off a mount costs half your speed. A trained mount acts on your turn and can only Dash, Disengage or Dodge; an untrained or clever one acts on its own. Attackers can target you or the mount."),
+    ("underwater_combat", "Without a swim speed, melee attacks have disadvantage unless made with a dagger, javelin, shortsword, spear or trident. Ranged weapons miss beyond normal range and have disadvantage within it unless they are crossbows, nets or thrown like javelins. Creatures underwater resist fire damage."),
+    ("falling", "A fall deals 1d6 bludgeoning damage for every 10 feet, up to 20d6, and you land prone unless you avoid the damage."),
+    ("suffocation", "You can hold your breath for 1 + your Constitution modifier minutes (at least 30 seconds). After that you last a number of rounds equal to your Constitution modifier (at least 1), then drop to 0 hit points and are dying."),
+    ("food_and_water", "A character needs a pound of food and a gallon of water a day (more when it's hot). Going without food or water for too long causes exhaustion."),
+    ("travel_pace", "How fast a group travels: fast (4 miles an hour, −5 to passive Perception), normal (3 miles an hour) or slow (2 miles an hour, able to move stealthily). A day's travel is 8 hours."),
+    ("squeezing", "A creature can squeeze through a space big enough for a creature one size smaller. While squeezing, every foot costs an extra foot, and it has disadvantage on attacks and Dexterity saves; attacks against it have advantage."),
 
     // ---------------------------------------------------------- rests
     ("short_rest", "At least an hour of downtime. You can spend hit dice to heal, and some features recharge (Second Wind, Action Surge, warlock spell slots...)."),
@@ -132,7 +143,6 @@ const ENTRIES: &[(&str, &str)] = &[
 
     // ---------------------------------------------------------- building a character
     ("race", "Your character's people: elf, dwarf, human... It gives ability bonuses, speed, senses like darkvision and special traits."),
-    ("species", "Your character's people: elf, dwarf, human... It gives ability bonuses, speed, senses like darkvision and special traits."),
     ("class", "Your character's calling: fighter, wizard, rogue... It decides your hit points, what you're trained in, your features and whether and how you cast spells."),
     ("subclass", "A specialty within your class (a cleric's domain, a fighter's archetype...). You choose it at the level your class says, and it adds extra features."),
     ("background", "What your character did before adventuring (acolyte, soldier...). It gives two skills, maybe tools or languages, and a small feature."),
@@ -166,6 +176,12 @@ const ENTRIES: &[(&str, &str)] = &[
     ("weight", "How heavy your gear is in pounds. Carrying more than your capacity (Strength × 15) isn't allowed."),
     ("coins", "Money: 10 copper (cp) = 1 silver (sp); 10 silver = 1 gold (gp); 1 platinum (pp) = 10 gold. Electrum (ep) is worth half a gold piece."),
     ("currency", "Money: 10 cp = 1 sp; 10 sp = 1 gp; 1 pp = 10 gp; 1 ep = half a gp."),
+    ("exchange_rates", "1 pp = 10 gp = 20 ep = 100 sp = 1,000 cp. Fifty coins weigh a pound."),
+    ("lifestyle", "What daily living costs between adventures, from wretched (free) to aristocratic (10 gp a day or more). It covers food, lodging and upkeep, and decides how people see you."),
+    ("crafting", "Between adventures, a character proficient with the right tools makes things worth 5 gp a day, paying half the item's price in materials. Several characters can work together."),
+    ("sentient_item", "A magic item with a mind of its own: it has Intelligence, Wisdom and Charisma, a way to talk, senses, an alignment and a purpose. If it disagrees with its wielder it can try to take control."),
+    ("madness", "Terrible things can break a mind. Short-term madness lasts minutes, long-term madness hours, and indefinite madness until cured. The DM rolls its effect on a table."),
+    ("pantheon", "A group of gods worshipped together. The SRD gives the Celtic, Greek, Egyptian and Norse gods as examples."),
     ("rarity", "How rare and powerful a magic item is: common, uncommon, rare, very rare, legendary or artifact."),
     ("finesse", "You can use Strength or Dexterity, whichever is better, for attack and damage rolls with this weapon."),
     ("versatile", "Can be used with one or two hands; two hands deal the larger damage shown."),
@@ -173,6 +189,8 @@ const ENTRIES: &[(&str, &str)] = &[
     ("heavy", "Big and bulky: Small and Tiny creatures attack with it at disadvantage."),
     ("light", "Small and easy to handle. Holding a light melee weapon in each hand lets you attack with the second one as a bonus action (without adding your modifier to its damage, unless it's negative)."),
     ("loading", "Slow to reload: you fire it only once per action, bonus action or reaction, even if you could normally attack more than once."),
+    ("reload", "Holds a number of shots; once they are used, it must be reloaded (an action or a bonus action) before it fires again. The sheet counts the shots left."),
+    ("burst_fire", "Besides a normal attack, it can spray an area: each creature there makes a saving throw or takes the weapon's damage. It uses many shots at once."),
     ("thrown", "You can throw it to make a ranged attack, using the same ability as for a melee attack with it (Strength, or Dexterity if it's also finesse)."),
     ("two_handed", "Takes both hands to attack with."),
     ("special", "Has its own rules, given in the weapon's description (lance, net, double-bladed scimitar)."),
@@ -196,6 +214,13 @@ const ENTRIES: &[(&str, &str)] = &[
     ("unconscious", "Knocked out: drops what it holds and falls prone. Fails Strength and Dexterity saves; attacks against it have advantage, and hits from within 5 feet are critical hits."),
     ("exhaustion", "Built-up fatigue in six levels: 1 disadvantage on checks; 2 speed halved; 3 disadvantage on attacks and saves; 4 HP maximum halved; 5 speed 0; 6 death. A long rest removes one level."),
     ("concentrating", "Holding a concentration spell. Taking damage means a Constitution save to keep it going."),
+    ("raging", "A barbarian's Rage is on: the resistances and bonuses marked \"while raging\" count. Spending a use of Rage puts it on; it comes off after a long rest, or when the DM or player takes it off."),
+    ("reckless", "Attacking recklessly (Reckless Attack): advantage on its Strength melee attacks this turn, and attacks against it have advantage until its next turn starts, when this comes off."),
+    ("outlined", "Outlined in light (Faerie Fire): attack rolls against it have advantage, and being invisible doesn't help it."),
+    ("dodging", "Taking the Dodge action: until its next turn starts, attacks against it have disadvantage if it can see the attacker, and it has advantage on Dexterity saves. Not while it is incapacitated or can't move."),
+    ("turned", "Turned by Channel Divinity for a minute: it must spend its turns trying to move as far from the one who turned it as it can, can't willingly move within 30 feet of them, and can't take reactions. For its action it can only Dash or try to escape. Any damage ends it."),
+    ("bardic_inspiration", "A die a bard gives you: add it to one attack roll, ability check or saving throw of yours (tick it on the attack or the roll card before rolling). It lasts ten minutes."),
+    ("disengage", "The Disengage action: your movement doesn't provoke opportunity attacks for the rest of the turn."),
 
     // ---------------------------------------------------------- damage
     ("damage_types", "Damage comes in kinds — slashing, piercing, bludgeoning, fire, cold, lightning, thunder, acid, poison, radiant, necrotic, force, psychic. Resistance halves a type, vulnerability doubles it, immunity ignores it."),

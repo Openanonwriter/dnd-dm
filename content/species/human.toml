@@ -4,7 +4,8 @@ size = "Medium"
 speed = 30
 languages = ["Common"]
 language_choices = 1
-description = "Adaptable and ambitious. Humans gain +1 to every ability score and one extra language of their choice."
+description = "It's hard to make generalizations about humans, but your human character has these traits."
+summary = "Adaptable and ambitious. Humans gain +1 to every ability score and one extra language of their choice."
 
 [[modifiers]]
 target = "ability.str"

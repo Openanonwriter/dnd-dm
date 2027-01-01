@@ -12,27 +12,33 @@ pub enum View {
     Dashboard,
     Content,
     Characters,
+    Creatures,
     Encounter,
     Map,
     Setting,
     Campaign,
     Tarot,
     Soundboard,
+    Draw,
+    Tools,
 }
 
 impl View {
-    pub const ALL: [View; 9] = [View::Dashboard, View::Campaign, View::Setting, View::Characters, View::Encounter, View::Map, View::Soundboard, View::Tarot, View::Content];
+    pub const ALL: [View; 12] = [View::Dashboard, View::Campaign, View::Setting, View::Characters, View::Creatures, View::Encounter, View::Tools, View::Map, View::Draw, View::Soundboard, View::Tarot, View::Content];
     pub fn label(self) -> &'static str {
         match self {
             View::Dashboard => "🏠  Dashboard",
             View::Content => "📚  Content",
             View::Characters => "👤  Characters",
+            View::Creatures => "🐉  Creatures",
             View::Encounter => "⚔  Encounters",
             View::Map => "🗺  Map",
+            View::Draw => "✏  Draw maps",
             View::Setting => "🌍  Setting",
             View::Campaign => "💾  Campaign",
             View::Tarot => "🃏  Tarot",
             View::Soundboard => "🔊  Soundboard",
+            View::Tools => "⚒  DM Tools",
         }
     }
 }
@@ -54,12 +60,25 @@ pub struct DmApp {
     pub dice_formula: String,
     pub dice_log: Vec<String>,
     pub content: ui::content::ContentState,
+    /// The same for the Creatures screen, which swaps it in (`content::show_creatures`).
+    pub creatures: ui::content::ContentState,
     pub characters: ui::characters::CharState,
     pub encounter: ui::encounter::EncounterState,
     pub map: ui::map::MapViewState,
+    /// The map's own window for a screen at the table.
+    pub table: ui::table_map::TableMapState,
+    /// The map being drawn, and the brushes.
+    pub draw: ui::draw::DrawState,
+    pub transcript: ui::transcript::Transcripts,
+    pub death: ui::death::DeathUi,
+    /// Rolls asked of players.
+    pub roll_asks: ui::roll_asks::RollAsks,
+    pub messages: ui::messages::MessagesUi,
     pub campaign: ui::campaign::CampaignState,
     pub dashboard: ui::dashboard::DashState,
     pub tarot: ui::tarot::TarotState,
+    /// The DM Tools page: treasure.
+    pub tools: ui::dm_tools::ToolsState,
     // autosave
     pub seen_revision: u64,
     pub saved_revision: u64,
@@ -71,6 +90,8 @@ pub struct DmApp {
     pub campaign_dir: Option<std::path::PathBuf>,
     /// Sound playing from tracks kept with content, the setting and the campaign.
     pub audio: crate::audio::AudioPlayer,
+    /// The DM's view choices, kept in `view.toml`.
+    pub prefs: crate::prefs::Prefs,
     /// The Soundboard screen and the DM's board.
     pub board: ui::soundboard::BoardState,
     /// Picture-taking runs (DND_DM_SHOT) never save anything.
@@ -119,9 +140,14 @@ impl DmApp {
         }
         // every other character the DM has, in or out of other campaigns
         world.set_roster(dnd_core::save::load_roster(&paths.characters_dir));
+        world.portraits_dir = Some(paths.characters_dir.join(dnd_core::portraits::FOLDER));
+        world.settings_dir = Some(paths.settings_dir.clone());
         let rev = world.revision;
         let world: SharedWorld = Arc::new(RwLock::new(world));
+        let prefs = crate::prefs::Prefs::load(&paths.root);
+        crate::manual::set_on(prefs.manual_dice);
         let mut app = Self {
+            prefs,
             world,
             paths,
             view: View::Dashboard,
@@ -132,12 +158,20 @@ impl DmApp {
             dice_formula: "1d20".into(),
             dice_log: Vec::new(),
             content: Default::default(),
+            creatures: Default::default(),
             characters: Default::default(),
             encounter: Default::default(),
             map: Default::default(),
+            table: Default::default(),
+            draw: Default::default(),
+            transcript: Default::default(),
+            death: Default::default(),
+            roll_asks: Default::default(),
+            messages: ui::messages::MessagesUi::from_env(),
             campaign: Default::default(),
             dashboard: Default::default(),
             tarot: Default::default(),
+            tools: Default::default(),
             seen_revision: rev,
             saved_revision: rev,
             last_change: Instant::now(),
@@ -155,23 +189,47 @@ impl DmApp {
                 "encounter" => View::Encounter,
                 "characters" => View::Characters,
                 "content" => View::Content,
+                "creatures" => View::Creatures,
                 "setting" => View::Setting,
                 "campaign" => View::Campaign,
                 "tarot" => View::Tarot,
                 "soundboard" => View::Soundboard,
+                "draw" => View::Draw,
+                "tools" => View::Tools,
                 _ => View::Dashboard,
             };
         }
         if std::env::var("DND_DM_CONTENT_KIND").is_ok_and(|k| k == "tokens") {
             app.content.tokens = true;
         }
+        if std::env::var("DND_DM_CONTENT_KIND").is_ok_and(|k| k == "review") {
+            app.content.review_open = true;
+        }
+        if std::env::var("DND_DM_CONTENT_KIND").is_ok_and(|k| k == "conditions") {
+            app.content.conditions_open = true;
+            app.content.conditions.open = std::env::var("DND_DM_SELECT").unwrap_or_default();
+        }
+        if std::env::var("DND_DM_CONTENT_KIND").is_ok_and(|k| k == "rules") {
+            app.content.rules = true;
+            app.content.rules_state.open = std::env::var("DND_DM_SELECT").ok();
+            app.content.rules_state.find = std::env::var("DND_DM_RULE_FIND").unwrap_or_default();
+        }
         if let Some(k) = std::env::var("DND_DM_CONTENT_KIND").ok().and_then(|k| dnd_core::Kind::from_folder(&k)) {
-            app.content.kind = Some(k);
+            app.content.kind = Some(k).filter(|k| *k != Kind::Creature);
             app.content.selected = std::env::var("DND_DM_SELECT").ok();
         }
+        if app.view == View::Creatures {
+            app.creatures.selected = std::env::var("DND_DM_SELECT").ok();
+        }
+        app.encounter.future = std::env::var("DND_DM_ENCOUNTER_TAB").is_ok_and(|t| t == "future");
         if let Ok(t) = std::env::var("DND_DM_CAMPAIGN_TAB") {
             app.campaign.tab = match t.as_str() {
                 "notes" => ui::campaign::Tab::Notes,
+                "timeline" => ui::campaign::Tab::Timeline,
+                "files" => {
+                    app.campaign.files.selected = std::env::var("DND_DM_SELECT").ok();
+                    ui::campaign::Tab::Files
+                }
                 "sheets" => ui::campaign::Tab::Sheets,
                 _ => ui::campaign::Tab::Game,
             };
@@ -194,6 +252,7 @@ impl DmApp {
                 _ => Tab::Overview,
             };
         }
+        app.campaign.setting.timeline_drawn = std::env::var("DND_DM_TIMELINE").is_ok_and(|t| t == "line");
         if std::env::var("DND_DM_ADD_SETTING").is_ok() {
             ui::setting::start_adding(&mut app);
         }
@@ -214,6 +273,14 @@ impl DmApp {
             let w = app.world.read().unwrap();
             app.tarot.shot_draw(&w.library, n);
         }
+        if matches!(app.view, View::Characters) {
+            app.characters.selected = std::env::var("DND_DM_SELECT").ok();
+        }
+        if std::env::var("DND_DM_PAINT").is_ok() {
+            app.characters.model.painting = true;
+            app.content.model.painting = true;
+            app.creatures.model.painting = true;
+        }
         if let Ok(t) = std::env::var("DND_DM_CHAR_TAB") {
             use crate::ui::characters::Tab;
             app.characters.tab = match t.as_str() {
@@ -223,6 +290,7 @@ impl DmApp {
                 "modifiers" => Tab::Modifiers,
                 "notes" => Tab::Notes,
                 "player_notes" => Tab::PlayerNotes,
+                "model" => Tab::Model,
                 _ => Tab::Build,
             };
         }
@@ -269,22 +337,31 @@ impl DmApp {
             return;
         }
         let mut w = self.world.write().unwrap();
-        match w.roll(&formula) {
+        let what = format!("Roll {formula}");
+        crate::manual::start(&mut w, "top_bar", what, move |w| match w.roll(&formula) {
             Ok(r) => {
                 let detail: Vec<String> = r.rolls.iter().map(|d| d.to_string()).collect();
                 let line = if detail.is_empty() { format!("{formula} = {}", r.int()) } else { format!("{formula} = {}   [{}]", r.int(), detail.join(", ")) };
                 w.campaign.log(format!("DM rolled {line}"));
-                self.dice_log.insert(0, line);
-                self.dice_log.truncate(12);
+                w.touch();
+                Ok(line)
             }
-            Err(e) => {
-                self.dice_log.insert(0, format!("{formula}: {e}"));
-            }
+            Err(e) => Err(format!("{formula}: {e}")),
+        });
+        drop(w);
+        self.take_top_bar_roll();
+    }
+
+    /// The top bar's roll, once it is done (at once, or after Manual's numbers).
+    fn take_top_bar_roll(&mut self) {
+        if let Some(out) = crate::manual::finished("top_bar") {
+            self.dice_log.insert(0, out.unwrap_or_else(|e| e));
+            self.dice_log.truncate(12);
         }
     }
 
     /// Save the campaign a moment after the last change.
-    fn maybe_autosave(&mut self, force: bool) {
+    pub fn maybe_autosave(&mut self, force: bool) {
         let rev = self.world.read().unwrap().revision;
         if rev != self.seen_revision {
             // whatever moved, the party remembers what it can now see
@@ -372,9 +449,10 @@ impl DmApp {
             ui.horizontal(|ui| {
                 ui.label(egui::RichText::new("⬣ dnd-dm").color(theme::ORANGE).strong().size(18.0));
                 ui.separator();
-                let (name, rev, pcs) = {
+                let (name, rev, pcs, weather) = {
                     let w = self.world.read().unwrap();
-                    (w.campaign.name.clone(), w.revision, w.campaign.characters.len())
+                    let weather = w.campaign.weather.as_ref().map(|x| (x.summary(), x.date != w.campaign.date));
+                    (w.campaign.name.clone(), w.revision, w.campaign.characters.len(), weather)
                 };
                 if self.no_campaign {
                     ui.label(theme::muted("No campaign running"));
@@ -382,6 +460,13 @@ impl DmApp {
                     ui.label(egui::RichText::new(&name).strong().size(16.0));
                     if let Some(day) = ui::setting::today(self) {
                         ui.label(theme::accent(day));
+                    }
+                    if let Some((text, stale)) = weather {
+                        let r = ui.add(egui::Label::new(if stale { theme::muted(format!("☁ {text}")) } else { egui::RichText::new(format!("☁ {text}")) }).sense(egui::Sense::click()));
+                        if r.on_hover_text(if stale { "From an earlier day. Click for DM Tools, Weather" } else { "Today's weather. Click for DM Tools, Weather" }).clicked() {
+                            self.view = View::Tools;
+                            self.tools.section = ui::dm_tools::Section::Weather;
+                        }
                     }
                     ui.label(theme::muted(format!("{pcs} PCs")));
                 }
@@ -416,6 +501,14 @@ impl DmApp {
                 if let Some(last) = self.dice_log.first() {
                     ui.label(egui::RichText::new(last).monospace());
                 }
+                let manual = crate::manual::is_on();
+                if ui.selectable_label(manual, "Manual").on_hover_text("Roll your own dice: every roll the app would make asks you for the number instead, and records it as usual").clicked() {
+                    crate::manual::set_on(!manual);
+                    self.prefs.manual_dice = !manual;
+                    self.prefs.save(&self.paths.root);
+                }
+                ui::messages::button(self, ui);
+                ui::transcript::top_bar(self, ui);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if let Some(s) = &self.status {
                         if s.at.elapsed() < Duration::from_secs(8) {
@@ -457,7 +550,8 @@ impl DmApp {
                             .fill(if selected { theme::ORANGE } else { egui::Color32::TRANSPARENT })
                             .stroke(egui::Stroke::NONE)
                             .min_size(egui::vec2(144.0, 34.0));
-                        if ui.add(btn).clicked() {
+                        if ui.add(btn).clicked() && !selected {
+                            ui::content::flush_all(self);
                             self.view = v;
                         }
                     }
@@ -485,7 +579,10 @@ impl DmApp {
 impl eframe::App for DmApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         ctx.request_repaint_after(Duration::from_millis(400));
-        self.shot.tick(ctx);
+        let spell_age = self.map.anim.spell_age(ctx.input(|i| i.time));
+        if !self.draw.busy() && !self.map.models.busy() {
+            self.shot.tick(ctx, spell_age);
+        }
         // picture-taking runs: files "dropped" on the window once, to see a drop work
         static DROPPED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
         if let (Ok(_), Ok(files)) = (std::env::var("DND_DM_SHOT"), std::env::var("DND_DM_DROP")) {
@@ -513,6 +610,10 @@ impl eframe::App for DmApp {
             w.save_dir = dir;
         }
         self.maybe_autosave(false);
+        ui::draw::tick(self, ctx);
+        ui::tokens3d::tick(self, ctx);
+        ui::transcript::tick(self, ctx);
+        self.take_top_bar_roll();
         self.top_bar(ctx);
         self.now_playing(ctx);
         self.nav(ctx);
@@ -520,15 +621,23 @@ impl eframe::App for DmApp {
             View::Campaign | View::Encounter | View::Map if self.no_campaign => ui::dashboard::no_campaign(self, ui),
             View::Dashboard => ui::dashboard::show(self, ui),
             View::Content => ui::content::show(self, ui),
+            View::Creatures => ui::content::show_creatures(self, ui),
             View::Characters => ui::characters::show(self, ui),
             View::Encounter => ui::encounter::show(self, ui),
             View::Map => ui::map::show(self, ui),
+            View::Draw => ui::draw::show(self, ui),
             View::Setting => ui::setting::page(self, ui),
             View::Campaign => ui::campaign::show(self, ui),
             View::Tarot => ui::tarot::show(self, ui),
             View::Soundboard => ui::soundboard::show(self, ui),
+            View::Tools => ui::dm_tools::show(self, ui),
         });
         ui::setting::add_dialog(self, ctx);
+        ui::death::windows(self, ctx);
+        ui::roll_asks::windows(self, ctx);
+        ui::messages::window(self, ctx);
+        crate::manual::window(ctx, &self.world);
+        ui::table_map::window(self, ctx);
     }
 
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
@@ -536,9 +645,17 @@ impl eframe::App for DmApp {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        if self.table.open {
+            self.prefs.save(&self.paths.root);
+        }
+        self.characters.model.save();
+        self.content.model.save();
+        self.creatures.model.save();
+        ui::draw::flush(self);
+        self.transcript.close();
         self.maybe_autosave(true);
         if !self.no_save {
-            ui::content::flush(self);
+            ui::content::flush_all(self);
         }
         self.stop_server();
     }

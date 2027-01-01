@@ -17,23 +17,28 @@ const NOTES_LIMIT: usize = 100_000;
 /// plus the rules tables.
 pub fn builder_options(lib: &Library, start_level: u32) -> BuilderOptions {
     let mut o = BuilderOptions {
-        species: lib.species.values().filter(|s| !s.hidden).cloned().collect(),
-        classes: lib.classes.values().filter(|c| !c.hidden).cloned().collect(),
-        subclasses: lib.subclasses.values().filter(|c| !c.hidden).cloned().collect(),
-        backgrounds: lib.backgrounds.values().filter(|b| !b.hidden).cloned().collect(),
-        feats: lib.feats.values().filter(|f| !f.hidden).cloned().collect(),
+        lifestyles: lib.downtime.lifestyles.clone(),
+        start_treasure: Vec::new(),
+        campaign_books_on: Vec::new(),
+        species: lib.species.values().filter(|s| !s.hidden && !lib.dm_only(Kind::Species, &s.id)).cloned().collect(),
+        classes: lib.classes.values().filter(|c| !c.hidden && !lib.dm_only(Kind::Class, &c.id)).cloned().collect(),
+        subclasses: lib.subclasses.values().filter(|c| !c.hidden && !lib.dm_only(Kind::Subclass, &c.id)).cloned().collect(),
+        backgrounds: lib.backgrounds.values().filter(|b| !b.hidden && !lib.dm_only(Kind::Background, &b.id)).cloned().collect(),
+        feats: lib.feats.values().filter(|f| !f.hidden && !lib.dm_only(Kind::Feat, &f.id)).cloned().collect(),
         items: item_names(lib),
         rules: lib.rules.clone(),
         start_level: start_level.clamp(1, 20),
-        spells: lib.spells.values().filter(|s| !s.hidden).cloned().collect(),
-        item_entries: lib.items.values().filter(|i| !i.hidden).cloned().collect(),
+        spells: lib.spells.values().filter(|s| !s.hidden && !lib.dm_only(Kind::Spell, &s.id)).cloned().collect(),
+        item_entries: lib.items.values().filter(|i| !i.hidden && !lib.dm_only(Kind::Item, &i.id)).cloned().collect(),
         // only for entries players may see: a hidden entry's id stays with the DM
         settings: lib.settings.iter().filter(|((k, id), _)| *k != Kind::Creature && lib.get(*k, id).map(|e| !e.hidden()).unwrap_or(false)).map(|((k, id), s)| (format!("{}:{id}", k.folder()), s.clone())).collect(),
         optional: lib.optional.iter().filter(|((k, id), _)| *k != Kind::Creature && lib.get(*k, id).map(|e| !e.hidden()).unwrap_or(false)).map(|((k, id), b)| (format!("{}:{id}", k.folder()), b.clone())).collect(),
-        extras: lib.extras.values().filter(|x| !x.hidden).map(Extra::for_players).collect(),
+        extras: lib.extras.values().filter(|x| !x.hidden && !lib.dm_only(Kind::Extra, &x.id)).map(Extra::for_players).collect(),
+        conditions: lib.condition_rules.values().cloned().collect(),
         fateweaving: lib.fateweaving.for_players(),
         fateweaving_book: lib.fateweaving.threads.first().map(|t| lib.optional_book_at(&t.source)).unwrap_or_default(),
         fateweaving_taken: Vec::new(),
+        added_books: lib.class_additions.iter().map(|a| lib.optional_book_at(&a.source)).filter(|b| !b.is_empty()).chain(lib.added_optional.iter().cloned()).collect(),
     };
     // sound stays with the DM: players don't even get the file names
     o.species.iter_mut().for_each(|x| x.audio.clear());
@@ -371,13 +376,13 @@ pub fn swap_in_weapons(lib: &Library, inv: &mut Vec<InventoryItem>, slots: &[Wea
 /// are left as they are.
 pub fn equip_starting_gear(lib: &Library, inv: &mut [InventoryItem], from: usize) {
     let worn = |inv: &[InventoryItem], shield: bool| {
-        inv.iter().any(|i| i.equipped && !i.custom && lib.items.get(&i.item).and_then(|x| x.armor.as_ref()).map(|a| (a.category == "shield") == shield).unwrap_or(false))
+        inv.iter().any(|i| i.equipped && !i.custom && lib.item_for(i).and_then(|x| x.armor.as_ref().map(|a| (a.category == "shield") == shield)).unwrap_or(false))
     };
     for n in from..inv.len() {
         if inv[n].custom {
             continue;
         }
-        let Some(item) = lib.items.get(&inv[n].item) else { continue };
+        let Some(item) = lib.item_for(&inv[n]) else { continue };
         let equip = if item.weapon.is_some() {
             true
         } else if let Some(a) = &item.armor {
@@ -393,7 +398,7 @@ pub fn equip_starting_gear(lib: &Library, inv: &mut [InventoryItem], from: usize
 
 /// Visible items, id -> name.
 pub fn item_names(lib: &Library) -> BTreeMap<String, String> {
-    lib.items.values().filter(|i| !i.hidden).map(|i| (i.id.clone(), i.name.clone())).collect()
+    lib.items.values().filter(|i| !i.hidden && !lib.dm_only(Kind::Item, &i.id)).map(|i| (i.id.clone(), i.name.clone())).collect()
 }
 
 /// The reverse of [`builder_options`]: a small library good enough to derive
@@ -401,12 +406,29 @@ pub fn item_names(lib: &Library) -> BTreeMap<String, String> {
 pub fn library_from_options(o: &BuilderOptions) -> Library {
     let mut lib = Library::new();
     lib.rules = o.rules.clone();
+    lib.condition_rules = o.conditions.iter().map(|c| (c.key(), c.clone())).collect();
     for s in &o.species {
         lib.insert(Entry::Species(s.clone()), None);
     }
     for c in &o.classes {
-        lib.insert(Entry::Class(c.clone()), None);
+        // what books add goes back to being theirs, so it isn't lost when
+        // the class is loaded again, or added twice
+        let mut own = c.clone();
+        own.features.retain(|f| f.added_by.is_empty());
+        let mut books: Vec<&str> = Vec::new();
+        for f in c.features.iter().filter(|f| !f.added_by.is_empty()) {
+            if !books.contains(&f.added_by.as_str()) {
+                books.push(&f.added_by);
+            }
+        }
+        for book in books {
+            let features = c.features.iter().filter(|f| f.added_by == book).map(|f| Feature { added_by: String::new(), ..f.clone() }).collect();
+            lib.class_additions.push(crate::library::ClassAddition { class: c.id.clone(), features, book: book.to_string(), ..Default::default() });
+        }
+        lib.insert(Entry::Class(own), None);
     }
+    lib.added_optional = o.added_books.clone();
+    lib.downtime.lifestyles = o.lifestyles.clone();
     for c in &o.subclasses {
         lib.insert(Entry::Subclass(c.clone()), None);
     }
@@ -815,6 +837,9 @@ pub struct GearItem {
     pub qty: u32,
     /// Set (to `gp`, `sp`...) when this is money rather than an item.
     pub coins: Option<String>,
+    /// What the content says about a library item in brackets: "cult garb"
+    /// for "costume (cult garb)". It becomes the item's note.
+    pub note: String,
 }
 
 /// One way to take a line of starting equipment ("chain mail" *or* "leather armor + longbow").
@@ -833,23 +858,114 @@ pub fn gear_lines(class: &Class, background: Option<&Background>) -> Vec<String>
     v
 }
 
+/// Split at `sep`, but not inside brackets: "pack (chest, crowbar), 5 gp" is two things.
+fn split_outside<'a>(text: &'a str, sep: &str) -> Vec<&'a str> {
+    let (mut out, mut from, mut depth) = (Vec::new(), 0, 0i32);
+    for (i, c) in text.char_indices() {
+        match c {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            _ => {}
+        }
+        if depth <= 0 && i >= from && text[i..].starts_with(sep) {
+            out.push(&text[from..i]);
+            from = i + sep.len();
+        }
+    }
+    out.push(&text[from..]);
+    out
+}
+
 fn split_all(parts: Vec<String>, sep: &str) -> Vec<String> {
-    parts.iter().flat_map(|p| p.split(sep).map(|s| s.trim().to_string()).collect::<Vec<_>>()).filter(|s| !s.is_empty()).collect()
+    parts.iter().flat_map(|p| split_outside(p, sep).into_iter().map(|s| s.trim().to_string()).collect::<Vec<_>>()).filter(|s| !s.is_empty()).collect()
+}
+
+/// The options of a line that letters them, as newer books do: "Choose A or
+/// B: (A) dagger, fine clothes, 10 gp; or (B) 50 gp" is two. Empty for a
+/// line without an (A) and a (B).
+fn lettered_options(line: &str) -> Vec<String> {
+    let lower = line.to_ascii_lowercase();
+    let mut marks = Vec::new();
+    let mut at = 0;
+    for letter in 'a'..='f' {
+        let Some(i) = lower[at..].find(&format!("({letter})")) else { break };
+        marks.push(at + i);
+        at += i + 3;
+    }
+    if marks.len() < 2 {
+        return Vec::new();
+    }
+    let ends = marks.iter().skip(1).copied().chain([line.len()]);
+    marks
+        .iter()
+        .zip(ends)
+        .map(|(start, end)| {
+            let t = line[start + 3..end].trim();
+            let t = t.strip_suffix(" or").unwrap_or(t);
+            t.trim_end_matches([';', ',', '.', ' ']).trim_start().to_string()
+        })
+        .filter(|t| !t.is_empty())
+        .collect()
+}
+
+/// An item's name the way a list of gear says it: "clothes, fine" is "fine
+/// clothes", "caltrops (bag of 20)" is "caltrops". `None` when the brackets
+/// make it something else: "arrows (20)" is a bundle, not one arrow, and
+/// "staff (arcane focus)" is more than a staff.
+fn spoken_name(name: &str) -> Option<String> {
+    let name = name.trim().to_lowercase();
+    let (name, inner) = name.split_once(" (").unwrap_or((&name, ""));
+    if inner.trim_end_matches(')').parse::<u32>().is_ok() || inner.contains("focus") {
+        return None;
+    }
+    Some(match name.split_once(", ") {
+        Some((what, which)) => format!("{which} {what}"),
+        None => name.to_string(),
+    })
 }
 
 fn resolve_item(text: &str, items: &BTreeMap<String, String>) -> Option<String> {
-    let lower = text.trim().to_lowercase();
-    let slug = Character::slug(&lower);
-    let hit = |l: &str, s: &str| items.iter().find(|(id, name)| id.as_str() == s || name.to_lowercase() == l).map(|(id, _)| id.clone());
-    hit(&lower, &slug).or_else(|| {
-        let (l, s) = (lower.strip_suffix('s')?, slug.strip_suffix('s').unwrap_or(&slug));
-        hit(l, s)
+    let lower = text.trim().to_lowercase().replace('’', "'");
+    // as written, then one of them: "daggers", "torches"
+    let mut words = vec![lower.as_str()];
+    words.extend(lower.strip_suffix('s'));
+    words.extend(lower.strip_suffix("es"));
+    let exact = words.iter().find_map(|w| {
+        let slug = Character::slug(w);
+        items.iter().find(|(id, name)| **id == slug || name.to_lowercase() == *w).map(|(id, _)| id.clone())
+    });
+    // then as a list would say the item's name, when only one item is called that
+    exact.or_else(|| {
+        words.iter().find_map(|w| {
+            let mut found = items.iter().filter(|(_, name)| spoken_name(name).as_deref() == Some(*w));
+            found.next().filter(|_| found.next().is_none()).map(|(id, _)| id.clone())
+        })
     })
+}
+
+/// "oil (3 flasks)", "costume (cult garb)": a library item with its count or
+/// a note in brackets. The item, how many (if the brackets say) and the note.
+fn bracketed_item(text: &str, items: &BTreeMap<String, String>) -> Option<(String, Option<u32>, String)> {
+    let (base, inner) = text.strip_suffix(')')?.split_once(" (")?;
+    if let Some((n, unit)) = inner.split_once(' ') {
+        if let (Ok(n), true) = (n.parse::<u32>(), ["flasks", "sheets", "vials", "bottles"].contains(&unit)) {
+            return Some((resolve_item(base, items)?, Some(n.clamp(1, 9999)), String::new()));
+        }
+    }
+    // "holy symbol (amulet: cult insignia)" is the Holy Symbol (amulet)
+    if let Some((which, note)) = inner.split_once(": ") {
+        if let Some(id) = resolve_item(&format!("{base} ({which})"), items) {
+            return Some((id, None, note.to_string()));
+        }
+    }
+    Some((resolve_item(base, items)?, None, inner.to_string()))
 }
 
 fn gear_item(text: &str, items: &BTreeMap<String, String>) -> GearItem {
     let text = text.trim().trim_matches(',').trim();
     let text = text.strip_prefix("and ").unwrap_or(text).trim();
+    // "gaming set (same as above)": the one from the tool proficiency
+    let text = text.strip_suffix("(same as above)").unwrap_or(text).trim();
     let (first, rest) = text.split_once(' ').unwrap_or((text, ""));
     let words = [("a", 1), ("an", 1), ("one", 1), ("two", 2), ("three", 3), ("four", 4), ("five", 5), ("six", 6), ("ten", 10), ("twenty", 20)];
     let qty = first.parse::<u32>().ok().or_else(|| words.iter().find(|(w, _)| *w == first.to_lowercase()).map(|(_, n)| *n));
@@ -857,17 +973,21 @@ fn gear_item(text: &str, items: &BTreeMap<String, String>) -> GearItem {
         Some(n) if !rest.trim().is_empty() => (n.clamp(1, 9999), rest.trim()),
         _ => (1, text),
     };
-    let coin = name.to_lowercase();
+    // "10 gp", "5 gp (Azorius coins)"
+    let coin = name.split(" (").next().unwrap_or(name).to_lowercase();
     if first.parse::<u32>().is_ok() && ["cp", "sp", "ep", "gp", "pp"].contains(&coin.as_str()) {
-        return GearItem { text: name.to_string(), item: None, qty, coins: Some(coin) };
+        return GearItem { text: name.to_string(), item: None, qty, coins: Some(coin), note: String::new() };
     }
     // "two handaxes" is two of an item; "two martial weapons" stays words for the DM to settle
-    match resolve_item(name, items) {
-        Some(id) => GearItem { text: name.to_string(), item: Some(id), qty, coins: None },
-        None => match resolve_item(text, items) {
-            Some(id) => GearItem { text: text.to_string(), item: Some(id), qty: 1, coins: None },
-            None => GearItem { text: name.to_string(), item: None, qty, coins: None },
-        },
+    let made = |text: &str, item: Option<String>, qty: u32, note: String| GearItem { text: text.to_string(), item, qty, coins: None, note };
+    if let Some(id) = resolve_item(name, items) {
+        made(name, Some(id), qty, String::new())
+    } else if let Some(id) = resolve_item(text, items) {
+        made(text, Some(id), 1, String::new())
+    } else if let Some((id, count, note)) = bracketed_item(name, items) {
+        made(name, Some(id), count.unwrap_or(qty), note)
+    } else {
+        made(name, None, qty, String::new())
     }
 }
 
@@ -877,7 +997,10 @@ pub fn gear_option_text(o: &GearOption, items: &BTreeMap<String, String>) -> Str
     o.items
         .iter()
         .map(|g| {
-            let name = g.item.as_ref().and_then(|id| items.get(id)).cloned().unwrap_or_else(|| g.text.clone());
+            let mut name = g.item.as_ref().and_then(|id| items.get(id)).cloned().unwrap_or_else(|| g.text.clone());
+            if !g.note.is_empty() {
+                name = format!("{name} ({})", g.note);
+            }
             if g.qty > 1 || g.coins.is_some() {
                 format!("{} {name}", g.qty)
             } else {
@@ -889,15 +1012,20 @@ pub fn gear_option_text(o: &GearOption, items: &BTreeMap<String, String>) -> Str
 }
 
 /// The ways one starting-equipment line can be taken. Options are separated
-/// by "or"; the things inside an option by "+", "and" or commas. Words that
+/// by "or", or lettered: "(A) dagger, fine clothes, 10 gp; or (B) 50 gp";
+/// the things inside an option by "+", "and" or commas. Words that
 /// name a library item (by id or name) become that item, anything else is
 /// kept as a free-text item for the DM to settle.
 pub fn gear_options(line: &str, items: &BTreeMap<String, String>) -> Vec<GearOption> {
+    // lettered options say where each one ends, so their commas list things you get together
+    let mut options = lettered_options(line);
+    let lettered = !options.is_empty();
     // "A, B or C" is a three-way choice; without an "or" the commas list things you get together
-    let choice = line.contains(" or ");
-    let mut options = vec![line.replace(", or ", " or ")];
+    let choice = !lettered && split_outside(line, " or ").len() > 1;
     if choice {
-        options = split_all(split_all(options, " or "), ", ");
+        options = split_all(split_all(vec![line.replace(", or ", " or ")], " or "), ", ");
+    } else if !lettered {
+        options = vec![line.to_string()];
     }
     let seps: &[&str] = if choice { &[" + ", " and "] } else { &[" + ", " and ", ", "] };
     options
@@ -935,10 +1063,10 @@ pub fn starting_gear(lines: &[String], choices: &[usize], items: &BTreeMap<Strin
                 Some(id) => (id.clone(), false),
                 None => (g.text.clone(), true),
             };
-            if let Some(have) = inv.iter_mut().find(|x| x.item == key && x.custom == custom) {
+            if let Some(have) = inv.iter_mut().find(|x| x.item == key && x.custom == custom && x.notes == g.note) {
                 have.qty += g.qty;
             } else {
-                inv.push(InventoryItem { item: key, name: if custom { g.text.clone() } else { String::new() }, qty: g.qty, custom, ..Default::default() });
+                inv.push(InventoryItem { item: key, name: if custom { g.text.clone() } else { String::new() }, qty: g.qty, custom, notes: g.note.clone(), ..Default::default() });
             }
         }
     }
@@ -961,6 +1089,26 @@ pub struct UploadContext<'a> {
     pub weapons: &'a [String],
     /// Id of the character this upload replaces; its id may be reused.
     pub replacing: Option<&'a str>,
+}
+
+/// An improvement a player picked, checked: a feat they may take, or two
+/// points on abilities. `key` is its class ("" for the first class).
+pub fn improvement(lib: &Library, a: &Advancement, level: u32, key: &str) -> Result<Advancement, String> {
+    let mut adv = Advancement { level, class: key.to_string(), ..Default::default() };
+    if let Some(f) = &a.feat {
+        let feat = lib.feats.get(f).filter(|x| !x.hidden && !is_option_feat(x)).ok_or("that feat is not available")?;
+        if !a.ability_increases.is_empty() {
+            return Err(format!("level {level}: take the feat or the ability increase, not both"));
+        }
+        adv.feat = Some(feat.id.clone());
+    } else {
+        let ok = a.ability_increases.iter().all(|(k, v)| ABILITY_KEYS.contains(&k.as_str()) && (1..=2).contains(v));
+        if !ok || a.ability_increases.values().sum::<i32>() != 2 {
+            return Err(format!("level {level}: raise one ability by 2 or two abilities by 1"));
+        }
+        adv.ability_increases = a.ability_increases.clone();
+    }
+    Ok(adv)
 }
 
 /// Turn a player's upload into a character the campaign can accept: the
@@ -1040,23 +1188,7 @@ pub fn prepare_player_character(lib: &Library, campaign: &Campaign, player: &str
         if !levels.contains(&a.level) || advancements.iter().any(|x| x.level == a.level && x.class == key) {
             return Err(format!("no improvement is due at {} level {}", classes[ci].name, a.level));
         }
-        let adv = match &a.feat {
-            Some(f) => {
-                let feat = lib.feats.get(f).filter(|x| !x.hidden && !is_option_feat(x)).ok_or("that feat is not available")?;
-                if !a.ability_increases.is_empty() {
-                    return Err(format!("level {}: take the feat or the ability increase, not both", a.level));
-                }
-                Advancement { level: a.level, class: key, feat: Some(feat.id.clone()), ..Default::default() }
-            }
-            None => {
-                let ok = a.ability_increases.iter().all(|(k, v)| ABILITY_KEYS.contains(&k.as_str()) && (1..=2).contains(v));
-                if !ok || a.ability_increases.values().sum::<i32>() != 2 {
-                    return Err(format!("level {}: raise one ability by 2 or two abilities by 1", a.level));
-                }
-                Advancement { level: a.level, class: key, ability_increases: a.ability_increases.clone(), feat: None }
-            }
-        };
-        advancements.push(adv);
+        advancements.push(improvement(lib, a, a.level, &key)?);
     }
     advancements.sort_by(|a, b| a.class.cmp(&b.class).then(a.level.cmp(&b.level)));
 
@@ -1202,6 +1334,13 @@ pub fn prepare_player_character(lib: &Library, campaign: &Campaign, player: &str
     ch.hp.current = crate::sheet::derive(&ch, lib).hp_max;
     // the DM may allow rule breaks for everyone, or for the character being rebuilt
     let old = cx.replacing.and_then(|r| campaign.character(r));
+    // what they wrote goes along; a build from before they wrote keeps the DM's copy
+    if let Some(o) = old {
+        ch.journal = o.journal.clone();
+    }
+    if !up.journal.is_empty() {
+        ch.journal.take(up.journal.clone());
+    }
     let free = campaign.settings.allow_rule_breaks || old.map(|c| c.allow_rule_breaks).unwrap_or(false);
     ch.allow_rule_breaks = old.map(|c| c.allow_rule_breaks).unwrap_or(false);
     // multiclassing: the scores (with race bonuses and improvements) must meet
@@ -1634,6 +1773,20 @@ mod tests {
     }
 
     #[test]
+    fn lettered_gear_gives_everything_in_the_option() {
+        let names: BTreeMap<String, String> =
+            [("caltrops", "Caltrops (bag of 20)"), ("fine_clothes", "Clothes, fine"), ("travelers_clothes", "Clothes, traveler's"), ("costume", "Clothes, costume"), ("oil_flask", "Oil (flask)"), ("torch", "Torch")].map(|(a, b)| (a.to_string(), b.to_string())).into();
+        let line = "Choose A or B: (A) Gaming set (same as above), caltrops, fine clothes, costume (red, with bells and a mask), oil (3 flasks), 2 torches, traveler’s clothes, 23 gp; or (B) 50 gp".to_string();
+        assert_eq!(gear_options(&line, &names).len(), 2);
+        let (inv, money) = starting_gear(std::slice::from_ref(&line), &[0], &names);
+        let got: Vec<(&str, u32, &str)> = inv.iter().map(|i| (i.item.as_str(), i.qty, i.notes.as_str())).collect();
+        assert_eq!(got, vec![("Gaming set", 1, ""), ("caltrops", 1, ""), ("fine_clothes", 1, ""), ("costume", 1, "red, with bells and a mask"), ("oil_flask", 3, ""), ("torch", 2, ""), ("travelers_clothes", 1, "")]);
+        assert_eq!(money.gp, 23);
+        let (inv, money) = starting_gear(&[line], &[1], &names);
+        assert!(inv.is_empty() && money.gp == 50);
+    }
+
+    #[test]
     fn starting_gear_comes_from_the_class_lines() {
         let lib = lib();
         let camp = Campaign::new("T");
@@ -1662,6 +1815,11 @@ mod tests {
         assert_eq!(has("thieves_tools"), Some((1, false)));
         assert_eq!(has("burglar's pack"), Some((1, true)), "unknown things are kept as words: {:?}", ch.inventory);
         assert_eq!(ch.currency.gp, 15);
+        // brackets hold together what is in them, and a bundle of 20 isn't an arrow
+        let pack = gear_options("hunter's pack (chest, stakes and oil), 5 gp (old coins)", &names);
+        assert_eq!((pack.len(), pack[0].items.len(), pack[0].items[1].coins.as_deref()), (1, 2, Some("gp")), "{pack:?}");
+        let bundle: BTreeMap<String, String> = [("arrows_20", "Arrows (20)"), ("focus_staff", "Staff (arcane focus)")].map(|(a, b)| (a.to_string(), b.to_string())).into();
+        assert!(gear_options("staff + 20 arrows", &bundle)[0].items.iter().all(|g| g.item.is_none()));
         // a silly choice index falls back to the first option
         let silly = [9usize];
         let with = UploadContext { start_level: 1, gear: &silly, ..Default::default() };

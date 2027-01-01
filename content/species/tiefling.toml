@@ -4,7 +4,8 @@ size = "Medium"
 speed = 30
 darkvision = 60
 languages = ["Common", "Infernal"]
-description = "Descendants of humans touched by an infernal bloodline, marked by horns, tails and an innate affinity for hellish magic."
+description = "Tieflings share certain racial traits as a result of their infernal descent."
+summary = "Descendants of humans touched by an infernal bloodline, marked by horns, tails and an innate affinity for hellish magic."
 
 [[modifiers]]
 target = "ability.cha"
@@ -22,14 +23,16 @@ description = "You have resistance to fire damage."
 [[traits]]
 name = "Infernal Legacy"
 spellcasting_ability = "cha"
-description = "You know the thaumaturgy cantrip. Charisma is your spellcasting ability for these spells."
+description = "You know the thaumaturgy cantrip. When you reach 3rd level, you can cast the hellish rebuke spell as a 2nd-level spell once with this trait and regain the ability to do so when you finish a long rest. When you reach 5th level, you can cast the darkness spell once with this trait and regain the ability to do so when you finish a long rest. Charisma is your spellcasting ability for these spells."
+summary = "You know the thaumaturgy cantrip. Charisma is your spellcasting ability for these spells."
 spells = ["thaumaturgy"]
 
 [[traits]]
 name = "Infernal Legacy: Hellish Rebuke"
 spellcasting_ability = "cha"
 level = 3
-description = "From 3rd character level you can cast hellish rebuke as a 2nd-level spell once, regaining the use on a long rest."
+description = "You know the thaumaturgy cantrip. When you reach 3rd level, you can cast the hellish rebuke spell as a 2nd-level spell once with this trait and regain the ability to do so when you finish a long rest. When you reach 5th level, you can cast the darkness spell once with this trait and regain the ability to do so when you finish a long rest. Charisma is your spellcasting ability for these spells."
+summary = "From 3rd character level you can cast hellish rebuke as a 2nd-level spell once, regaining the use on a long rest."
 uses = "1"
 recharge = "long_rest"
 spells = ["hellish_rebuke"]
@@ -38,7 +41,8 @@ spells = ["hellish_rebuke"]
 name = "Infernal Legacy: Darkness"
 spellcasting_ability = "cha"
 level = 5
-description = "From 5th character level you can cast darkness once, regaining the use on a long rest."
+description = "You know the thaumaturgy cantrip. When you reach 3rd level, you can cast the hellish rebuke spell as a 2nd-level spell once with this trait and regain the ability to do so when you finish a long rest. When you reach 5th level, you can cast the darkness spell once with this trait and regain the ability to do so when you finish a long rest. Charisma is your spellcasting ability for these spells."
+summary = "From 5th character level you can cast darkness once, regaining the use on a long rest."
 uses = "1"
 recharge = "long_rest"
 spells = ["darkness"]

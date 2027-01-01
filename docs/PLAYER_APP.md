@@ -10,8 +10,13 @@ testing). It talks to the DM's `dnd-dm` server over Wi-Fi and shares
 - **Find the DM** — "Scan network" probes the local /24 for a dnd-dm server;
   or type the address the DM app shows on its Dashboard.
 - **Say who you are** — the app asks for your name; the DM sees it on the
-  Dashboard and gives you your character. (The DM can instead let players
+  Dashboard and gives you your character, made by either of you; its sheet
+  opens by itself. (The DM can instead let players
   pick from the list.)
+- **Your character's photo**: choose one while building the character or on
+  its Persona tab (on a computer, drop the file on the window). The DM's app
+  gets it while you are connected and playing that character, also for one
+  the DM made for you; changing or removing it here does the same there.
 - **Several games**: the app remembers every game it has joined, one per
   DM's server and campaign, under "Your games" on the connect screen. Each
   keeps its own character, player name, join code and offline copy, so a
@@ -34,6 +39,17 @@ testing). It talks to the DM's `dnd-dm` server over Wi-Fi and shares
   screen from the first start. The draft is kept on the device; once
   connected, the campaign's own list replaces the built-in one. Server-rolled
   ability scores still need the DM.
+- **The build locks when the game starts** — from the first *Start game* on,
+  *Edit* (Settings, or the list of characters) opens the character's picture
+  and story to change and the build only to read (`ui/level.rs`,
+  `Screen::LockedEdit`). Hit points, spell slots and limited uses still
+  change on the sheet; coins and items only go down, inspiration is only
+  spent. After the DM unlocks a character, *Edit* opens the builder filled in
+  from the DM's copy, at the same level, with *Send the changes*.
+- **Level up** — when the DM gives a level, a message comes up over the sheet
+  and a *Level up* bar stays at its top until it is taken. The screen asks
+  only for what that level brings: class, average or rolled hit points,
+  subclass, ability increase or feat, class options, expertise.
 - **No send button** — a finished character goes to the DM by itself
   (`PlayerApp::auto_send` in `app.rs`). Finished means the server's own check
   passes (run in the app on the campaign's content) and no skill, spell or
@@ -60,6 +76,18 @@ testing). It talks to the DM's `dnd-dm` server over Wi-Fi and shares
   speed, HP with damage/heal buttons, death saves, inspiration, attacks with
   roll buttons, spell slots (tap pips), prepared spells, inventory and coins,
   features & traits, notes and roleplay fields.
+- **Notes** — entries, a timeline and a web of the player's own, with what
+  the DM shared among them; `ui/notes.rs`, over `dnd_core::journal`.
+- **Rolls the DM asks for** — a card with the roll ready to make, or *Later*
+  for a reminder at the top of the sheet; `ui/asks.rs`. Saves against a
+  spell or trap, a save after massive damage and initiative come the same
+  way: the app never rolls them for you, and what they do (the damage, your
+  place in the order) lands when you roll. The card says why it has
+  advantage or disadvantage ("Advantage: Fey Ancestry (vs. being charmed)"),
+  lists features that may count for you to judge, and lets you change the
+  mode before rolling. Saves, checks and skills you tap on the sheet also
+  take the advantage a feature always gives and the disadvantage of a
+  condition or exhaustion.
 - **Edits go to the DM** ~0.7 s after you stop typing, through
   `PATCH /api/player/characters/{id}`. Only play-state fields are sent; the
   build (levels, feats, modifiers) and anything the DM hid stay with the DM.
@@ -68,15 +96,41 @@ testing). It talks to the DM's `dnd-dm` server over Wi-Fi and shares
   connect it polls every 20 s.
 - **Party / encounter** — initiative order, whose turn it is, round, a
   read-only battle-map view with tokens; monster HP only if the DM allows.
+- **Spells on the map** — *Cast* on a spell with an area opens the map to
+  place it: tap or drag to move or turn it, and the names under the map say
+  who it catches. Where the spell lets you choose (or with Sculpt Spells),
+  untick friends. Spells then go off on the map for everyone who can see
+  them; Settings → *Show spells going off on the map* turns that off. A
+  spell's picture is shown only when its book is turned on here. One that
+  stays (fog, a web) is listed under the map with the time left; **End**
+  your own there, and **Move** it if the spell allows that.
+- **Concentration** — while you concentrate, the Combat and Spells tabs and
+  the map say on what, with **Drop concentration** (**End** for a spell on
+  the map). It works at any time, also when it isn't your turn.
 - **Offline** — the last sheet is cached in the app's data folder and opens
   without the server; edits made offline are kept on the device.
 - **Dice** — local roller with history; advantage / disadvantage buttons.
+- **Your own dice** — Dice → *Who rolls your dice*: **The app** or **Manual**
+  (each roll asks for the number your real die shows, in a box that takes
+  numbers only, then adds your bonuses; **Cancel** rolls nothing).
+  Away from the table this works for every roll; at the table only when the DM ticks *Players may roll their own dice*
+  (Campaign → rules), and otherwise the DM's app rolls as before. Damage
+  dice like 2d6 are one total; with
+  advantage each d20 is asked for. When the DM hides death saves, those
+  are always rolled by the DM's app.
+- **Add to…** — a finished character built on this phone shows **Add to
+  <game>** while you are joined to a game, and sends it to that DM. While
+  the DM's game is running it goes once they end it.
 - **Help** — a small (i) next to every stat, skill, condition, spell and
   item; tap it for a plain-language explanation.
 - **Death** — at 0 HP you roll death saves; after three failures the sheet
   locks (no healing, no rest) until the DM or a revival spell brings you
-  back.
-- **Printable sheet** — exports the same HTML the DM app prints.
+  back. Your DM may send you a scene of your own after a death save, or offer
+  a second chance at life: it fills your screen, and only yours. Accept or
+  refuse the offer; what it cost you is then on your sheet under features.
+- **Printable sheet** — exports the same HTML the DM app prints. A book in your
+  homebrew that has its own character sheet offers it there too, once you
+  turn the book on.
 
 ## Build
 
@@ -167,17 +221,83 @@ on another machine has to be uninstalled first (or copy that machine's
   above the bottom bar for a few seconds; the turn strip keeps one height
   whoever's turn it is. A page that shifts as a finger comes down makes the
   tap land on the wrong thing.
-- **Offline is read-only.** When the DM's server can't be reached the app
-  shows the copy of the sheet kept on the device, with a strip under the
-  name saying so. Every page can be scrolled and read, and features can be
-  opened, but nothing can be pressed: no rolls, no hit point or condition
-  changes, no casting, no item or note edits; the map is hidden. Settings
+- **Offline is read-only, but the dice roll.** When the DM's server can't be
+  reached the app shows the copy of the sheet kept on the device, with a
+  strip under the name saying so. Every page can be scrolled and read, and
+  features can be opened. Checks, saves, skills, initiative, attacks and
+  damage, and the Dice page still roll, on the device, with advantage or
+  disadvantage as picked; the result shows as usual, marked "not sent to the
+  DM", and goes nowhere else. Nothing else can be pressed: no hit point or
+  condition changes, no casting, no rests, no item or note edits; the map is
+  hidden. Settings
   (switch game, text size) stay usable. Everything comes back by itself
   when the server answers.
 - **Numbers roll when tapped**: ability scores, saves and skills on the
   Stats tab.
 - **Targets** list foes first and nearest first, then friends, then anyone
   who is down; the Combat tab leaves yourself out.
+- **Spells on you**: the Combat tab lists them above Rest: who cast them,
+  the time left and what they do ("+2 AC"). A save with Bless on it is
+  rolled with its d4.
+- **Dodge, Disengage, cover**: on your turn, Dodge and Disengage sit
+  beside Dash. A target behind something shows "½ cover" or "¾ cover" on
+  its button.
+- **Use buttons**: a feature such as Second Wind, Ki, Lay on Hands,
+  Bardic Inspiration or Turn Undead has a Use button under its uses on the
+  Combat tab; the ones used on someone go to the chosen target. A Bardic
+  Inspiration die you hold is a box above your attacks and on the roll card.
+- **Reactions to a hit**: with Uncanny Dodge or Deflect Missiles, a card
+  comes up after a hit asking whether to use the reaction or take it. A
+  halfling who rolls a 1 is offered Lucky on the roll card, or as a button
+  under the attacks. Divine Strike, Colossus Slayer and Open Hand Technique
+  are picked above the attacks.
+  When a save fails and Indomitable could change it, the card asks.
+  A College of Lore bard gets a card when a creature hits someone near:
+  *Cutting Words* rolls a Bardic Inspiration die off the attack.
+- **Costly components**: a spell card says what costly component it needs
+  ("a diamond worth at least 300 gp") and whether you carry it, in red when
+  you don't.
+- **Homebrew features**: one that works like a built-in feature gets its
+  Use button. One that says what it does (a save, an area, healing) shows
+  that under its name, with **Use** (or *Use on* the chosen target); one
+  with an area is aimed on the map first, as a spell is, and the button
+  under the map says *Use*. One that goes off on its own says when ("on a
+  weapon hit, once a turn"); a reaction to a hit is offered on the hit
+  card, and one that waits for you shows *Ready now* with its Use button.
+- **Hide**: beside Dodge, on your turn: roll Stealth; the card says whom
+  you are hidden from. *Surprised* shows on your first turn when you were
+  caught unaware. An invisible character is on no one else's map.
+- **Grapple, Shove and Stand up**: on your turn, with a target chosen,
+  *Grapple* and *Shove* (prone or away) roll your Athletics; *Escape* when
+  grappled, *Let go* of whom you hold, *Stand up* when prone.
+- **Spell areas**: when your spell left on the map catches someone (a
+  goblin starts its turn in your moonbeam), a card asks you to roll its
+  damage; the save is theirs.
+- **Wild Shape**: a druid picks a beast their level allows on the Combat
+  tab (only the books turned on) and takes its shape; the sheet and attacks
+  are the beast's, a card at the top of Combat says how long is left, and
+  *Change back* returns them to their own hit points.
+- **Metamagic and Sculpt Spells**: a sorcerer's options that fit a spell
+  show on its card and under the map while aiming, with their cost in
+  sorcery points; Careful Spell asks who it shields. An evoker unticks the
+  creatures to spare (up to 1 + the spell's level). An invocation's spell
+  has *Cast at will*. Fiendish Resilience and Divine Intervention have their
+  controls with the feature on the Combat tab.
+- **Items**: potions and kits have *Drink* or *Use* (and *Give to…* someone
+  within 5 feet) on the Items tab and under *Items to use* on the Combat
+  tab. A wand or staff shows its charges as dots and a *Cast* button for
+  each spell, aimed like any other; after a long rest *Dawn: roll … charges
+  back* asks for the dice. Arrows and bolts count down as they are shot,
+  and *Recover ammunition* brings back half after the fight. Armor you
+  aren't trained in, or too much to carry, shows in red at the top.
+- **Opportunity attacks**: when a foe leaves your reach on its turn, a card
+  asks "… is leaving your reach" with your melee attacks and *Let it go*.
+  Taking it spends your reaction until your next turn.
+- **What rides on an attack**: above the attack cards, a character who has
+  them gets a Sneak Attack box (ticked; the table checks it applies, and
+  untick it to hold it back), a Reckless box for the turn, and a smite pick
+  (a spell slot, or none) for the next melee hit. The smite and Reckless
+  picks clear after each attack.
 - **Fingers**: check boxes are 24 points, buttons at least 40 high, and the
   (i) icons answer to a 34-point area. Settings can hide the (i) icons for
   players who know the rules.
@@ -218,6 +338,7 @@ numbers.
 | `src/app.rs` | `PlayerApp`: screens, event pump, debounce + patch, dice |
 | `src/client.rs` | background network thread (`ureq`), WebSocket listener (`tungstenite`), LAN scan |
 | `src/store.rs` | `config.toml` and the offline cache |
+| `src/owndice.rs` | the player's own dice: Manual, the box asking for a die |
 | `src/ui/connect.rs` | find and join the DM |
 | `src/ui/pick.rs` | the waiting room / character list |
 | `src/ui/create.rs` | the character builder |
@@ -234,7 +355,8 @@ Android specifics: the app is a `cdylib` named `libdnd_player.so` loaded by
 (`android.app.lib_name = dnd_player`). The Rust side asks for the file picker
 by writing `import.request` into the app's files folder; `MainActivity` sees
 it, opens the picker and copies the picked `.toml` files (or the `.toml`
-files in a `.zip`) into `files/homebrew/`. The
+files in a `.zip`, and the pictures in its `sheet/` folders) into
+`files/homebrew/`. The
 manifest allows cleartext HTTP because the DM server is plain `http://` on
 the LAN. Known rough edge: Android's software keyboard works with egui but
 some keyboards only deliver Latin characters; the scan button exists so you

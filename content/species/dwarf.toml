@@ -5,7 +5,8 @@ speed = 25
 darkvision = 60
 languages = ["Common", "Dwarvish"]
 tool_proficiencies = ["one of smith's tools, brewer's supplies or mason's tools"]
-description = "Bold and hardy, known as skilled warriors, miners and workers of stone and metal. Hill dwarves have keen senses, deep intuition and remarkable resilience."
+description = "As a hill dwarf, you have keen senses, deep intuition, and remarkable resilience."
+summary = "Bold and hardy, known as skilled warriors, miners and workers of stone and metal. Hill dwarves have keen senses, deep intuition and remarkable resilience."
 
 [[modifiers]]
 target = "ability.con"
@@ -17,12 +18,14 @@ value = "1"
 [[traits]]
 name = "Dwarven Resilience"
 action = "passive"
-description = "Advantage on saving throws against poison, and resistance to poison damage."
+description = "You have advantage on saving throws against poison, and you have resistance against poison damage."
+summary = "Advantage on saving throws against poison, and resistance to poison damage."
 modifiers = [{ target = "save.con", op = "advantage", note = "vs. poison" }, { target = "resistance.poison", op = "grant" }]
 
 [[traits]]
 name = "Dwarven Combat Training"
-description = "Proficiency with the battleaxe, handaxe, light hammer and warhammer."
+description = "You have proficiency with the battleaxe, handaxe, light hammer, and warhammer."
+summary = "Proficiency with the battleaxe, handaxe, light hammer and warhammer."
 modifiers = [
   { target = "proficiency.weapon.battleaxe", op = "grant" },
   { target = "proficiency.weapon.handaxe", op = "grant" },
@@ -32,17 +35,22 @@ modifiers = [
 
 [[traits]]
 name = "Tool Proficiency"
-description = "Proficiency with one artisan's tool of your choice: smith's tools, brewer's supplies or mason's tools."
+description = "You gain proficiency with the artisan's tools of your choice: smith's tools, brewer's supplies, or mason's tools."
+summary = "Proficiency with one artisan's tool of your choice: smith's tools, brewer's supplies or mason's tools."
 
 [[traits]]
 name = "Stonecunning"
-description = "Intelligence (History) checks about the origin of stonework count as proficient and add double your proficiency bonus."
+description = "Whenever you make an Intelligence (History) check related to the origin of stonework, you are considered proficient in the History skill and add double your proficiency bonus to the check, instead of your normal proficiency bonus."
+summary = "Intelligence (History) checks about the origin of stonework count as proficient and add double your proficiency bonus."
 
 [[traits]]
 name = "Dwarven Toughness"
-description = "Your hit point maximum increases by 1, and by 1 every time you gain a level."
+description = "Your hit point maximum increases by 1, and it increases by 1 every time you gain a level."
+summary = "Your hit point maximum increases by 1, and by 1 every time you gain a level."
 modifiers = [{ target = "hp.max", op = "add", value = "level" }]
 
 [[traits]]
 name = "Speed"
-description = "Your speed is not reduced by wearing heavy armor."
+description = "Your base walking speed is 25 feet. Your speed is not reduced by wearing heavy armor."
+summary = "Your speed is not reduced by wearing heavy armor."
+modifiers = [{ target = "armor.full_speed", op = "grant" }]

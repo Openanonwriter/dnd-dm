@@ -43,8 +43,10 @@ not changed: a hidden ring still gives its +1.
 | GET | `/api/player/content/{kind}/{id}` |
 | GET | `/api/player/characters/{id}` |
 | GET | `/api/player/characters/{id}/sheet` |
-| GET | `/api/player/encounter` (alias of `/api/encounter`) |
-| PATCH | `/api/player/characters/{id}` — body is a `PlayerPatch` (any of `hp, death_saves, spells, conditions, exhaustion, inspiration, currency, inventory, notes, appearance, personality, ideals, bonds, flaws, backstory, player, custom, fate`); `fate` is `{thread, personalization, spend_twist}`: a thread is taken only while the character follows none and no other character follows it, and a Twist can only be spent (stages and rewards are the DM's); needs the join code; returns the updated player view. Hidden items and DM notes are preserved server-side; an `inventory` list replaces only the visible items. |
+| GET | `/api/player/encounter` (alias of `/api/encounter`): with an `X-Device-Id` header, without the combatants that player's character can't see (invisible or hidden) |
+| PATCH | `/api/player/characters/{id}` — body is a `PlayerPatch` (any of `hp, death_saves, spells, conditions, exhaustion, inspiration, currency, inventory, notes, appearance, personality, ideals, bonds, flaws, backstory, player, custom, fate, journal`); `fate` is `{thread, personalization, spend_twist}`: a thread is taken only while the character follows none and no other character follows it, and a Twist can only be spent (stages and rewards are the DM's); needs the join code; returns the updated player view. Hidden items and DM notes are preserved server-side; an `inventory` list replaces only the visible items. Once the character has played (`played`, set the first time it is locked), the worth of `currency` can't rise, item quantities can't rise, no item can be added and `inspiration` can only go off. A maximum for hit points is never taken from a player. What isn't allowed is left as it was, so use the character in the answer. |
+| PUT | `/api/player/characters/{id}/picture` — body is the character's photo, a PNG at most 1024 pixels a side and 5 MB; kept in `characters/portraits/`. Needs the join code and `X-Device-Id`, and only for the character that device plays or one its player built (403). Returns the `Seat`, whose `picture` is a mark of the photo the DM has (`""` for none; absent when this server takes no photos), so an app knows whether to send its own. |
+| DELETE | `/api/player/characters/{id}/picture` — takes the photo away, under the same rules; returns the `Seat`. |
 
 ## Who is at the table (devices)
 
@@ -80,7 +82,7 @@ assigned character is the player's own, which they may rebuild) and
 doesn't qualify for: campaign-wide `settings.allow_rule_breaks`, or the
 character's own `allow_rule_breaks`), `mine` (every character of this player:
 the ones this device built, the ones whose `player` is the device's name, and
-the one it plays; as `{id, name, player, level, class_line}`) and `made` (the
+the one it plays; as `{id, name, player, level, class_line, locked}`) and `made` (the
 ids in `mine` this device built). Each device remembers every character it
 built in `[[devices]] made_all` (`made` is the latest).
 
@@ -90,6 +92,13 @@ built in `[[devices]] made_all` (`made` is the latest).
 | GET | `/api/player/picture/{kind}/{id}` | The picture of a content entry players may read (`?entry=N`: the Nth entry of an extra). Never a hidden entry's or a creature's, and only a file beside the entry's own; needs the join code. |
 | GET | `/api/player/fate/{id}` | A Thread of Fate's symbol (PNG or JPEG); needs the join code. The player app asks only for threads in the options it shows, so none from a book the player has off. |
 | POST | `/api/player/abilities/roll` | body `{device_id}`. The server rolls 4d6-drop-lowest six times, stores the set on the device, writes it to the campaign log and returns the `Seat`. Calling again returns the same set until the DM clears it (↻ on the device's row). 403 while the game is live. |
+| POST | `/api/player/level_up` | body `{device_id, pick}`: take one level the DM gave the character this device plays (its `level_ups`; 409 if there is none or a pick is not legal). `pick` is `{class, subclass, advancement, choices, expertise, skills, tools, roll}`, all but `class` optional; `choices` holds only the new picks by feature name, `roll: true` lets the server roll the hit die. Returns an `ActionResult`. |
+| GET | `/api/player/letters` | (`X-Device-Id` header) → what the DM sent this device's character alone, oldest first: `[{id, text, offer, price, hp}]`. `offer: true` is a second chance at life: `price` is what it costs (empty when there is none, or when the DM keeps it secret), `hp` the hit points they come back with. Empty for a device without a character. |
+| POST | `/api/player/letters` | body `{device_id, id, answer}`: `read` for a scene, `accept` or `refuse` for an offer. Returns the letters left; 409 when the DM took it back, it was answered already, or the answer doesn't fit. |
+| GET | `/api/player/asks` | (`X-Device-Id` header) → the rolls the DM asks of this device's character: `[{id, label, bonus, mode, reason, dc}]`. `dc` only when the DM shows it. A roll with `damage` set (`"3d8"`) is no d20 but the damage of their spell area that caught someone: rolled with `POST /api/player/asks` like any other; the target's save follows. |
+| POST | `/api/player/asks` | body `{device_id, id, dice}`: make that roll. Returns an `ActionResult`; whether it passed is only said when the DC is shown. |
+| GET | `/api/player/journal` | (`X-Device-Id` header) → `{given, calendar, today}`: what the DM shared with this device's character (`given`: `[{id, seq, type, name, text, picture}]`, `seq` goes up with each update), and the setting's calendar. Links to entries the character doesn't have are sent as plain words. |
+| GET | `/api/player/given/{id}/picture` | (`X-Device-Id` header) The picture of something shared with this device's character, when the DM sent it along; else 404. |
 | POST | `/api/player/characters` | body `{device_id, character, gear}`; needs the join code and a registered device. 403 while the game is live, 409 if the DM assigned this device its character, 400 with a readable reason if a choice is not legal. Returns 201 and the new `Seat`; the character is assigned to the device. With `add: true` (current apps) the upload is a new character and the player's others stay; `replace: "<id>"` updates one of the player's own characters instead (409 if it isn't theirs). Without `add` (older apps), if the device already plays a character it made, that one is replaced. The player app calls this by itself whenever a finished draft changes, so a run of replacements under the same name leaves one "updated their character" line in the log instead of one per change. |
 
 The server keeps only what a player may choose: name, species, one class at
@@ -105,6 +114,12 @@ breaks for the campaign or for the character being rebuilt. `ability_method`
 must be `standard_array`, `point_buy` or `rolled`; rolled scores must be
 exactly the set the server rolled for that device. Modifiers, extra items,
 XP, HP overrides and DM notes in the upload are dropped.
+
+A character is locked (`locked`) the first time a game goes live with it in
+the campaign: then a `replace` is refused with 403 until the DM unlocks it.
+An unlocked character that has played may be replaced by its player also
+while a game is live; its level must stay the same, and its items, coins,
+wounds, used slots and id stay as they are.
 
 Starting gear comes from the class's and background's `starting_equipment`
 lines, in that order. In a line with an "or", " or " and commas
@@ -141,8 +156,9 @@ See `docs/MAPS.md`. `GET /api/encounter` no longer carries the map's content
 
 | method | path | notes |
 |--------|------|-------|
-| GET | `/api/player/map?device=<device_id>` | → `MapView`: what that device's character may know. `cells` (terrain rows, `?` = never seen), `seen` (`0` never, `1` remembered, `2` in view), `light` (`0` dark, `1` dim, `2` bright), `walls`, `lights`, `props`, `markers`, `tokens` (`mine` = this player may move it), `picture` (the picture drawn under the map, when it has one). Without a device, the whole party's view. |
+| GET | `/api/player/map?device=<device_id>` | → `MapView`: what that device's character may know. `cells` (terrain rows, `?` = never seen), `seen` (`0` never, `1` remembered, `2` in view), `light` (`0` dark, `1` dim, `2` bright), `walls`, `lights`, `props`, `markers`, `tokens` (`mine` = this player may move it), `picture` (the picture drawn under the map, when it has one), `effects` (spells that went off in the last 8 seconds, as far as the viewer sees them: `seq` to play each once, `spell`, `look`, `from`, `hits`, `cells`, `origin`, `picture`), `lasting` (spells that stay: `id`, `name` and `spell` when the viewer may know them, `look`, `cells`, `origin`, `rounds_left`, `mine`, `moves`), `concentrating` (the spell this player's own character concentrates on, `""` when only the condition is set), `distance_rule`. Without a device, the whole party's view. |
 | GET | `/api/player/map/picture` | The picture under the map in play (`picture` in the `MapView` names it), as PNG, JPEG or WebP; needs the join code. 404 when it has none. |
+| GET | `/api/player/model/{key}` | A painted 3D model's pictures as a token (PNG: 16 facings in four rows of four, east first and then clockwise, each with the middle of its base 72% of the way down), by the `model` of a token in the `MapView`; needs the join code. Only for a token on the map that the party can see right now: 404 otherwise. Never the model itself. A token's `model` is empty when it has none; the key changes when the pictures are made again. |
 | GET | `/api/player/token/{key}` | A token's picture (PNG, JPEG or WebP), by the `picture` of a token in the `MapView`; needs the join code. Only for a token on the map that the party can see right now: 404 for a hidden one or any other. In the `MapView`, a token's `picture` is empty for a drawn figure, and `top_down` says the picture is seen from above (turn it the way the token faces) rather than a round portrait. |
 | POST | `/api/player/map/move` | body `{device_id, x, y}`; needs the join code. Walks the device's own character there. 409 with the reason when there is no way, it is too far or someone is standing there; 403 when it is not their turn. → `{feet, map}`. |
 | POST | `/api/player/map/door` | body `{device_id, x, y}` (a point in squares). Opens or closes the door nearest that point if the character is next to it and it is not locked. → `{feet: 0, map}`. |
@@ -156,13 +172,14 @@ line to the table feed; a refusal is 409 with the reason.
 
 | method | path | notes |
 |--------|------|-------|
-| GET | `/api/player/table` | → the last 60 `TableEntry` `{seq, time, who, text, kind}`: what everyone at the table has seen happen. `kind` is `roll`, `attack`, `spell`, `turn` or `rest`. |
+| GET | `/api/player/table` | → the last 60 `TableEntry` `{seq, time, who, text, kind}`: what everyone at the table has seen happen. `kind` is `roll`, `attack`, `spell`, `turn` or `rest`. A hidden death save is only "rolls a death save". Lines meant for the DM alone are left out. |
 | GET | `/api/player/spells` | → every spell players may read. |
 | POST | `/api/player/spells` | body `{device_id, known: [ids]}`. Sets the spells the character knows, within what its class allows (see `docs/PLAYING.md`); with rule breaks allowed, any visible spell on the class list. While a game is live, spells can be added but not dropped. → the character. |
 | POST | `/api/player/roll` | body `{device_id, formula, label, mode}`. A roll the whole table sees. |
 | POST | `/api/player/attack` | body `{device_id, attack, target, mode}`; `attack` is an index into the sheet's `attacks`, `target` a combatant id. Rolled against the target's armor class; damage is applied unless the campaign setting `players_apply_damage` is off. |
-| POST | `/api/player/cast` | body `{device_id, spell, slot, targets: [ids], mode}`. `slot` 0 = cantrip or ritual. Spends the slot, then attack roll / saving throws / healing per target as the spell says. |
-| POST | `/api/player/do` | body `{device_id, action, arg}` with `action` = `end_turn`, `short_rest`, `long_rest`, `hit_die` (`arg` = `"d8"`) or `death_save`. A dead character (0 HP, three failed death saves) gets 409 for all but `end_turn`; a long rest also needs at least 1 HP. |
+| POST | `/api/player/cast` | body `{device_id, spell, slot, targets: [ids], mode, aim, item, metamagic, protect, heighten}`. `slot` 0 = cantrip or ritual, or a spell an invocation casts at will. `metamagic` (optional) lists Metamagic options (`careful`, `distant`, `empowered`, `extended`, `heightened`, `quickened`, `subtle`, `twinned`), paid in sorcery points; `protect` the targets Careful Spell shields; `heighten` the target with disadvantage. With `item` (an item id the character carries) the spell is cast from its charges: `slot` is then the charges to spend (more raise the level where the item allows), and no slot is spent. `aim` (optional) puts a spell with an area on the map: `{x, y, angle}`, the square and the direction in radians; `targets` are then those in the area. 409 with nothing spent when it can't reach. Spends the slot, then attack roll / saving throws / healing per target as the spell says. |
+| POST | `/api/player/do` | body `{device_id, action, arg}` with `action` = `end_turn`, `short_rest`, `long_rest`, `hit_die` (`arg` = `"d8"`), `death_save`, `dash`, `drop_concentration` (at any time, also off their turn), `end_spell` (`arg` = the `id` of a spell of theirs in the map's `lasting`) or `move_spell` (`arg` = `"id,x,y"`, in squares; only a spell that can be moved, on their turn), `use_item` (`arg` = an item id, or `"item,target"` for a creature within 5 feet), `recharge` (`arg` = an item id whose dawn charges are owed), `recover_ammo` (after a fight), `cutting_words` (a bard's reaction to the hit in their `tactics`), `grapple`, `shove_prone` or `shove_push` (`arg` = a combatant id; on their turn, their Athletics), `escape` (from a grapple), `release` (let go of whom they hold), `stand_up` (from prone, half their speed), `hide` (the Hide action, their Stealth), `resilience` (`arg` = a damage type, for Fiendish Resilience), `explode` (`arg` = an explosive's item id). A dead character (0 HP, three failed death saves) gets 409 for all but `end_turn`; a long rest also needs at least 1 HP. While the DM hides death saves (`Seat.hide_death_saves`), `death_save` only answers that it was rolled, also for a stable or dead character, rests and `hit_die` at 0 HP always get the same 409, and `death_saves` and the `stable` condition are left out of every player view until the DM marks the character `dead`. |
+| POST | `/api/player/use` | body `{device_id, feature, target, amount, choice}`: a limited feature's Use button (see `dnd_core::features::use_kind`). For `Wild Shape`, `choice` is a beast's creature id from the sheet's `beast_shapes`, or `revert` to change back; while in a shape the sheet's numbers are the beast's and `beast_form` names it. Returns an `ActionResult`; 409 with the reason when it can't be used. |
 
 `PATCH /api/player/characters/{id}` can no longer change which spells are
 known (only `prepared`, `slots_used`), and now also takes `uses` (uses spent

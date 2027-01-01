@@ -8,7 +8,7 @@
 #   ./build-linux.sh --firewall   also open TCP port 8420 so phones can reach the DM app (firewalld; asks for sudo)
 #   ./build-linux.sh --test       also run the test suite before packaging
 #
-# Options can be combined. Needs Rust 1.88 or newer: https://rustup.rs
+# Options can be combined. Needs Rust 1.94 or newer: https://rustup.rs
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -31,16 +31,16 @@ if [ "$deps" = 1 ]; then
     if command -v dnf >/dev/null; then
         sudo dnf install -y gcc pkgconf-pkg-config libxkbcommon-devel wayland-devel \
             libX11-devel libXcursor-devel libXi-devel libXrandr-devel \
-            mesa-libGL-devel mesa-libEGL-devel alsa-lib-devel mesa-dri-drivers xdg-utils
+            mesa-libGL-devel mesa-libEGL-devel alsa-lib-devel dbus-devel mesa-dri-drivers xdg-utils
     elif command -v apt-get >/dev/null; then
         sudo apt-get update
         sudo apt-get install -y build-essential pkg-config libxkbcommon-dev libwayland-dev \
-            libx11-dev libxcursor-dev libxi-dev libxrandr-dev libgl1-mesa-dev libegl1-mesa-dev libasound2-dev xdg-utils
+            libx11-dev libxcursor-dev libxi-dev libxrandr-dev libgl1-mesa-dev libegl1-mesa-dev libasound2-dev libdbus-1-dev xdg-utils
     elif command -v pacman >/dev/null; then
-        sudo pacman -S --needed --noconfirm base-devel pkgconf libxkbcommon wayland libx11 libxcursor libxi libxrandr mesa alsa-lib xdg-utils
+        sudo pacman -S --needed --noconfirm base-devel pkgconf libxkbcommon wayland libx11 libxcursor libxi libxrandr mesa alsa-lib dbus xdg-utils
     elif command -v zypper >/dev/null; then
         sudo zypper install -y gcc pkg-config libxkbcommon-devel wayland-devel libX11-devel \
-            libXcursor-devel libXi-devel libXrandr-devel Mesa-libGL-devel Mesa-libEGL-devel alsa-devel xdg-utils
+            libXcursor-devel libXi-devel libXrandr-devel Mesa-libGL-devel Mesa-libEGL-devel alsa-devel dbus-1-devel xdg-utils
     else
         echo "No known package manager found. Install a C compiler/linker, libxkbcommon, Wayland or X11 libraries, Mesa and ALSA by hand." >&2
     fi

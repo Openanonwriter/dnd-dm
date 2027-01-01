@@ -79,7 +79,7 @@ pub fn remember(app: &DmApp, dir: Option<&std::path::Path>) {
 
 /// Save what the running campaign has changed before another takes its place.
 fn save_before_switching(app: &mut DmApp) {
-    crate::ui::content::flush(app);
+    crate::ui::content::flush_all(app);
     let rev = app.world.read().unwrap().revision;
     if rev != app.saved_revision && !app.no_save {
         if let Err(e) = crate::ui::campaign::save_quiet(app) {
@@ -196,28 +196,41 @@ fn players_section(app: &mut DmApp, ui: &mut egui::Ui) {
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let label = if live { "⏹ End game" } else { "▶ Start game" };
-                if ui.add(theme::primary(label)).clicked() {
-                    let mut w = app.world.write().unwrap();
-                    w.campaign.settings.game_live = !live;
-                    w.campaign.log(if live { "game ended: players may make characters again" } else { "game started: the DM assigns characters" });
-                    w.touch();
+                let tip = if live { "Players can make new characters again; the ones that have played stay locked" } else { "Locks every character in the campaign: from then on players change only their story, photo, hit points and spell slots, and can spend coins and items" };
+                if ui.add(theme::primary(label)).on_hover_text(tip).clicked() {
+                    app.world.write().unwrap().set_game_live(!live);
+                    if !live {
+                        // the DM's notes are what the session starts from
+                        app.campaign.sessions.start_game();
+                        app.campaign.tab = crate::ui::campaign::Tab::Notes;
+                        app.view = crate::app::View::Campaign;
+                    }
                 }
             });
         });
         // under the buttons, so it wraps in a narrow column instead of running beneath them
-        ui.label(theme::muted(if live { "Players can't make new characters now. Give anyone without one a character below." } else { "Players can build a character in their app and upload it; it becomes theirs automatically." }).small());
+        ui.label(theme::muted(if live { "Characters are locked, and players can't make new ones now. Give anyone without one a character below. To unlock one, or give a level, open it on the Characters screen." } else { "Players can build a character in their app and upload it; it becomes theirs automatically." }).small());
     });
 
+    // a rest variant says how long each rest takes
+    let variant = app.world.read().unwrap().rest_variant().cloned();
     ui.horizontal_wrapped(|ui| {
         for (label, long) in [("🌙 Long rest (party)", true), ("☕ Short rest (party)", false)] {
-            if ui.button(label).on_hover_text("Every character: hit points, spell slots and features come back as the rules say").clicked() {
+            let took = variant.as_ref().map(|v| if long { v.long.clone() } else { v.short.clone() }).filter(|t| !t.is_empty());
+            let label = match &took { Some(t) => format!("{label} · {t}"), None => label.to_string() };
+            let tip = match &variant { Some(v) => format!("Every character: hit points, spell slots and features come back as the rules say. {} ({}): {}", v.name, v.page, v.note), None => "Every character: hit points, spell slots and features come back as the rules say".to_string() };
+            if ui.button(label).on_hover_text(tip).clicked() {
                 let mut w = app.world.write().unwrap();
                 let ids: Vec<String> = w.campaign.characters.iter().map(|c| c.id.clone()).collect();
                 // the dead (and, for a long rest, anyone at 0 HP) don't rest
                 let skipped: Vec<String> = ids.iter().filter_map(|id| w.rest(id, long).err()).collect();
+                // a long rest of days: the calendar moves on
+                let days = if long { w.rest_days() } else { 0 };
                 drop(w);
                 if !skipped.is_empty() {
                     app.set_status(skipped.join(" "), true);
+                } else if days > 0 {
+                    app.set_status(format!("The party rested {days} days"), false);
                 }
             }
         }
@@ -621,6 +634,38 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
                 app.view = View::Characters;
             }
             add_character(app, ui);
+
+            // NPCs travelling with the party, with the loyalty only the DM sees
+            // (name, score, band and whether it warns)
+            type Travelling = (String, String, Option<(String, bool)>);
+            let travelling: Vec<Travelling> = {
+                let w = app.world.read().unwrap();
+                let names = |id: &str| w.setting.as_ref().and_then(|s| s.entity(id)).map(|e| e.name.clone()).unwrap_or_else(|| id.to_string());
+                if w.campaign.settings.loyalty {
+                    w.campaign.loyalty.keys().filter_map(|id| w.loyalty_of(id).map(|(s, m, b)| (names(id), format!("{s} / {m}"), b.map(|b| (b.name.clone(), b.warn))))).collect()
+                } else {
+                    Vec::new()
+                }
+            };
+            if !travelling.is_empty() {
+                section(ui, "Travelling with the party");
+                ui.label(theme::muted("🔒 Loyalty: only you see it. Change it on their card in the Setting.").small());
+                for (name, score, band) in travelling {
+                    ui.horizontal(|ui| {
+                        ui.label(egui::RichText::new(name).strong());
+                        ui.label(score);
+                        match band {
+                            Some((b, true)) => {
+                                ui.colored_label(theme::ORANGE, b);
+                            }
+                            Some((b, false)) => {
+                                ui.label(theme::muted(b));
+                            }
+                            None => {}
+                        }
+                    });
+                }
+            }
 
             section(ui, "Recent log");
             let log: Vec<String> = {

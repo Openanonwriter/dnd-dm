@@ -100,8 +100,7 @@ fn outfit(t: &TokenView) -> (Color32, Color32) {
 /// the corners are left off), tinted.
 fn picture_circle(p: &Painter, tex: egui::TextureId, c: Pos2, r: f32, tint: Color32) {
     let mut mesh = egui::Mesh::with_texture(tex);
-    mesh.colored_vertex(c, tint);
-    mesh.vertices[0].uv = egui::pos2(0.5, 0.5);
+    mesh.vertices.push(egui::epaint::Vertex { pos: c, uv: egui::pos2(0.5, 0.5), color: tint });
     let n = 48u32;
     for i in 0..=n {
         let a = i as f32 / n as f32 * std::f32::consts::TAU;
@@ -128,12 +127,50 @@ fn picture_turned(p: &Painter, tex: egui::TextureId, c: Pos2, side: f32, angle: 
     p.add(Shape::mesh(mesh));
 }
 
+/// A piece of a picture (`uv`) laid on four corners on the screen: top left,
+/// top right, bottom right, bottom left.
+fn quad(p: &Painter, tex: egui::TextureId, uv: Rect, corners: [Pos2; 4], tint: Color32) {
+    let mut mesh = egui::Mesh::with_texture(tex);
+    for (pos, uv) in corners.into_iter().zip([uv.left_top(), uv.right_top(), uv.right_bottom(), uv.left_bottom()]) {
+        mesh.vertices.push(egui::epaint::Vertex { pos, uv, color: tint });
+    }
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    p.add(Shape::mesh(mesh));
+}
+
+/// A painted model standing with its base's middle on `c`, the base `r`
+/// round: the facing picture nearest `facing`. One that is down lies on its
+/// side across its square.
+#[allow(clippy::too_many_arguments)]
+fn miniature(p: &Painter, tex: egui::TextureId, c: Pos2, r: f32, facing: f32, lift: f32, lying: bool, tint: Color32) {
+    use crate::model3d::{facing_index, BASE, FEET};
+    use dnd_core::paint::FACINGS_ACROSS;
+    let n = FACINGS_ACROSS as f32;
+    let i = facing_index(facing);
+    let uv = Rect::from_min_size(egui::pos2((i % FACINGS_ACROSS) as f32 / n, (i / FACINGS_ACROSS) as f32 / n), Vec2::splat(1.0 / n));
+    // the picture is wider than the base by this much
+    let side = 2.0 * r / BASE * if lying { 0.62 } else { 1.0 };
+    // corners from the feet, before it is laid down
+    let at = [vec2(-0.5, -FEET), vec2(0.5, -FEET), vec2(0.5, 1.0 - FEET), vec2(-0.5, 1.0 - FEET)].map(|v| v * side);
+    let corners = if lying {
+        // feet at the left of the square, head to the right
+        let feet = c + vec2(-side * FEET * 0.5, 0.0);
+        at.map(|v| feet + vec2(-v.y, v.x))
+    } else {
+        at.map(|v| c + v + vec2(0.0, -lift))
+    };
+    quad(p, tex, uv, corners, tint);
+}
+
 /// Which way a top-down picture faces before it is turned: down the map,
 /// toward whoever looks at it, as top-down token art is drawn.
 const PICTURE_FACING: f32 = std::f32::consts::FRAC_PI_2;
 
 #[allow(clippy::too_many_arguments)]
-fn draw_one(p: &Painter, c: Pos2, s: f32, t: &TokenView, pic: Option<egui::TextureId>, facing: f32, walking: bool, time: f64, selected: bool, held: bool) {
+fn draw_one(p: &Painter, c: Pos2, s: f32, t: &TokenView, pic: Option<egui::TextureId>, model: Option<egui::TextureId>, facing: f32, walking: bool, time: f64, selected: bool, held: bool) {
+    // a model stands where a picture would be: the same size of base
+    let pic = model.or(pic);
     let seed = key_of(&t.id);
     let wob = hash01(seed as i32, (seed >> 32) as i32, 3) * std::f32::consts::TAU;
     // a picture doesn't breathe: it is a printed token, not a figure
@@ -164,7 +201,12 @@ fn draw_one(p: &Painter, c: Pos2, s: f32, t: &TokenView, pic: Option<egui::Textu
     p.add(Shape::convex_polygon(ellipse(c + vec2(r * lift, r * (lift + 0.06)), r, r * 0.92, 0.0), alpha(Color32::BLACK, 0.4 * fade), Stroke::NONE));
     if let Some(tex) = pic {
         let edge = Stroke::new((s * 0.04).max(1.5), dim(team));
-        if t.top_down {
+        if model.is_some() {
+            // a miniature on a base of its side's colour, the figure itself
+            // after the rings round the base, so they don't cross it
+            p.circle_filled(c, r * 0.92, alpha(shade(team, 0.42), 0.55 * fade));
+            p.circle_stroke(c, r * 0.92, edge);
+        } else if t.top_down {
             // a miniature on a thin base of its side's colour, turned the way it goes
             p.circle_filled(c, r * 0.92, alpha(shade(team, 0.42), 0.55 * fade));
             p.circle_stroke(c, r * 0.92, edge);
@@ -229,6 +271,10 @@ fn draw_one(p: &Painter, c: Pos2, s: f32, t: &TokenView, pic: Option<egui::Textu
     if selected {
         p.circle_stroke(c, r + s * 0.13, Stroke::new(2.0_f32, Color32::WHITE));
     }
+    if let Some(tex) = model {
+        let tint = if dead { dim(Color32::from_gray(200)) } else { dim(Color32::WHITE) };
+        miniature(p, tex, c, r * 0.92, facing, r * if held { 0.25 } else { 0.08 * step.abs() }, t.down || dead, tint);
+    }
     if t.down || dead {
         let x = Stroke::new((s * if dead { 0.12 } else { 0.08 }).max(2.0), if dead { Color32::from_rgb(150, 20, 20) } else { Color32::from_rgb(220, 50, 50) });
         p.line_segment([c + vec2(-r, -r) * 0.6, c + vec2(r, r) * 0.6], x);
@@ -276,9 +322,10 @@ fn draw_one(p: &Painter, c: Pos2, s: f32, t: &TokenView, pic: Option<egui::Textu
 
 pub fn draw_all(p: &Painter, rect: Rect, cam: &Camera, view: &MapView, anim: &mut Anim, time: f64, opts: &DrawOpts) {
     anim.tokens.retain(|id, _| view.tokens.iter().any(|t| &t.id == id));
-    // the ones standing still first, so a walking figure passes over them
+    // from the back of the map to the front, so a miniature nearer the eye
+    // stands in front of one behind it
     let mut order: Vec<&TokenView> = view.tokens.iter().collect();
-    order.sort_by_key(|t| (t.kind == "pc", t.y));
+    order.sort_by_key(|t| (t.y + t.size as i32, t.kind == "pc"));
     for t in order {
         let target = (t.x as f32, t.y as f32);
         let facing0 = if t.kind == "pc" { -std::f32::consts::FRAC_PI_2 } else { std::f32::consts::FRAC_PI_2 };
@@ -302,6 +349,7 @@ pub fn draw_all(p: &Painter, rect: Rect, cam: &Camera, view: &MapView, anim: &mu
         }
         let _: Vec2 = c.to_vec2();
         let pic = if t.picture.is_empty() { None } else { opts.token_pictures.and_then(|m| m.get(&t.picture)).copied() };
-        draw_one(p, c, cam.zoom, t, pic, a.facing, a.moving(time), time, opts.selected == Some(t.id.as_str()), held.is_some());
+        let model = if t.model.is_empty() { None } else { opts.token_models.and_then(|m| m.get(&t.model)).copied() };
+        draw_one(p, c, cam.zoom, t, pic, model, a.facing, a.moving(time), time, opts.selected == Some(t.id.as_str()), held.is_some());
     }
 }

@@ -27,7 +27,7 @@ tables or an entry without a usable description fails `cargo test`.
 | job | what it runs | locally |
 |-----|--------------|---------|
 | Linux, Linux ARM64, Windows, macOS | build everything (apps, server, examples, tests), then every test | `cargo build --locked --workspace --all-targets && cargo test --locked --workspace` |
-| Minimum Rust | `cargo check` with the `rust-version` in `Cargo.toml` (1.88) | `cargo +1.88 check --locked --workspace --all-targets` |
+| Minimum Rust | `cargo check` with the `rust-version` in `Cargo.toml` (1.94) | `cargo +1.94 check --locked --workspace --all-targets` |
 | Lints | clippy, failing on its error-level lints and on `future_incompatible` (code a future Rust will refuse); rustdoc with warnings as errors | `cargo clippy --workspace --all-targets -- -D future_incompatible` and `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps` |
 | Android APK | `./build-android.sh --release` (NDK and platform versions read from `build.gradle.kts`) | the same |
 | Android Gradle | cargo-ndk + Gradle 8.7, the way `build-android.ps1` builds on Windows | `.\build-android.ps1` |
@@ -98,21 +98,33 @@ DM app (`target/release/dnd-dm.exe`):
 |----------|--------|
 | `DND_DM_SHOT=<file.bmp>` | save a picture after ~45 frames, then exit; never saves the campaign; doesn't start the server |
 | `DND_DM_CAMPAIGN=<dir>` | open that campaign folder (and save back to it) |
-| `DND_DM_VIEW=dashboard\|content\|characters\|encounter\|map\|setting\|campaign\|tarot\|soundboard` | which tab |
+| `DND_DM_VIEW=dashboard\|content\|characters\|creatures\|encounter\|map\|setting\|campaign\|tarot\|soundboard\|draw` | which tab |
 | `DND_DM_ADD_SETTING=1` | open the Add setting window |
 | `DND_DM_SETTING_TAB=overview\|calendar\|files\|timeline\|graph\|maps\|content` | which tab of the Setting screen (with `DND_DM_SELECT`, the entry or map open) |
-| `DND_DM_CAMPAIGN_TAB=game\|notes\|sheets` | which tab of the Campaign screen |
-| `DND_DM_CONTENT_KIND=<folder>` | on the Content tab, the kind shown (`creatures`, `items`...; `tokens` for the Tokens tab); with `DND_DM_SELECT`, the entry open |
+| `DND_DM_CAMPAIGN_TAB=game\|notes\|timeline\|files\|sheets` | which tab of the Campaign screen |
+| `DND_DM_TIMELINE=line` | the timeline drawn as a line |
+| `DND_DM_CONTENT_KIND=<folder>` | on the Content tab, the kind shown (`spells`, `items`...; `tokens` for the Tokens tab); with `DND_DM_SELECT`, the entry open (on the Creatures screen too) |
+| `DND_DM_ENCOUNTER_TAB=future` | the Future tab of the Encounters screen |
 | `DND_DM_DROP=<file>;<file>` | with `DND_DM_SHOT`: these files are dropped on the window once, as if dragged there (they are really copied) |
 | `DND_DM_PLAY=<name>` | with `DND_DM_DROP`: the frame after the drop, play the track or soundboard pad of that name (it is heard) |
+| `DND_DM_TOKEN_SAVE=1` | with `DND_DM_DROP` on the Tokens tab: each photo is saved as a circle token as it opens (really saved) |
 | `DND_DM_DROP_CHOICE=new\|under` | with `DND_DM_DROP` on the Map tab: answers the dropped picture's question (a new map, or under the map open) |
 | `DND_DM_TAROT_TAB=deck\|encounters\|fate` | which tab of the Tarot screen (`fate`: Fateweaving) |
 | `DND_DM_EXTRA_PICK=<n>` | an extra open on the Content screen shows its nth entry (from 0) as come up |
 | `DND_DM_SELECT=<id>` | the selected character (Characters tab) or combatant (Encounter tab) |
-| `DND_DM_CHAR_TAB=build\|sheet\|inventory\|spells\|modifiers\|notes` | which character sub-tab |
+| `DND_DM_MESSAGES=all\|<character id>` | starts with the ✉ Messages window open: every whisper, or that character's conversation |
+| `DND_DM_CAST=<spell id>` | on the Map tab: the selected combatant aims that spell |
+| `DND_DM_SHOT_SPELL=<seconds>` | with `DND_DM_CAST`: cast it, and take the picture that long into its animation |
+| `DND_DM_CHAR_TAB=build\|sheet\|inventory\|spells\|modifiers\|notes\|player_notes\|model` | which character sub-tab |
+| `DND_DM_DRAW_TOOL=move\|stamp\|scatter\|pen\|area\|name` | the tool in hand on Draw maps (`DND_DM_SELECT` names the drawing) |
+| `DND_DM_DRAW_SEND=setting\|map\|file` | the drawing is sent there, and the picture shows where it went |
+| `DND_DM_PAINT=1` | the 3D model on the screen is open for painting |
 | `DND_DM_SHOT_SIZE=1366x768` | window size in points |
 | `DND_DM_SHOT_ZOOM=1.5` | mimic Windows display scaling (125 % = 1.25, 150 % = 1.5) |
 | `DND_DM_SHOT_POINTER=900,500` | keep the mouse pointer there (points), so hover-only things such as the scroll bars are in the picture |
+| `DND_DM_SHOT_CLICK=1` | with `DND_DM_SHOT_POINTER`: click there once, part way through the run |
+| `DND_DM_SHOT_DRAG=150,-40` | with `DND_DM_SHOT_POINTER`: press there and drag by that much (points) |
+| `DND_DM_SHOT_SCROLL=200` | with `DND_DM_SHOT_POINTER`: turn the wheel there (points; below 0 scrolls down) |
 
 Player demo (`target/release/examples/demo.exe`, a wizard and a fighter in a
 cellar with two goblins, server on 127.0.0.1 only):
@@ -122,10 +134,23 @@ cellar with two goblins, server on 127.0.0.1 only):
 | `DND_PLAYER_SHOT=<file.bmp>` | save a picture and exit |
 | `DND_PLAYER_TAB=stats\|combat\|spells\|items\|persona\|notes\|map\|dice` | which tab |
 | `DND_PLAYER_CREATE="species,class,background"` | open the character builder with those picks |
+| `DND_PLAYER_FIND=<text>` | that text is typed already in the builder's *Type to find* boxes |
 | `DND_PLAYER_SCROLL=<points>` | start the builder or the sheet scrolled down |
 | `DND_PLAYER_DEMO_FATE=<folder>` | give Thia a Thread of Fate from a book's `fateweaving/` folder (demo only) |
-| `DND_PLAYER_DEMO_PACK=<folder>` | add a book's extras and tokens to the demo game (a `tokens/circle/C_Goblin_Small.png` gives its goblins a picture) |
+| `DND_PLAYER_DEMO_PACK=<folder>` | add a book's extras, spells and tokens to the demo game (a `tokens/circle/C_Goblin_Small.png` gives its goblins a picture) |
+| `DND_PLAYER_DEMO_MODELS=<folder>` | Thia and the goblins stand on the map as painted models: `models/thia.stl` and `creatures/goblin.toml` with its model in that folder (demo only) |
 | `DND_PLAYER_DEMO_HEIGHT=<points>` | the demo window's height |
+| `DND_PLAYER_DEMO_CAST=<spell id>` | Thia casts that spell every 3 seconds (demo only) |
+| `DND_PLAYER_SHOT_SPELL=<seconds>` | take the picture that long into the first spell's animation |
+| `DND_PLAYER_DEMO_LEVEL=<level>` | Thia is locked at that level and the DM gives her the next (demo only) |
+| `DND_PLAYER_DEMO_DOWN=1` | Thia is at 0 hit points and the DM hides death saves (demo only) |
+| `DND_PLAYER_DEMO_LETTER=scene\|offer` | the DM sent Thia a death scene, or a second chance (demo only) |
+| `DND_PLAYER_SCREEN=edit\|level` | open *Edit*, or the level-up screen |
+| `DND_PLAYER_DEMO_NOTES=1\|new` | Thia has notes, and entries the DM shared (`new`: she isn't told of them yet) (demo only) |
+| `DND_PLAYER_DEMO_ASK=save:dex` | the DM asks Thia for that roll (demo only) |
+| `DND_PLAYER_DEMO_MESSAGES=1\|whisper` | Thia's player and the DM have written and Borin whispered; `whisper`: Thia whispers to Borin and is asked to roll (demo only) |
+| `DND_PLAYER_NOTE=timeline\|line\|web\|<name>` | on the Notes tab: that page, or the entry of that name |
+| `DND_PLAYER_AIM=<spell id>` | on the Map tab: start aiming that spell |
 
 Convert BMP to PNG with PowerShell:
 
@@ -178,10 +203,14 @@ emoji the font does have are used on buttons; check a new one with
 |------|-------|
 | rules engine, sheet maths | `crates/dnd-core/src/sheet.rs` |
 | playing (attacks, spells, rests, death, turns) | `crates/dnd-core/src/play.rs` |
+| where a spell's area lands, who sees it, how long it stays | `crates/dnd-core/src/spellfx.rs` |
+| spell animations, spells that stay, aiming on the map | `crates/dnd-mapview/src/spells.rs`, `lasting.rs`, `aim.rs` |
 | what a character qualifies for | `crates/dnd-core/src/requirements.rs` |
 | player-made characters (upload sanitising, suggestions) | `crates/dnd-core/src/builder.rs` |
 | plain-language glossary for the (i) icons | `crates/dnd-core/src/glossary.rs` |
 | entry summaries for the (i) icons | `crates/dnd-core/src/describe.rs` |
+| text with `[[links]]`, the drawn timeline, the Web Graph (both apps) | `crates/dnd-mapview/src/links.rs`, `timeline.rs`, `web.rs` |
+| rolls asked for, shared files, players' notes | `crates/dnd-core/src/asks.rs`, `journal.rs` |
 | the (i) icon itself | `crates/dnd-mapview/src/help.rs` |
 | DM app screens | `crates/dnd-dm/src/ui/*.rs` |
 | player app screens | `crates/dnd-player/src/ui/*.rs` |
@@ -220,3 +249,17 @@ content keeps its margin. A side panel with a list and something under it
 (the Content tab's "New race" box) puts that part in a bottom
 `TopBottomPanel` first, so the list scrolls instead of pushing it out of a
 short window.
+
+## Trying the speech engine
+
+The tests of the real thing need a model and a sound file, so they only run
+when asked. They print what was heard and how long it took:
+
+```sh
+DND_TEST_WHISPER=speech/base.en DND_TEST_SPEECH=talk.wav \
+  cargo test --release -p dnd-dm -- --ignored a_file_becomes real_speech --nocapture
+```
+
+`real_speech` takes a WAV of 16 000 Hz, one channel and 16 bits, and
+`DND_TEST_NAMES=Thia,Borin` gives it names. `the_model_is_fetched` goes
+online; `microphones_here` lists the microphones and records nothing.

@@ -63,7 +63,7 @@ fn feature(f: &FeatureLine, all: &[FeatureLine]) -> String {
         Some(n) => format!(" <span class=\"sub\">({n} / {})</span>", esc(&recharge.replace('_', " "))),
         None => String::new(),
     };
-    format!("<div class=\"item\"><b>{}</b> <span class=\"sub\">{}</span>{uses}{}</div>", esc(&f.name), esc(&f.source), para(&f.description))
+    format!("<div class=\"item\"><b>{}</b> <span class=\"sub\">{}</span>{uses}{}</div>", esc(&f.name), esc(&f.source), para(f.short()))
 }
 
 /// What a spell costs to cast: "action", "bonus_action", "reaction", or

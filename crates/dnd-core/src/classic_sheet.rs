@@ -619,6 +619,24 @@ mod tests {
     }
 
     #[test]
+    fn the_cheat_sheet_leaves_out_the_races_plain_numbers() {
+        let line = |name: &str, source: &str| crate::sheet::FeatureLine { name: name.into(), source: source.into(), description: format!("[{name} from {source}]"), ..Default::default() };
+        let out = ["Speed", "Swim Speed", "Fleet of Foot", "Size", "Languages", "Extra Language", "Ability Score Increase", "Ability Score Increase (+2): Strength +2"];
+        let kept = ["Flight", "Burst of Speed", "Towering Size", "Fey Ancestry"];
+        let mut s = Sheet { name: "Ada".into(), species: "Fairy".into(), ..Default::default() };
+        s.features = out.iter().chain(&kept).map(|n| line(n, "Fairy")).chain([line("Speed", "Monk")]).collect();
+        let html = classic_sheet_with_cheat_sheet_html(&s, None, None, &Library::new());
+        let cheat = html.split_once("<div class=\"page cheat\">").unwrap().1;
+        for n in out {
+            assert!(!cheat.contains(&format!("[{n} from Fairy]")), "{n} is on the sheet already");
+        }
+        for n in kept {
+            assert!(cheat.contains(&format!("[{n} from Fairy]")), "{n} is something to remember");
+        }
+        assert!(cheat.contains("[Speed from Monk]"), "only the race's own lines");
+    }
+
+    #[test]
     fn the_cheat_sheet_lists_features_in_level_order_then_spells() {
         let mut lib = Library::new();
         lib.spells.insert("bless".into(), crate::model::Spell { id: "bless".into(), name: "Bless".into(), level: 1, ..Default::default() });

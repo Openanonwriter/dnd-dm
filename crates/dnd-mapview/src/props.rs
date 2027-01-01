@@ -215,10 +215,35 @@ pub fn draw(p: &Painter, c: Pos2, s: f32, prop: &Prop, time: f64, dm: bool) {
             }
             p.circle_filled(c, s * 0.14, Color32::from_rgb(214, 170, 255));
         }
+        "web" => {
+            let silk = alpha(Color32::from_rgb(236, 236, 240), 0.75);
+            for i in 0..8 {
+                let a = i as f32 * 0.785 + v(1) * 0.4;
+                line(vec2(0.0, 0.0), vec2(a.cos(), a.sin()) * 0.48, 0.015, silk);
+            }
+            for r in [0.14, 0.26, 0.38] {
+                let ring: Vec<Pos2> = (0..=8).map(|i| c + vec2((i as f32 * 0.785).cos(), (i as f32 * 0.785).sin()) * s * r).collect();
+                p.add(Shape::line(ring, Stroke::new((s * 0.012).max(1.0), silk)));
+            }
+        }
+        "slime" | "mold" => {
+            let col = if prop.kind == "slime" { Color32::from_rgb(110, 200, 60) } else { Color32::from_rgb(196, 168, 70) };
+            for i in 0..6 {
+                let a = i as f32 * 1.05 + v(2) * 3.0;
+                let r = s * (0.1 + 0.08 * v(20 + i));
+                p.circle_filled(c + vec2(a.cos(), a.sin()) * s * 0.22 * v(30 + i), r, alpha(col, 0.75));
+            }
+            p.circle_filled(c, s * 0.16, alpha(shade(col, 0.8), 0.85));
+        }
         other => {
             p.circle_filled(c, s * 0.26, Color32::from_rgb(70, 60, 80));
             p.text(c, egui::Align2::CENTER_CENTER, other.chars().take(2).collect::<String>(), egui::FontId::proportional((s * 0.3).max(8.0)), Color32::WHITE);
         }
+    }
+    if prop.spent {
+        // disarmed or used up: a grey cross
+        line(vec2(-0.3, -0.3), vec2(0.3, 0.3), 0.05, alpha(Color32::from_rgb(150, 150, 150), 0.9));
+        line(vec2(-0.3, 0.3), vec2(0.3, -0.3), 0.05, alpha(Color32::from_rgb(150, 150, 150), 0.9));
     }
     if dm && prop.hidden {
         let ring: Vec<Pos2> = (0..=16).map(|i| c + vec2((i as f32 * std::f32::consts::FRAC_PI_8).cos(), (i as f32 * std::f32::consts::FRAC_PI_8).sin()) * s * 0.46).collect();

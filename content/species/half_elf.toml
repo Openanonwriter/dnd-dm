@@ -5,7 +5,8 @@ speed = 30
 darkvision = 60
 languages = ["Common", "Elvish"]
 language_choices = 1
-description = "Walking in two worlds but truly belonging to neither, half-elves combine the best qualities of their elf and human parents."
+description = "Your half-elf character has some qualities in common with elves and some that are unique to half-elves."
+summary = "Walking in two worlds but truly belonging to neither, half-elves combine the best qualities of their elf and human parents."
 
 [[modifiers]]
 target = "ability.cha"
@@ -13,7 +14,8 @@ value = "2"
 
 [[traits]]
 name = "Ability Score Increase"
-description = "Two ability scores of your choice other than Charisma increase by 1."
+description = "Your Charisma score increases by 2, and two other ability scores of your choice increase by 1."
+summary = "Two ability scores of your choice other than Charisma increase by 1."
 options = "ability_plus_one"
 choose = "2"
 

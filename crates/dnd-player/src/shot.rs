@@ -7,18 +7,25 @@
 pub struct Shot {
     path: Option<String>,
     frames: u32,
+    asked: bool,
 }
 
 impl Shot {
     pub fn from_env() -> Self {
-        Self { path: std::env::var("DND_PLAYER_SHOT").ok().filter(|p| !p.is_empty()), frames: 0 }
+        Self { path: std::env::var("DND_PLAYER_SHOT").ok().filter(|p| !p.is_empty()), frames: 0, asked: false }
     }
 
-    pub fn tick(&mut self, ctx: &egui::Context) {
+    pub fn tick(&mut self, ctx: &egui::Context, spell_age: Option<f32>) {
         let Some(path) = self.path.clone() else { return };
         self.frames += 1;
         ctx.request_repaint();
-        if self.frames == 150 {
+        // `DND_PLAYER_SHOT_SPELL=0.6`: that long into the first spell on the map
+        let now = match std::env::var("DND_PLAYER_SHOT_SPELL").ok().and_then(|v| v.parse::<f32>().ok()) {
+            Some(at) => !self.asked && spell_age.is_some_and(|a| a >= at),
+            None => self.frames == 150,
+        };
+        if now {
+            self.asked = true;
             ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::default()));
         }
         let image = ctx.input(|i| {

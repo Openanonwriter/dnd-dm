@@ -1,23 +1,31 @@
 id = "champion"
 name = "Champion"
 class = "fighter"
-description = "The archetypal Champion focuses on raw physical power honed to deadly perfection."
+description = "The archetypal Champion focuses on the development of raw physical power honed to deadly perfection. Those who model themselves on this archetype combine rigorous training with physical excellence to deal devastating blows."
+summary = "The archetypal Champion focuses on raw physical power honed to deadly perfection."
 
 [[features]]
 name = "Improved Critical"
 action = "passive"
 level = 3
-description = "Your weapon attacks score a critical hit on a roll of 19 or 20."
+description = "Beginning when you choose this archetype at 3rd level, your weapon attacks score a critical hit on a roll of 19 or 20."
+summary = "Your weapon attacks score a critical hit on a roll of 19 or 20."
+modifiers = [{ target = "crit.range", op = "min", value = "19" }]
 
 [[features]]
 name = "Remarkable Athlete"
 level = 7
-description = "Add half your proficiency bonus (rounded up) to any Strength, Dexterity or Constitution check that doesn't already use your proficiency bonus. Your running long jump grows by a number of feet equal to your Strength modifier."
+description = '''
+Starting at 7th level, you can add half your proficiency bonus (round up) to any Strength, Dexterity, or Constitution check you make that doesn't already use your proficiency bonus.
+
+In addition, when you make a running long jump, the distance you can cover increases by a number of feet equal to your Strength modifier.'''
+summary = "Add half your proficiency bonus (rounded up) to any Strength, Dexterity or Constitution check that doesn't already use your proficiency bonus. Your running long jump grows by a number of feet equal to your Strength modifier."
 
 [[features]]
 name = "Additional Fighting Style"
 level = 10
-description = "Choose a second option from the Fighting Style class feature."
+description = "At 10th level, you can choose a second option from the Fighting Style class feature."
+summary = "Choose a second option from the Fighting Style class feature."
 options = "fighting_style"
 choose = "1"
 
@@ -25,10 +33,13 @@ choose = "1"
 name = "Superior Critical"
 action = "passive"
 level = 15
-description = "Your weapon attacks score a critical hit on a roll of 18–20."
+description = "Starting at 15th level, your weapon attacks score a critical hit on a roll of 18-20."
+summary = "Your weapon attacks score a critical hit on a roll of 18–20."
+modifiers = [{ target = "crit.range", op = "min", value = "18" }]
 
 [[features]]
 name = "Survivor"
 action = "passive"
 level = 18
-description = "At the start of each of your turns, regain 5 + Constitution modifier hit points if you have no more than half your hit points left. Not if you have 0 hit points."
+description = "At 18th level, you attain the pinnacle of resilience in battle. At the start of each of your turns, you regain hit points equal to 5 + your Constitution modifier if you have no more than half of your hit points left. You don't gain this benefit if you have 0 hit points."
+summary = "At the start of each of your turns, regain 5 + Constitution modifier hit points if you have no more than half your hit points left. Not if you have 0 hit points."

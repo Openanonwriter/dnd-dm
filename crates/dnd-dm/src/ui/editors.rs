@@ -9,7 +9,7 @@ use eframe::egui;
 use std::collections::BTreeMap;
 
 pub const SIZES: [&str; 6] = ["Tiny", "Small", "Medium", "Large", "Huge", "Gargantuan"];
-pub const ITEM_KINDS: [&str; 8] = ["weapon", "armor", "shield", "gear", "consumable", "wondrous", "tool", "ammunition"];
+pub const ITEM_KINDS: [&str; 12] = ["weapon", "armor", "shield", "gear", "consumable", "wondrous", "tool", "ammunition", "mount", "vehicle", "service", "trade"];
 pub const RARITIES: [&str; 7] = ["", "common", "uncommon", "rare", "very rare", "legendary", "artifact"];
 pub const SCHOOLS: [&str; 8] = ["abjuration", "conjuration", "divination", "enchantment", "evocation", "illusion", "necromancy", "transmutation"];
 pub const WEAPON_PROPS: [&str; 10] = ["finesse", "light", "heavy", "two_handed", "thrown", "reach", "ammunition", "loading", "versatile", "special"];
@@ -134,7 +134,8 @@ pub fn abilities(ui: &mut egui::Ui, ab: &mut Abilities) {
     row(ui, "Abilities", |ui| {
         for k in ABILITY_KEYS {
             ui.label(theme::muted(k.to_uppercase()));
-            ui.add(egui::DragValue::new(ab.get_mut(k).unwrap()).range(1..=30));
+            // 0 for an object (a ship, a siege weapon): it has none
+            ui.add(egui::DragValue::new(ab.get_mut(k).unwrap()).range(0..=30));
         }
     });
 }
@@ -239,6 +240,42 @@ pub fn attack(ui: &mut egui::Ui, a: &mut Attack) {
     });
 }
 
+/// What a feature says and what it does in play.
+fn feature_play(ui: &mut egui::Ui, salt: impl std::hash::Hash + Copy, f: &mut Feature, with_attack: bool) {
+    ui.add(egui::TextEdit::multiline(&mut f.description).desired_rows(2).desired_width(f32::INFINITY).hint_text("What it does"));
+    if !with_attack {
+        ui.horizontal(|ui| {
+            ui.label(theme::muted("Choice: options tag"));
+            ui.add(crate::ui::theme::line_edit(&mut f.options).desired_width(170.0).hint_text("e.g. fighting_style"))
+                .on_hover_text("The character picks from the feats carrying this tag (and the tag `option`). Leave empty for no choice.");
+            ui.label(theme::muted("how many"));
+            ui.add(crate::ui::theme::line_edit(&mut f.choose).desired_width(120.0).hint_text("1 (formula)"));
+            ui.label(theme::muted("only if already"));
+            ui.add(crate::ui::theme::line_edit(&mut f.if_already).desired_width(120.0).hint_text("e.g. save.wis"))
+                .on_hover_text("A proficiency this feature gives (skill.persuasion, save.wis). The choice is only offered to a character who already has it from something else.");
+        });
+        list_edit(ui, "Granted spells (ids; always prepared, unlock as the spell level becomes castable)", &mut f.spells);
+        ui.horizontal(|ui| {
+            ui.label(theme::muted("In a fight"));
+            fight_cost(ui, (salt, "action"), &mut f.action);
+        });
+    }
+    works_like(ui, (salt, "like"), &mut f.works_like, &mut f.works_like_with);
+    what_it_does(ui, (salt, "does"), &mut f.effect, &mut f.uses_from, &f.description);
+}
+
+/// How often a feature can be used.
+fn feature_uses(ui: &mut egui::Ui, salt: impl std::hash::Hash + Copy, f: &mut Feature) {
+    ui.label(theme::muted("Uses"));
+    ui.add(crate::ui::theme::line_edit(&mut f.uses).desired_width(90.0).hint_text("formula"));
+    ui.label(theme::muted("Recharge"));
+    egui::ComboBox::from_id_salt(("rech", salt)).selected_text(if f.recharge.is_empty() { "—" } else { f.recharge.as_str() }).width(110.0).show_ui(ui, |ui| {
+        for r in ["", "short_rest", "long_rest", "dawn", "recharge 5-6", "recharge 6"] {
+            ui.selectable_value(&mut f.recharge, r.to_string(), if r.is_empty() { "—" } else { r });
+        }
+    });
+}
+
 /// Editable list of features (traits / class features / creature actions).
 pub fn features(ui: &mut egui::Ui, label: &str, list: &mut Vec<Feature>, level_label: Option<&str>, with_attack: bool) {
     section(ui, label);
@@ -257,14 +294,7 @@ pub fn features(ui: &mut egui::Ui, label: &str, list: &mut Vec<Feature>, level_l
                         ui.label(theme::muted(l));
                         ui.add(egui::DragValue::new(&mut f.level).range(1..=20));
                     }
-                    ui.label(theme::muted("Uses"));
-                    ui.add(crate::ui::theme::line_edit(&mut f.uses).desired_width(90.0).hint_text("formula"));
-                    ui.label(theme::muted("Recharge"));
-                    egui::ComboBox::from_id_salt(("rech", label, i)).selected_text(if f.recharge.is_empty() { "—" } else { f.recharge.as_str() }).width(110.0).show_ui(ui, |ui| {
-                        for r in ["", "short_rest", "long_rest", "dawn", "recharge 5-6", "recharge 6"] {
-                            ui.selectable_value(&mut f.recharge, r.to_string(), if r.is_empty() { "—" } else { r });
-                        }
-                    });
+                    feature_uses(ui, (label, i), f);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui.button("✖ remove").clicked() {
                             remove = Some(i);
@@ -277,21 +307,7 @@ pub fn features(ui: &mut egui::Ui, label: &str, list: &mut Vec<Feature>, level_l
                         }
                     });
                 });
-                ui.add(egui::TextEdit::multiline(&mut f.description).desired_rows(2).desired_width(f32::INFINITY).hint_text("What it does"));
-                if !with_attack {
-                    ui.horizontal(|ui| {
-                        ui.label(theme::muted("Choice: options tag"));
-                        ui.add(crate::ui::theme::line_edit(&mut f.options).desired_width(170.0).hint_text("e.g. fighting_style"))
-                            .on_hover_text("The character picks from the feats carrying this tag (and the tag `option`). Leave empty for no choice.");
-                        ui.label(theme::muted("how many"));
-                        ui.add(crate::ui::theme::line_edit(&mut f.choose).desired_width(120.0).hint_text("1 (formula)"));
-                    });
-                    list_edit(ui, "Granted spells (ids; always prepared, unlock as the spell level becomes castable)", &mut f.spells);
-                    ui.horizontal(|ui| {
-                        ui.label(theme::muted("In a fight"));
-                        fight_cost(ui, (label, i, "action"), &mut f.action);
-                    });
-                }
+                feature_play(ui, (label, i), f, with_attack);
                 if with_attack {
                     let mut has = f.attack.is_some();
                     if ui.checkbox(&mut has, "Attack roll").changed() {
@@ -462,8 +478,16 @@ pub fn background(ui: &mut egui::Ui, b: &mut Background, lib: &Library) {
         b.feature = if has { Some(Feature { level: 1, ..Default::default() }) } else { None };
     }
     if let Some(f) = b.feature.as_mut() {
-        text_w(ui, "Feature name", &mut f.name, 300.0);
-        multiline(ui, "Feature text", &mut f.description, 3);
+        theme::card().show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(theme::muted("Name"));
+                ui.add(theme::line_edit(&mut f.name).desired_width(220.0));
+                feature_uses(ui, "bg_feature", f);
+            });
+            feature_play(ui, "bg_feature", f, false);
+            ui.label(theme::muted("Modifiers").small());
+            modifiers(ui, &mut f.modifiers);
+        });
     }
     section(ui, "Modifiers");
     modifiers(ui, &mut b.modifiers);
@@ -478,10 +502,16 @@ pub fn item(ui: &mut egui::Ui, it: &mut Item, lib: &Library) {
         ui.add(egui::DragValue::new(&mut it.weight).speed(0.5).range(0.0..=5000.0));
     });
     choice(ui, "Rarity", &mut it.rarity, &RARITIES);
+    power(ui, it, lib);
     row(ui, "", |ui| {
         ui.checkbox(&mut it.requires_attunement, "Requires attunement");
+        ui.checkbox(&mut it.cursed, "Cursed").on_hover_text("Whoever attunes to it is cursed: they can't end the attunement or let it go until the curse is removed. A \"Curse.\" paragraph in the description does the same.");
         hidden_box(ui, &mut it.hidden);
     });
+    if it.requires_attunement {
+        text_w(ui, "Attunement by", &mut it.attunement_by, 220.0);
+    }
+    attunement_questions(ui, it, lib);
     chips(ui, "Tags", &mut it.tags, &[]);
     multiline(ui, "Description", &mut it.description, 3);
 
@@ -565,6 +595,9 @@ pub fn item(ui: &mut egui::Ui, it: &mut Item, lib: &Library) {
 
     section(ui, "Modifiers while equipped");
     modifiers(ui, &mut it.modifiers);
+    if !it.rarity.is_empty() || !it.base.is_empty() {
+        change_it(ui, it, lib);
+    }
 }
 
 pub fn feat(ui: &mut egui::Ui, f: &mut Feat) {
@@ -579,6 +612,7 @@ pub fn feat(ui: &mut egui::Ui, f: &mut Feat) {
     multiline(ui, "Description", &mut f.description, 4);
     list_edit(ui, "Granted spells (ids)", &mut f.spells);
     row(ui, "In a fight", |ui| fight_cost(ui, "feat_action", &mut f.action));
+    works_like(ui, "feat_like", &mut f.works_like, &mut f.works_like_with);
     section(ui, "Modifiers");
     modifiers(ui, &mut f.modifiers);
 }
@@ -637,20 +671,31 @@ pub fn spell(ui: &mut egui::Ui, s: &mut Spell, lib: &Library) {
     let classes: Vec<&str> = lib.classes.keys().map(|k| k.as_str()).collect();
     chips(ui, "Classes", &mut s.classes, &classes);
     section(ui, "Effect");
-    row(ui, "Damage / healing", |ui| {
+    row(ui, "Damage", |ui| {
         ui.add(crate::ui::theme::line_edit(&mut s.damage).desired_width(120.0).hint_text("8d6"));
         egui::ComboBox::from_id_salt("sp_dmgtype").selected_text(if s.damage_type.is_empty() { "type" } else { s.damage_type.as_str() }).width(120.0).show_ui(ui, |ui| {
             ui.selectable_value(&mut s.damage_type, String::new(), "—");
-            ui.selectable_value(&mut s.damage_type, "healing".to_string(), "healing");
             for t in &lib.rules.damage_types {
                 ui.selectable_value(&mut s.damage_type, t.clone(), t);
             }
         });
+        ui.label(theme::muted("each slot above"));
+        ui.add(theme::line_edit(&mut s.upcast).desired_width(80.0).hint_text("none")).on_hover_text("Damage or healing added for each slot level above the spell's own, such as 1d6");
+    });
+    row(ui, "Healing", |ui| {
+        ui.add(theme::line_edit(&mut s.heal).desired_width(120.0).hint_text("none")).on_hover_text("Such as 1d8 + mod; mod is the caster's spellcasting modifier");
+        ui.label(theme::muted("temporary HP"));
+        ui.add(theme::line_edit(&mut s.temp_hp).desired_width(120.0).hint_text("none")).on_hover_text("Such as 1d4 + 4; slot is the slot level it is cast with");
+        ui.label(theme::muted("raises the dead with"));
+        ui.add(theme::line_edit(&mut s.revive).desired_width(50.0).hint_text("none")).on_hover_text("Hit points a dead target comes back to life with, such as 1; max for all of them");
     });
     row(ui, "Saving throw", |ui| {
         crate::ui::theme::choice(ui, &mut s.save, String::new(), "none");
         for k in ABILITY_KEYS {
             crate::ui::theme::choice(ui, &mut s.save, k.to_string(), k.to_uppercase());
+        }
+        if !s.save.is_empty() {
+            ui.checkbox(&mut s.save_half, "half damage on a save");
         }
     });
     row(ui, "Area", |ui| {
@@ -668,15 +713,86 @@ pub fn spell(ui: &mut egui::Ui, s: &mut Spell, lib: &Library) {
             if a.shape == "line" {
                 let mut w = a.width.unwrap_or(5);
                 ui.label(theme::muted("width"));
-                if ui.add(egui::DragValue::new(&mut w).range(5..=100).speed(5).suffix(" ft")).changed() {
+                if ui.add(egui::DragValue::new(&mut w).range(1..=100).speed(1).suffix(" ft")).changed() {
                     a.width = Some(w);
                 }
             }
         }
     });
+    row(ui, "Conditions", |ui| {
+        ui.add(theme::line_edit(&mut s.condition).desired_width(200.0).hint_text("none")).on_hover_text("Such as frightened, or prone, poisoned. On a failed save, or on each target when there is no save. They end with the spell.");
+        if !s.save.is_empty() {
+            ui.checkbox(&mut s.repeat_save, "save again each turn").on_hover_text("At the end of each of its turns; a success ends it");
+        }
+        ui.label(theme::muted("weapon hits add"));
+        ui.add(theme::line_edit(&mut s.mark).desired_width(60.0).hint_text("none")).on_hover_text("Dice, such as 1d6, the caster's weapon hits add against the spell's target");
+    });
+    row(ui, "While it lasts", |ui| {
+        ui.vertical(|ui| {
+            ui.label(theme::muted("On its targets, such as ac add 2, or attack.all add 1d4").small());
+            modifiers(ui, &mut s.modifiers);
+        });
+    });
+    row(ui, "Works like", |ui| {
+        let options: Vec<(String, String)> = Spell::LIKE.iter().map(|n| (n.to_string(), n.to_string())).collect();
+        id_combo(ui, "sp_like", &mut s.works_like, &options, "— no other spell —");
+        ui.label(theme::muted("what changes that spell (its invocations) changes this one too").small());
+    });
+    spell_on_the_map(ui, s);
     chips(ui, "Tags", &mut s.tags, &[]);
     multiline(ui, "Description", &mut s.description, 5);
     multiline(ui, "At higher levels", &mut s.higher_levels, 2);
+}
+
+/// How a spell looks when it goes off, whether it stays, and it playing.
+fn spell_on_the_map(ui: &mut egui::Ui, s: &mut Spell) {
+    use dnd_core::spellfx;
+    // what the app picks by itself, to say it in the list
+    let auto = spellfx::look_of(&Spell { animation: String::new(), ..s.clone() });
+    let auto_stays = spellfx::stays(&Spell { stays: None, ..s.clone() });
+    row(ui, "Animation", |ui| {
+        let label = |l: &str| l[..1].to_uppercase() + &l[1..];
+        let known = spellfx::LOOKS.contains(&s.animation.as_str());
+        egui::ComboBox::from_id_salt("sp_look").selected_text(if known { label(&s.animation) } else { format!("Automatic ({auto})") }).width(170.0).height(320.0).show_ui(ui, |ui| {
+            if ui.selectable_label(!known, format!("Automatic ({auto})")).clicked() {
+                s.animation.clear();
+            }
+            let mut looks = spellfx::LOOKS.to_vec();
+            looks.sort_unstable();
+            for l in looks {
+                ui.selectable_value(&mut s.animation, l.to_string(), label(l));
+            }
+        })
+        .response
+        .on_hover_text("How it looks going off on the map. Automatic goes by its damage type, name and school");
+        if spellfx::area_of(s).is_some() {
+            let name = |v: Option<bool>| match v {
+                Some(true) => "Stays on the map".to_string(),
+                Some(false) => "Over at once".to_string(),
+                None => format!("Automatic ({})", if auto_stays { "stays" } else { "over at once" }),
+            };
+            egui::ComboBox::from_id_salt("sp_stays").selected_text(name(s.stays)).width(180.0).show_ui(ui, |ui| {
+                for v in [None, Some(true), Some(false)] {
+                    ui.selectable_value(&mut s.stays, v, name(v));
+                }
+            })
+            .response
+            .on_hover_text("Whether its area stays on the map, like fog or a web, until its caster stops concentrating, its time is up or you end it. Automatic goes by its duration and description");
+        }
+    });
+    row(ui, "", |ui| {
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width().clamp(120.0, 416.0), 224.0), egui::Sense::hover());
+        if ui.is_rect_visible(rect) {
+            let time = ui.input(|i| i.time);
+            dnd_mapview::spells::preview(ui.painter(), rect, s, time);
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(33));
+        }
+    });
+    if !s.picture.is_empty() {
+        row(ui, "", |ui| {
+            ui.label(theme::muted("On the map its picture is used as well.").small());
+        });
+    }
 }
 
 pub fn creature(ui: &mut egui::Ui, c: &mut Creature, lib: &Library) {
@@ -723,6 +839,12 @@ pub fn creature(ui: &mut egui::Ui, c: &mut Creature, lib: &Library) {
     chips(ui, "Immunities", &mut c.damage_immunities, &dt);
     let conds: Vec<&str> = lib.rules.conditions.iter().map(|s| s.as_str()).collect();
     chips(ui, "Condition immunities", &mut c.condition_immunities, &conds);
+    if dnd_core::Creature::THRESHOLD_KINDS.iter().any(|k| c.kind.to_lowercase().contains(k)) {
+        row(ui, "Damage threshold", |ui| {
+            ui.add(egui::DragValue::new(&mut c.threshold).range(0..=200));
+            dnd_mapview::help::text(ui, "For a vehicle, a building or a siege weapon: a hit doing less damage than this does nothing to it.");
+        });
+    }
     chips(ui, "Senses", &mut c.senses, &["darkvision 60 ft.", "darkvision 120 ft.", "blindsight 10 ft.", "tremorsense 60 ft.", "truesight 60 ft."]);
     chips(ui, "Languages", &mut c.languages, &["Common", "Goblin", "Orc", "Giant", "Draconic", "Abyssal", "Infernal", "Undercommon"]);
     let spells: Vec<&str> = lib.spells.keys().map(|k| k.as_str()).collect();
@@ -734,6 +856,7 @@ pub fn creature(ui: &mut egui::Ui, c: &mut Creature, lib: &Library) {
     features(ui, "Actions", &mut c.actions, None, true);
     features(ui, "Bonus actions", &mut c.bonus_actions, None, true);
     features(ui, "Reactions", &mut c.reactions, None, true);
+    multiline(ui, "Legendary actions: how many, and when", &mut c.legendary_text, 2);
     features(ui, "Legendary actions", &mut c.legendary_actions, None, true);
 }
 
@@ -881,4 +1004,290 @@ fn _keep(ui: &mut egui::Ui, v: &mut Vec<String>) {
 fn fight_cost(ui: &mut egui::Ui, salt: impl std::hash::Hash, action: &mut String) {
     let options: Vec<(String, String)> = [("action", "Action"), ("bonus_action", "Bonus action"), ("reaction", "Reaction"), ("free", "Free (no action needed)"), ("passive", "Always on")].iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
     id_combo(ui, salt, action, &options, "— no action —");
+}
+
+// ------------------------------------------------------------------ making magic items
+
+/// The rarity's limits (a book's `item_power.toml`), and what goes past them.
+fn power(ui: &mut egui::Ui, it: &mut Item, lib: &Library) {
+    use dnd_core::item_power;
+    let Some(c) = item_power::check(lib, it) else { return };
+    row(ui, "", |ui| {
+        ui.label(theme::muted(&c.limits).small());
+    });
+    for o in &c.over {
+        row(ui, "", |ui| {
+            ui.colored_label(theme::ORANGE, format!("⚠ {o}"));
+        });
+    }
+    if let Some(f) = &c.fits {
+        row(ui, "", |ui| {
+            if item_power::RARITY_ORDER.contains(&f.as_str()) {
+                ui.label(theme::muted(format!("What it gives fits {f}.")));
+                if ui.small_button(format!("Make it {f}")).clicked() {
+                    it.rarity = f.clone();
+                }
+            } else {
+                ui.label(theme::muted("What it gives is past the table: an artifact, or less of it."));
+            }
+        });
+    }
+}
+
+/// Whether it should need attunement: two questions, after the book's
+/// rules of thumb.
+fn attunement_questions(ui: &mut egui::Ui, it: &mut Item, lib: &Library) {
+    if it.rarity.is_empty() || it.rarity == "artifact" && it.requires_attunement {
+        return;
+    }
+    let key = egui::Id::new(("attunement_questions", it.id.clone()));
+    let (mut passed, mut stacks) = ui.data(|d| d.get_temp::<(bool, bool)>(key)).unwrap_or((false, dnd_core::item_power::bonus_like_others(lib, it)));
+    row(ui, "Attunement?", |ui| {
+        ui.vertical(|ui| {
+            ui.checkbox(&mut passed, "Passing it around the party for its lasting benefit would be a problem");
+            ui.checkbox(&mut stacks, "It gives a bonus other items give too (so they'd be collected)");
+            match (passed || stacks, it.requires_attunement) {
+                (true, false) => {
+                    ui.horizontal(|ui| {
+                        ui.colored_label(theme::ORANGE, "It should need attunement.");
+                        if ui.small_button("Require attunement").clicked() {
+                            it.requires_attunement = true;
+                        }
+                    });
+                }
+                (false, true) => {
+                    ui.label(theme::muted("Neither: it may not need attunement."));
+                }
+                _ => {}
+            }
+        });
+    });
+    ui.data_mut(|d| d.insert_temp(key, (passed, stacks)));
+}
+
+/// Changing a magic item: another form, another damage type, or joined
+/// with another item.
+fn change_it(ui: &mut egui::Ui, it: &mut Item, lib: &Library) {
+    use dnd_core::item_power;
+    section(ui, "Change it");
+    row(ui, "", |ui| {
+        ui.label(theme::muted("These change this item: use Make a variant first to keep the one it came from.").small());
+    });
+    // another form
+    let mut forms: Vec<&Item> = lib.items.values().filter(|f| f.is_mundane() && (f.weapon.is_some() || f.armor.is_some())).collect();
+    forms.sort_by(|a, b| a.name.cmp(&b.name));
+    row(ui, if it.base.is_empty() { "Another form" } else { "Made from" }, |ui| {
+        if !it.base.is_empty() {
+            ui.add(crate::ui::theme::line_edit(&mut it.base).desired_width(160.0)).on_hover_text("What it can be made from: weapon, sword, axe, armor, shield, light, melee, slashing, or an item id; commas for alternatives");
+        }
+        egui::ComboBox::from_id_salt("item_form").selected_text(if it.base.is_empty() { "— a weapon or armor —" } else { "— or just one —" }).height(320.0).show_ui(ui, |ui| {
+            for f in forms {
+                if ui.selectable_label(false, &f.name).clicked() {
+                    *it = item_power::with_form(it, f);
+                }
+            }
+        });
+    });
+    // another damage type
+    let key = egui::Id::new("item_damage_swap");
+    let (mut from, mut to) = ui.data(|d| d.get_temp::<(String, String)>(key)).unwrap_or_default();
+    if from.is_empty() {
+        from = it.weapon.as_ref().map(|w| w.damage_type.clone()).filter(|t| !t.is_empty()).or_else(|| lib.rules.damage_types.iter().find(|t| it.description.to_lowercase().contains(&t.to_lowercase()) || it.modifiers.iter().any(|m| m.target.split('.').any(|p| p == t.as_str()))).cloned()).unwrap_or_default();
+    }
+    row(ui, "Another damage type", |ui| {
+        for (salt, v) in [("dmg_from", &mut from), ("dmg_to", &mut to)] {
+            egui::ComboBox::from_id_salt(salt).selected_text(if v.is_empty() { "type" } else { v.as_str() }).width(110.0).show_ui(ui, |ui| {
+                for t in &lib.rules.damage_types {
+                    ui.selectable_value(v, t.clone(), t);
+                }
+            });
+            if salt == "dmg_from" {
+                ui.label("→");
+            }
+        }
+        if ui.add_enabled(!from.is_empty() && !to.is_empty() && from != to, egui::Button::new("Swap")).on_hover_text("In its weapon, its modifiers (resistances) and its description").clicked() {
+            *it = item_power::with_damage_type(it, &from, &to);
+            from = to.clone();
+            to.clear();
+        }
+    });
+    ui.data_mut(|d| d.insert_temp(key, (from, to)));
+    // joined with another
+    let key = egui::Id::new("item_join_find");
+    let mut find = ui.data(|d| d.get_temp::<String>(key)).unwrap_or_default();
+    row(ui, "Join with", |ui| {
+        ui.add(crate::ui::theme::line_edit(&mut find).hint_text("find a magic item").desired_width(140.0));
+        let q = find.to_lowercase();
+        let mut magic: Vec<&Item> = lib.items.values().filter(|o| !o.is_mundane() && o.id != it.id && (q.is_empty() || o.name.to_lowercase().contains(&q))).collect();
+        magic.sort_by(|a, b| a.name.cmp(&b.name));
+        egui::ComboBox::from_id_salt("item_join").selected_text("— another item —").height(320.0).show_ui(ui, |ui| {
+            for o in magic.into_iter().take(300) {
+                if ui.selectable_label(false, format!("{} ({})", o.name, o.rarity)).on_hover_text("Its description and modifiers are added, and the rarity goes up a step").clicked() {
+                    *it = item_power::joined(it, o);
+                }
+            }
+        });
+    });
+    ui.data_mut(|d| d.insert_temp(key, find));
+}
+
+/// "Works like": a feature the app already puts into play that this one
+/// does the same as, and the numbers of its own (see `dnd_core::passives::BUILT_INS`).
+fn works_like(ui: &mut egui::Ui, salt: impl std::hash::Hash + Copy, like: &mut String, with: &mut Option<dnd_core::model::LikeWith>) {
+    ui.horizontal_wrapped(|ui| {
+        ui.label(theme::muted("Works like"));
+        // the features a character's sheet knows, and the traits a creature's does
+        let mut names: Vec<&str> = dnd_core::passives::BUILT_INS.iter().chain(dnd_core::creature_traits::CREATURE_BUILT_INS).copied().collect();
+        names.sort_unstable();
+        names.dedup();
+        let options: Vec<(String, String)> = names.iter().map(|n| (n.to_string(), n.to_string())).collect();
+        id_combo(ui, (salt, "combo"), like, &options, "— nothing built in —");
+    })
+    .response
+    .on_hover_text("The app does what that feature does for this one: its Use button, or what it does on its own in play. Its uses are this feature's own.");
+    if like.is_empty() {
+        *with = None;
+        return;
+    }
+    let w = with.get_or_insert_with(Default::default);
+    ui.horizontal_wrapped(|ui| {
+        ui.label(theme::muted("its own: class"));
+        ui.add(theme::line_edit(&mut w.class).desired_width(90.0).hint_text("whose level"));
+        ui.label(theme::muted("dice"));
+        ui.add(theme::line_edit(&mut w.dice).desired_width(60.0).hint_text("e.g. 1d6"));
+        ui.label(theme::muted("range (ft)"));
+        let mut range = if w.range == 0 { String::new() } else { w.range.to_string() };
+        if ui.add(theme::line_edit(&mut range).desired_width(50.0)).changed() {
+            w.range = range.trim().parse().unwrap_or(0);
+        }
+        ui.label(theme::muted("damage type"));
+        ui.add(theme::line_edit(&mut w.damage_type).desired_width(80.0));
+    })
+    .response
+    .on_hover_text("Leave any empty to keep the built-in feature's own.");
+    if *w == Default::default() {
+        *with = None;
+    }
+}
+
+/// "What it does": a feature that acts like a spell when used (its Use
+/// button casts it), with Suggest from text to fill it in from the
+/// description (see `dnd_core::feature_effects`).
+fn what_it_does(ui: &mut egui::Ui, salt: impl std::hash::Hash + Copy, effect: &mut Option<Box<FeatureEffect>>, uses_from: &mut String, description: &str) {
+    let id = ui.id().with((salt, "open"));
+    let mut open = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(effect.is_some());
+    ui.horizontal_wrapped(|ui| {
+        if ui.selectable_label(open, if effect.is_some() { "▼ What it does (used like a spell)" } else { "▶ What it does when used" }).clicked() {
+            open = !open;
+        }
+        if ui.small_button("Suggest from text").on_hover_text("Fill these in from the description: a save and its DC, an area or range, damage, healing, conditions, how long. Check them, then save.").clicked() {
+            let mut got = dnd_core::feature_effects::suggest(description);
+            if let Some(old) = effect.as_ref() {
+                // keep what the text doesn't say
+                if got.attack.is_empty() {
+                    got.attack = old.attack.clone();
+                }
+                if got.ability.is_empty() {
+                    got.ability = old.ability.clone();
+                }
+                if got.modifiers.is_empty() {
+                    got.modifiers = old.modifiers.clone();
+                }
+            }
+            *effect = Some(Box::new(got));
+            open = true;
+        }
+        if effect.is_some() && ui.small_button("✖ none").on_hover_text("It does nothing the app puts into play").clicked() {
+            *effect = None;
+        }
+    });
+    ui.data_mut(|d| d.insert_temp(id, open));
+    if !open {
+        return;
+    }
+    let Some(e) = effect.as_mut() else {
+        if ui.small_button("+ give it an effect").clicked() {
+            *effect = Some(Box::default());
+        }
+        return;
+    };
+    let strs = |v: &[(&str, &str)]| v.iter().map(|(k, n)| (k.to_string(), n.to_string())).collect::<Vec<_>>();
+    let abilities = strs(&[("str", "Strength"), ("dex", "Dexterity"), ("con", "Constitution"), ("int", "Intelligence"), ("wis", "Wisdom"), ("cha", "Charisma")]);
+    let field = |ui: &mut egui::Ui, label: &str, text: &mut String, width: f32, hint: &str| {
+        ui.label(theme::muted(label));
+        ui.add(theme::line_edit(text).desired_width(width).hint_text(hint));
+    };
+    ui.horizontal_wrapped(|ui| {
+        ui.label(theme::muted("for"));
+        id_combo(ui, (salt, "targets"), &mut e.targets, &strs(&[("self", "themself"), ("ally", "an ally"), ("creature", "a creature"), ("area", "an area")]), "— from range —");
+        field(ui, "range", &mut e.range, 80.0, "Self, Touch, 30 feet");
+        ui.label(theme::muted("area"));
+        let mut shape = e.area.as_ref().map(|a| a.shape.clone()).unwrap_or_default();
+        if id_combo(ui, (salt, "shape"), &mut shape, &strs(&[("sphere", "sphere"), ("cube", "cube"), ("cone", "cone"), ("line", "line"), ("cylinder", "cylinder")]), "— none —") {
+            e.area = if shape.is_empty() { None } else { Some(Area { shape, size: e.area.as_ref().map(|a| a.size).unwrap_or(10), width: None }) };
+        }
+        if let Some(a) = e.area.as_mut() {
+            let mut size = a.size.to_string();
+            ui.label(theme::muted("ft"));
+            if ui.add(theme::line_edit(&mut size).desired_width(40.0)).changed() {
+                a.size = size.trim().parse().unwrap_or(a.size);
+            }
+        }
+    });
+    ui.horizontal_wrapped(|ui| {
+        ui.label(theme::muted("save"));
+        id_combo(ui, (salt, "save"), &mut e.save, &abilities, "— none —");
+        field(ui, "DC", &mut e.dc, 120.0, "spell save DC");
+        ui.checkbox(&mut e.save_half, "half on a save");
+        field(ui, "attack", &mut e.attack, 100.0, "none, or pb + str_mod");
+        ui.label(theme::muted("mod is"));
+        id_combo(ui, (salt, "ability"), &mut e.ability, &abilities, "— casting —");
+    });
+    ui.horizontal_wrapped(|ui| {
+        field(ui, "damage", &mut e.damage, 110.0, "2d6 + wis_mod");
+        field(ui, "type", &mut e.damage_type, 70.0, "fire");
+        field(ui, "heals", &mut e.heal, 100.0, "1d8 + mod");
+        field(ui, "temp HP", &mut e.temp_hp, 80.0, "pb + con_mod");
+    });
+    ui.horizontal_wrapped(|ui| {
+        field(ui, "conditions", &mut e.condition, 120.0, "frightened");
+        field(ui, "lasts", &mut e.duration, 90.0, "1 minute");
+        ui.checkbox(&mut e.repeat_save, "save again each turn");
+        ui.checkbox(&mut e.concentration, "concentration");
+        field(ui, "weapon hits add", &mut e.mark, 60.0, "1d6");
+    });
+    ui.horizontal_wrapped(|ui| {
+        field(ui, "spends the uses of", uses_from, 150.0, "its own, or Channel Divinity");
+    });
+    ui.horizontal_wrapped(|ui| {
+        ui.label(theme::muted("goes off"));
+        let whens = strs(&[("on_hit", "on a weapon hit"), ("hit_taken", "when hit (reaction)"), ("turn_start", "at the start of the turn"), ("turn_end", "at the end of the turn"), ("drop_foe", "on dropping a foe"), ("on_save", "after a save"), ("aura", "always, around them")]);
+        id_combo(ui, (salt, "when"), &mut e.when, &whens, "— only when used —");
+        if !e.when.is_empty() {
+            if matches!(e.when.as_str(), "on_hit" | "hit_taken") {
+                id_combo(ui, (salt, "weapon"), &mut e.weapon, &strs(&[("melee", "melee only"), ("ranged", "ranged only")]), "— any weapon —");
+            }
+            if e.when == "on_save" {
+                let mut made = match e.made {
+                    Some(true) => "made".to_string(),
+                    Some(false) => "failed".to_string(),
+                    None => String::new(),
+                };
+                if id_combo(ui, (salt, "made"), &mut made, &strs(&[("made", "a made save"), ("failed", "a failed save")]), "— either —") {
+                    e.made = match made.as_str() {
+                        "made" => Some(true),
+                        "failed" => Some(false),
+                        _ => None,
+                    };
+                }
+            }
+            ui.checkbox(&mut e.once_per_turn, "once a turn");
+            ui.checkbox(&mut e.reaction, "takes the reaction");
+            ui.checkbox(&mut e.ask, "the player chooses")
+                .on_hover_text("Offered to the player as ready to use, not done on its own. One that rolls dice outside the player's own roll is offered anyway.");
+            field(ui, "only while", &mut e.only_if, 100.0, "raging");
+        }
+    });
+    ui.label(theme::muted("While it lasts, on its targets:").small());
+    modifiers(ui, &mut e.modifiers);
 }

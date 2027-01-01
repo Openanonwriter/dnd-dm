@@ -286,7 +286,7 @@ pub fn check_with(lib: &Library, ch: &Character, sheet: &Sheet) -> Vec<Problem> 
 
     // ---- equipped armor
     for inv in ch.inventory.iter().filter(|i| i.equipped && !i.custom) {
-        let Some(item) = lib.items.get(&inv.item) else { continue };
+        let Some(item) = lib.item_for(inv) else { continue };
         let Some(a) = &item.armor else { continue };
         let cat = if a.category == "shield" { "shields" } else { a.category.as_str() };
         if !cat.is_empty() && !sheet.proficiencies.armor.iter().any(|p| p == cat || p == &item.id) {
@@ -331,7 +331,7 @@ pub fn from_excluded_packs(lib: &Library, ch: &Character, off: &[String]) -> Vec
     for f in ch.feats.iter().chain(ch.advancements.iter().filter_map(|a| a.feat.as_ref())) {
         add("Feat", Kind::Feat, f);
     }
-    // a feature's picks: feats (an origin feat...), spells or other options
+    // a feature's picks: feats, spells or other options
     for id in ch.choices.values().flatten() {
         if lib.feats.contains_key(id) {
             add("Feat", Kind::Feat, id);

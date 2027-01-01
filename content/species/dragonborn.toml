@@ -3,7 +3,8 @@ name = "Dragonborn"
 size = "Medium"
 speed = 30
 languages = ["Common", "Draconic"]
-description = "Proud draconic humanoids with a breath weapon and resistance to their ancestry's damage type."
+description = "Your draconic heritage manifests in a variety of traits you share with other dragonborn."
+summary = "Proud draconic humanoids with a breath weapon and resistance to their ancestry's damage type."
 
 [[modifiers]]
 target = "ability.str"
@@ -14,14 +15,19 @@ value = "1"
 
 [[traits]]
 name = "Draconic Ancestry"
-description = "Choose one type of dragon. It sets your breath weapon's damage type, shape and save, and the damage you resist."
+description = "You have draconic ancestry. Choose one type of dragon from the Draconic Ancestry table. Your breath weapon and damage resistance are determined by the dragon type, as shown in the table."
+summary = "Choose one type of dragon. It sets your breath weapon's damage type, shape and save, and the damage you resist."
 options = "draconic_ancestry"
 choose = "1"
 
 [[traits]]
 name = "Breath Weapon"
 action = "action"
-description = "Action: exhale destructive energy in the shape your ancestry gives (15-ft cone or 5 by 30-ft line). Each creature in the area makes a saving throw (DC 8 + Constitution modifier + proficiency bonus), taking 2d6 damage of your ancestry's type on a failure or half on a success. 3d6 at 6th level, 4d6 at 11th, 5d6 at 16th."
+description = '''
+You can use your action to exhale destructive energy. Your draconic ancestry determines the size, shape, and damage type of the exhalation.
+When you use your breath weapon, each creature in the area of the exhalation must make a saving throw, the type of which is determined by your draconic ancestry. The DC for this saving throw equals 8 + your Constitution modifier + your proficiency bonus. A creature takes 2d6 damage on a failed save, and half as much damage on a successful one. The damage increases to 3d6 at 6th level, 4d6 at 11th level, and 5d6 at 16th level.
+After you use your breath weapon, you can't use it again until you complete a short or long rest.'''
+summary = "Action: exhale destructive energy in the shape your ancestry gives (15-ft cone or 5 by 30-ft line). Each creature in the area makes a saving throw (DC 8 + Constitution modifier + proficiency bonus), taking 2d6 damage of your ancestry's type on a failure or half on a success. 3d6 at 6th level, 4d6 at 11th, 5d6 at 16th."
 uses = "1"
 recharge = "short_rest"
 

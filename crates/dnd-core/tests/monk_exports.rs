@@ -162,9 +162,10 @@ fn write_cleric_exports(s: &dnd_core::Sheet, ch: &Character, lib: &Library, pref
     let block = dnd_core::export::stat_block_html(s, lib);
     let economy = dnd_core::action_economy::action_economy_html(s, lib);
     assert!(block.contains("Brother Aldric") && block.contains("9th level"), "the stat block lists the spells up to 9th level");
-    // smaller than the full size, to fit on one page: 13 px for the Life Domain, 12 for the longer Arcana
-    let size = if prefix == "arcana_cleric" { "s12" } else { "s13" };
-    assert!(block.contains(&format!("<body class=\"{size}\">")), "{}", &block[block.find("<body").unwrap()..][..30]);
+    // smaller than the full size, to fit on one page: 13 px for the Life Domain; the
+    // Arcana Domain comes from the homebrew folder, whose wording may be longer, so 12 or less
+    let sizes: &[&str] = if prefix == "arcana_cleric" { &["s12", "s11", "s10"] } else { &["s13"] };
+    assert!(sizes.iter().any(|z| block.contains(&format!("<body class=\"{z}\">"))), "{}", &block[block.find("<body").unwrap()..][..30]);
     if let Ok(dir) = std::env::var("DND_EXPORT_SAMPLES") {
         let dir = PathBuf::from(dir);
         std::fs::write(dir.join(format!("{prefix}_sheet.html")), &sheet).unwrap();
@@ -188,11 +189,13 @@ fn tashas_expanded_spells_reach_their_classes() {
     let unknown: Vec<&String> = lib.warnings.iter().filter(|w| w.contains("spell list names unknown spell")).collect();
     assert!(unknown.is_empty(), "{unknown:#?}");
     let mut checked = 0;
-    for class in lib.classes.values() {
-        let Some(sc) = &class.spellcasting else { continue };
-        for id in &sc.list {
+    // a class's own list, or one a book adds to the class (`spell_list`)
+    let own = lib.classes.values().filter_map(|c| c.spellcasting.as_ref().map(|sc| (c.id.clone(), sc.list.clone())));
+    let added = lib.class_additions.iter().map(|a| (a.class.clone(), a.spells.clone()));
+    for (class, list) in own.chain(added) {
+        for id in &list {
             let spell = &lib.spells[id];
-            assert!(spell.classes.contains(&class.id), "{} isn't on the {} list: {:?}", spell.name, class.name, spell.classes);
+            assert!(spell.classes.contains(&class), "{} isn't on the {class} list: {:?}", spell.name, spell.classes);
             checked += 1;
         }
     }

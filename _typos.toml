@@ -7,3 +7,11 @@
 nd = "nd"
 # egui id for the recharge box in the content editor
 rech = "rech"
+# the goddess, in the SRD's list of deities
+hel = "hel"
+# the start of "save" and "saving", looked for in a creature's text
+sav = "sav"
+# the whole part of y, beside ix
+iy = "iy"
+# the speech engine's name for it (from_mmaped_safetensors)
+mmaped = "mmaped"

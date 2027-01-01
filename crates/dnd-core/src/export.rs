@@ -87,6 +87,9 @@ pub fn creature_html(c: &Creature) -> String {
             let _ = write!(h, "<b>{label}</b> {}<br>", esc(&list.join(", ")));
         }
     }
+    if c.damage_threshold() > 0 {
+        let _ = write!(h, "<b>Damage Threshold</b> {}<br>", c.damage_threshold());
+    }
     let _ = write!(h, "<b>Challenge</b> {} ({} XP) &nbsp; <b>Proficiency Bonus</b> {}</div>", esc(&c.cr), c.xp, fmt_bonus(c.proficiency_bonus() as i64));
     for (title, list) in [
         ("Traits", &c.traits),
@@ -99,10 +102,14 @@ pub fn creature_html(c: &Creature) -> String {
             continue;
         }
         let _ = write!(h, "<h2>{title}</h2>");
+        if title == "Legendary Actions" && !c.legendary_text.is_empty() {
+            h.push_str(&para(&c.legendary_text));
+        }
         for f in list {
             let atk = f
                 .attack
                 .as_ref()
+                .filter(|_| !f.states_its_attack())
                 .map(|a| format!(" <i>{} to hit, {}, {} {} damage{}</i>", fmt_bonus(a.to_hit as i64), esc(&a.reach), esc(&a.damage), esc(&a.damage_type), if a.extra.is_empty() { String::new() } else { format!(", {}", esc(&a.extra)) }))
                 .unwrap_or_default();
             let _ = write!(h, "<div class=\"feat\"><b>{}</b>{}{}</div>", esc(&f.name), atk, para(&f.description));
@@ -116,7 +123,7 @@ pub fn creature_html(c: &Creature) -> String {
 }
 
 /// "1st level spells", "Cantrips", for headings.
-fn level_heading(level: u32) -> String {
+pub(crate) fn level_heading(level: u32) -> String {
     if level == 0 {
         "Cantrips".into()
     } else {
@@ -163,10 +170,26 @@ fn cheat_sheet_spells<'a>(s: &Sheet, lib: &'a Library) -> Vec<(&'a crate::model:
     out
 }
 
+/// The names races give the lines that only state a speed, a size or a
+/// language.
+const RACE_NUMBERS: [&str; 13] = ["speed", "climb speed", "swim speed", "fly speed", "burrow speed", "swim", "fleet of foot", "courier's speed", "size", "creature type and size", "language", "languages", "extra language"];
+
+/// True for a race's speed, size, ability score or language line, by its
+/// name: the sheet already has those numbers, and there is nothing to
+/// remember how to use. Only the race's own lines: a trait like Flight or
+/// Towering Size stays, and so does a class feature or feat.
+fn race_numbers(f: &crate::sheet::FeatureLine, s: &Sheet) -> bool {
+    let name = f.name.to_lowercase();
+    !s.species.is_empty()
+        && f.source == s.species
+        && (RACE_NUMBERS.contains(&name.as_str()) || name.starts_with("ability score increase"))
+}
+
 /// The features in the order the character gets them: by level, and in the
-/// sheet's order (species, background, class, feats) within a level.
-fn features_by_level(s: &Sheet) -> Vec<&crate::sheet::FeatureLine> {
-    let mut list: Vec<&crate::sheet::FeatureLine> = s.features.iter().filter(|f| !f.answered_choice()).collect();
+/// sheet's order (species, background, class, feats) within a level, without
+/// the race's plain numbers ([`race_numbers`]).
+pub(crate) fn features_by_level(s: &Sheet) -> Vec<&crate::sheet::FeatureLine> {
+    let mut list: Vec<&crate::sheet::FeatureLine> = s.features.iter().filter(|f| !f.answered_choice() && !race_numbers(f, s)).collect();
     list.sort_by_key(|f| f.level);
     list
 }
@@ -203,10 +226,11 @@ pub fn cheat_sheet(s: &Sheet, lib: &Library) -> String {
     }
 
     // every feature and feat, in the order the character gets them
-    if !s.features.is_empty() {
+    let features = features_by_level(s);
+    if !features.is_empty() {
         h.push_str("<h2>Features &amp; traits</h2>");
     }
-    for f in features_by_level(s) {
+    for f in features {
         let _ = write!(h, "<div class=\"feat nobreak\"><b>{} <span class=\"sub\">({}{})</span></b>{}</div>", esc(&f.name), esc(&f.source), uses_note(f), para(&f.description));
     }
 
@@ -419,7 +443,7 @@ fn titlecase(s: &str) -> String {
 /// uses), then what it does.
 fn stat_line(f: &crate::sheet::FeatureLine) -> String {
     let uses = f.uses.map(|u| format!(" ({u}/{})", titlecase(&f.recharge.replace('_', " ")))).unwrap_or_default();
-    format!("<p class=\"trait\"><b>{}{uses}.</b> {}</p>", esc(&f.name), esc(&f.description).replace("\n\n", " ").replace('\n', " "))
+    format!("<p class=\"trait\"><b>{}{uses}.</b> {}</p>", esc(&f.name), esc(f.short()).replace("\n\n", " ").replace('\n', " "))
 }
 
 /// True for a trait whose whole effect the stat block's top lines already
@@ -431,7 +455,7 @@ fn said_above(f: &crate::sheet::FeatureLine, s: &Sheet) -> bool {
     if f.uses.is_some() || !f.options.is_empty() || f.spell_choice.is_some() || !f.spells.is_empty() {
         return false;
     }
-    let text = f.description.to_lowercase();
+    let text = f.short().to_lowercase();
     let sentences = text.trim_end_matches('.').split(". ").count();
     let source = format!("{}: {}", f.source, f.name);
     let mods: Vec<&crate::sheet::ModifierTrace> = s.trace.iter().filter(|t| t.source == source).collect();

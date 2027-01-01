@@ -31,7 +31,7 @@ pub enum Tool {
 
 impl Tool {
     const ALL: [(Tool, &'static str, &'static str); 11] = [
-        (Tool::Select, "✋ Move", "Drag tokens. Click a door to open or close it; right-click to lock it. Right-click a token, prop or note to hide it from players."),
+        (Tool::Select, "✋ Move", "Drag tokens. Click a door to open or close it; right-click to lock it. Right-click a token, prop or note to hide it from players; right-click a trap for its window."),
         (Tool::Paint, "✏ Paint", "Paint squares with the chosen terrain. Solid rock is a wall: it blocks sight and movement by itself."),
         (Tool::Room, "⬛ Room", "Drag a rectangle to fill it with the chosen terrain. Dig rooms and corridors out of rock."),
         (Tool::Wall, "◼ Wall", "Drag from one point to another to draw a thin wall (snaps to half squares)."),
@@ -56,6 +56,13 @@ pub struct MapViewState {
     pub prop: String,
     pub prop_rot: u8,
     pub prop_hidden: bool,
+    /// The trap or hazard the next prop placed is (an id); see `trap_window`.
+    pub prop_trap: String,
+    pub prop_trap_name: String,
+    /// A trap's window, open from right-clicking it.
+    pub trap_open: Option<crate::ui::trap_window::TrapOpen>,
+    /// Characters already told about near a hidden trap: (prop, combatant).
+    pub trap_near: std::collections::BTreeSet<(usize, String)>,
     pub light_bright: u32,
     pub note: String,
     pub note_public: bool,
@@ -78,6 +85,8 @@ pub struct MapViewState {
     pub hover: Option<(i32, i32)>,
     /// Map pictures loaded for drawing.
     pub pictures: crate::ui::tarot::Textures,
+    /// Painted models as tokens: their facing pictures, made and loaded.
+    pub models: crate::ui::tokens3d::Models,
     /// A picture dropped on the window, waiting for the DM to say what it is
     /// for, with its size in pixels.
     pub dropped: Option<(std::path::PathBuf, u32, u32)>,
@@ -87,6 +96,14 @@ pub struct MapViewState {
     pub book_note: String,
     /// The search in the selected token's picture list.
     pub token_search: String,
+    frames: u32,
+    /// The selected token is casting a spell.
+    pub casting: Option<crate::ui::casting::Casting>,
+    /// What the last spell cast here did, or why it couldn't be: who cast it,
+    /// the text, and whether it was refused.
+    pub cast_note: Option<(String, String, bool)>,
+    /// A spell that stays on the map, to be put where the DM clicks next.
+    pub moving_spell: Option<u64>,
 }
 
 const DOOR_KINDS: [(WallKind, &str); 3] = [(WallKind::Door, "Door"), (WallKind::SecretDoor, "Secret door"), (WallKind::Window, "Window")];
@@ -114,6 +131,12 @@ fn remember(st: &mut MapViewState, map: &MapState) {
         st.undo.remove(0);
     }
     st.redo.clear();
+}
+
+/// Frames this screen has been drawn, counted up to 99.
+fn count_frame(st: &mut MapViewState) -> u32 {
+    st.frames = (st.frames + 1).min(99);
+    st.frames
 }
 
 pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
@@ -155,6 +178,28 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
 
     shelf_panel(app, w, ui, &mut status);
 
+    // DND_DM_CAST=<spell id>: for pictures, see `shot`
+    if count_frame(&mut app.map) == 20 {
+        if let (Ok(spell), Some(by), Some(view)) = (std::env::var("DND_DM_CAST"), app.encounter.selected.clone(), app.map.cache.as_ref().map(|c| c.3.clone())) {
+            let mut c = crate::ui::casting::Casting::new(w, &by);
+            c.choose(w, &view, &spell);
+            if std::env::var("DND_DM_SHOT_SPELL").is_ok() {
+                c.targets = view.tokens.iter().filter(|t| t.id != by).map(|t| t.id.clone()).collect();
+                app.map.cast_note = Some((by, c.cast(w, &view).unwrap_or_else(|e| e), false));
+            } else {
+                app.map.casting = Some(c);
+            }
+        }
+    }
+    // DND_DM_TRAP=<trap id>: a hidden trap beside the first token, its window open (pictures)
+    if app.map.frames == 20 {
+        if let Ok(id) = std::env::var("DND_DM_TRAP") {
+            let pos = w.campaign.encounter.combatants.iter().find_map(|c| c.pos).unwrap_or(Pos::new(w.campaign.map.width as i32 / 2, w.campaign.map.height as i32 / 2));
+            let kind = w.trap(&id).map(|t| t.prop_kind().to_string()).unwrap_or_else(|| "trap".into());
+            w.campaign.map.props.push(dnd_core::model::Prop { kind, x: pos.x as f32 + 1.5, y: pos.y as f32 + 0.5, hidden: true, trap: id, ..Default::default() });
+            app.map.trap_open = crate::ui::trap_window::TrapOpen::new(w, w.campaign.map.props.len() - 1);
+        }
+    }
     let before_rev = w.revision;
     let shelf_index = app.map.editing.as_ref().and_then(|id| w.campaign.maps.iter().position(|m| &m.id == id));
     if let Some(i) = shelf_index {
@@ -168,6 +213,10 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
     egui::CentralPanel::default().frame(egui::Frame::new().fill(theme::PANEL)).show_inside(ui, |ui| {
         canvas(app, w, ui, &mut status);
     });
+    if shelf_index.is_none() {
+        crate::ui::trap_window::notice(&mut app.map, w, &mut status);
+        crate::ui::trap_window::window(&mut app.map, w, &ui.ctx().clone(), &mut status);
+    }
     if (&w.campaign.map, &w.campaign.encounter.combatants) != (&before.0, &before.1) {
         if shelf_index.is_none() && w.campaign.encounter.combatants != before.1 {
             // hit points and conditions set here belong on the character sheets too
@@ -292,6 +341,7 @@ fn save_to_book(map: &MapState, picture: Option<&std::path::Path>, book_dir: &st
     let mut m = map.clone();
     m.id.clear();
     m.parked.clear();
+    m.lasting.clear();
     m.explored.clear();
     m.audio.clear();
     m.image.clear();
@@ -335,8 +385,13 @@ fn shelf_panel(app: &mut DmApp, w: &mut World, ui: &mut egui::Ui, status: &mut O
                 ui.horizontal(|ui| {
                     let label = if *live { format!("▶ {name}") } else { name.clone() };
                     let text = egui::RichText::new(label).color(if open { egui::Color32::BLACK } else if *live { theme::ORANGE } else { theme::TEXT });
-                    let b = egui::Button::new(text).fill(if open { theme::ORANGE } else { egui::Color32::TRANSPARENT }).min_size(egui::vec2(ui.available_width() - 34.0, 24.0));
-                    if ui.add(b).on_hover_text(if *live { "The party is here. Players see this map." } else { "Open to prepare it. The party stays where it is." }).clicked() {
+                    let room = ui.available_width() - 34.0;
+                    let b = egui::Button::new(text).fill(if open { theme::ORANGE } else { egui::Color32::TRANSPARENT }).min_size(egui::vec2(room, 24.0)).truncate();
+                    let r = ui.scope(|ui| {
+                        ui.set_max_width(room);
+                        ui.add(b)
+                    });
+                    if r.inner.on_hover_text(format!("{name}\n{}", if *live { "The party is here. Players see this map." } else { "Open to prepare it. The party stays where it is." })).clicked() {
                         st.editing = if *live { None } else { Some(id.clone()) };
                         st.undo.clear();
                         st.redo.clear();
@@ -391,6 +446,7 @@ fn shelf_panel(app: &mut DmApp, w: &mut World, ui: &mut egui::Ui, status: &mut O
                     let mut m = src.clone();
                     m.name = name(st, &format!("{} (copy)", src.name));
                     m.parked.clear();
+                    m.lasting.clear();
                     made = Some(m);
                 }
             });
@@ -421,7 +477,7 @@ fn shelf_panel(app: &mut DmApp, w: &mut World, ui: &mut egui::Ui, status: &mut O
                             egui::CollapsingHeader::new(if ch.is_empty() { "No chapter" } else { ch }).id_salt(("book_chapter", book, ch)).show(ui, |ui| {
                                 for m in maps.iter().filter(|m| m.map.chapter == ch) {
                                     let hover = format!("Put a copy on this campaign's shelf ({} × {} squares)", m.map.width, m.map.height);
-                                    if ui.add(egui::Button::new(&m.map.name).min_size(egui::vec2(ui.available_width(), 20.0))).on_hover_text(hover).clicked() {
+                                    if ui.add(egui::Button::new(&m.map.name).min_size(egui::vec2(ui.available_width(), 20.0)).truncate()).on_hover_text(format!("{}\n{hover}", m.map.name)).clicked() {
                                         take = Some(m.map.clone());
                                     }
                                 }
@@ -516,7 +572,8 @@ fn tool_strip(app: &mut DmApp, w: &mut World, ui: &mut egui::Ui) {
                 undo(st, map);
             }
             if strip_button(ui, "↪", "Redo", false, !st.redo.is_empty()).clicked() {
-                if let Some(m) = st.redo.pop() {
+                if let Some(mut m) = st.redo.pop() {
+                    m.lasting = map.lasting.clone();
                     st.undo.push(std::mem::replace(map, m));
                 }
             }
@@ -524,6 +581,7 @@ fn tool_strip(app: &mut DmApp, w: &mut World, ui: &mut egui::Ui) {
             if strip_button(ui, "👁", "Players", st.player_view, true).on_hover_text("Show exactly what the players can see right now").clicked() {
                 st.player_view = !st.player_view;
             }
+
             if strip_button(ui, "#", "Grid", !st.no_grid, true).on_hover_text("Show or hide the grid").clicked() {
                 st.no_grid = !st.no_grid;
             }
@@ -581,6 +639,14 @@ fn tool_options(st: &mut MapViewState, map: &mut MapState, ui: &mut egui::Ui) {
                 }
             });
             ui.checkbox(&mut st.prop_hidden, "Hidden from players").on_hover_text("A trap or hidden loot: only you see it until you right-click it");
+            if !st.prop_trap.is_empty() {
+                ui.horizontal_wrapped(|ui| {
+                    ui.colored_label(theme::ORANGE, format!("Click the map to place {}", st.prop_trap_name));
+                    if ui.small_button("Cancel").clicked() {
+                        st.prop_trap.clear();
+                    }
+                });
+            }
         }
         Tool::Note => {
             ui.add(crate::ui::theme::line_edit(&mut st.note).desired_width(f32::INFINITY).hint_text("what to remember here"));
@@ -605,7 +671,7 @@ fn map_settings(st: &mut MapViewState, map: &mut MapState, picture: Option<&std:
     theme::section(ui, "Map");
     ui.add(crate::ui::theme::line_edit(&mut map.name).desired_width(f32::INFINITY).hint_text("map name"));
     ui.add(crate::ui::theme::line_edit(&mut map.chapter).desired_width(f32::INFINITY).hint_text("chapter / place")).on_hover_text("Which part of the campaign this map belongs to; maps are grouped by it");
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         let (mut mw, mut mh) = (map.width, map.height);
         ui.add(egui::DragValue::new(&mut mw).range(4..=200).prefix("W "));
         ui.add(egui::DragValue::new(&mut mh).range(4..=200).prefix("H "));
@@ -613,6 +679,7 @@ fn map_settings(st: &mut MapViewState, map: &mut MapState, picture: Option<&std:
             map.resize(mw, mh);
         }
         ui.add(egui::DragValue::new(&mut map.feet_per_square).range(1..=100).suffix(" ft/sq"));
+        ui.checkbox(&mut map.grid, "Grid").on_hover_text("Draw the grid, for you and the players. Off for a town or a region drawn to a scale bar: squares still count for moving and measuring");
     });
     ui.add(crate::ui::theme::line_edit(&mut map.image).desired_width(f32::INFINITY).hint_text("picture: drop one on the window"))
         .on_hover_text("A picture drawn under the grid, stretched to the map's width and height in squares. Drop a picture on the window to set it; or type a file's full path, or the file name of a book map's picture");
@@ -702,7 +769,7 @@ fn token_picker(st: &mut MapViewState, c: &mut Combatant, current: Option<(Strin
         Some(t) if t.is_empty() => "Token: drawn figure".to_string(),
         Some(t) => format!("Token: {}", all.iter().find(|(id, _, _)| id == t).map(|(_, n, _)| n.as_str()).unwrap_or(t)),
     };
-    egui::ComboBox::from_id_salt("token_pick").selected_text(shown).width(210.0).height(360.0).show_ui(ui, |ui| {
+    egui::ComboBox::from_id_salt("token_pick").selected_text(shown).width(210.0).height(360.0).truncate().show_ui(ui, |ui| {
         ui.add(theme::line_edit(&mut st.token_search).hint_text("search tokens").desired_width(200.0));
         if ui.selectable_label(c.token.is_none(), "Matched by name").on_hover_text("The token named like this creature or character, in the campaign's token style").clicked() {
             c.token = None;
@@ -731,8 +798,11 @@ fn token_picker(st: &mut MapViewState, c: &mut Combatant, current: Option<(Strin
 }
 
 /// Hit points, dead or alive, and conditions of the selected token.
-fn token_health(c: &mut Combatant, amount: &mut i32, conditions: &[String], ui: &mut egui::Ui) -> Option<String> {
+/// Its health, and conditions to tick; the log line, and the damage it took
+/// (for the optional massive damage rule).
+fn token_health(c: &mut Combatant, amount: &mut i32, conditions: &[(String, String)], ui: &mut egui::Ui) -> (Option<String>, i32) {
     let mut log = None;
+    let mut hurt = 0;
     let dead = c.is_dead();
     let (state, col) = if dead {
         ("dead", theme::BAD)
@@ -755,8 +825,10 @@ fn token_health(c: &mut Combatant, amount: &mut i32, conditions: &[String], ui: 
     ui.horizontal(|ui| {
         ui.add(egui::DragValue::new(amount).range(0..=999));
         if ui.button("💥 Hurt").on_hover_text("Take this much damage").clicked() {
+            let under = if c.superficial(*amount) { format!(", under its damage threshold {}", c.damage_threshold) } else { String::new() };
             let lost = c.damage(*amount);
-            log = Some(format!("{} takes {} damage ({lost} to HP), now {}", c.name, *amount, c.hp));
+            hurt = *amount;
+            log = Some(format!("{} takes {} damage ({lost} to HP{under}), now {}", c.name, *amount, c.hp));
         }
         if ui.button("💚 Heal").clicked() {
             c.set_dead(false);
@@ -784,10 +856,12 @@ fn token_health(c: &mut Combatant, amount: &mut i32, conditions: &[String], ui: 
     ui.label(theme::muted("Conditions").small());
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = egui::vec2(4.0, 3.0);
-        for cond in conditions.iter().filter(|c| c.as_str() != DEAD) {
+        for (cond, hint) in conditions.iter().filter(|c| c.0.as_str() != DEAD) {
             let on = c.conditions.contains(cond);
             let text = egui::RichText::new(cond).small().color(if on { egui::Color32::BLACK } else { theme::TEXT });
-            if ui.add(egui::Button::new(text).fill(if on { theme::ORANGE } else { theme::CARD })).clicked() {
+            let b = ui.add(egui::Button::new(text).fill(if on { theme::ORANGE } else { theme::CARD }));
+            let b = if hint.is_empty() { b } else { b.on_hover_text(hint) };
+            if b.clicked() {
                 if on {
                     c.conditions.retain(|x| x != cond);
                 } else {
@@ -796,7 +870,7 @@ fn token_health(c: &mut Combatant, amount: &mut i32, conditions: &[String], ui: 
             }
         }
     });
-    log
+    (log, hurt)
 }
 
 /// Right: the options of the tool in hand, who is on this map (with their
@@ -807,7 +881,22 @@ fn side_panel(app: &mut DmApp, w: &mut World, ui: &mut egui::Ui, preparing: bool
     let audio = &mut app.audio;
     egui::SidePanel::right("map_side").resizable(false).exact_width(236.0).show_inside(ui, |ui| {
         theme::edge_scroll(ui, egui::ScrollArea::vertical(), |ui| {
-            tool_options(st, &mut w.campaign.map, ui);
+            // a spell being cast comes first, so its Cast button is in reach
+            if preparing || st.casting.as_ref().is_some_and(|c| est.selected.as_ref() != Some(&c.by)) {
+                st.casting = None;
+            }
+            if st.casting.is_some() {
+                cast_section(st, w, ui);
+            } else {
+                tool_options(st, &mut w.campaign.map, ui);
+            }
+
+            if !preparing {
+                lasting_section(st, w, ui);
+                if crate::ui::table_map::controls(ui, &mut app.table, &mut app.prefs.table_map, w.campaign.settings.players_move_tokens) {
+                    app.prefs.save(&app.paths.root);
+                }
+            }
 
             theme::section(ui, if preparing { "Waiting on this map" } else { "On the table" });
             if preparing {
@@ -823,8 +912,10 @@ fn side_panel(app: &mut DmApp, w: &mut World, ui: &mut egui::Ui, preparing: bool
                         CombatantKind::Custom => theme::MUTED,
                     };
                     ui.colored_label(col, "⏺");
+                    // a long name is cut short, with room left for what follows it
                     let label = if c.pos.is_some() { c.name.clone() } else { format!("{} (not placed)", c.name) };
-                    if crate::ui::theme::chip(ui, sel, label).on_hover_text("Select to see its health and conditions; then click a square to put it there").clicked() {
+                    let after = if c.visible { 58.0 } else { 104.0 };
+                    if theme::short_chip(ui, sel, &label, after).on_hover_text(format!("{label}\nSelect to see its health and conditions; then click a square to put it there")).clicked() {
                         est.selected = if sel { None } else { Some(c.id.clone()) };
                         st.tool = Tool::Select;
                     }
@@ -865,14 +956,47 @@ fn side_panel(app: &mut DmApp, w: &mut World, ui: &mut egui::Ui, preparing: bool
             }
 
             if let Some(id) = est.selected.clone() {
-                let conditions = w.library.rules.conditions.clone();
+                let conditions: Vec<(String, String)> = w.library.rules.conditions.iter().map(|c| (c.clone(), dnd_core::rule_book::condition_hint(&w.library, c))).collect();
                 let mut log = None;
+                let mut hurt = 0;
                 // its token picture now, and every token to pick from
                 let current = w.campaign.encounter.combatants.iter().find(|c| c.id == id).and_then(|c| w.token_of(c)).map(|t| (t.name.clone(), t.path.clone()));
                 let all_tokens: Vec<(String, String, String)> = w.library.tokens.values().map(|t| (t.id.clone(), t.name.clone(), t.group.clone())).collect();
+                if let Some(c) = w.campaign.encounter.find(&id) {
+                    theme::section(ui, &c.name);
+                }
+                if !preparing {
+                    if let Some((_, _, spell)) = w.concentrating().into_iter().find(|(c, ..)| *c == id) {
+                        ui.label(theme::muted(if spell.is_empty() { "Concentrating".to_string() } else { format!("Concentrating on {spell}") }).small());
+                        if drop_button(ui) {
+                            let _ = w.end_concentration(&id);
+                        }
+                    }
+                }
+                if !preparing && st.casting.is_none() {
+                    if ui.button("✨ Cast a spell").on_hover_text("Pick a spell, put it on the map or click who it is cast at; the app rolls it and everyone sees it go off").clicked() {
+                        st.casting = Some(crate::ui::casting::Casting::new(w, &id));
+                        st.tool = Tool::Select;
+                        st.cast_note = None;
+                    }
+                    // what its last spell did
+                    if let Some((_, text, error)) = st.cast_note.as_ref().filter(|(by, ..)| *by == id) {
+                        ui.label(egui::RichText::new(text).small().color(if *error { theme::BAD } else { theme::GOOD }));
+                    }
+                }
+                if let Some(s) = w.campaign.encounter.find(&id).filter(|c| !c.is_dead()).and_then(|c| crate::ui::encounter::death_saves(w, c)) {
+                    ui.colored_label(theme::BAD, s);
+                    if w.campaign.settings.hide_death_saves {
+                        ui.label(theme::muted("Only you see this. ☠ Dead tells the players.").small());
+                    }
+                }
+                if let Some(pc) = w.pc_of(&id) {
+                    crate::ui::death::chance_row(ui, w, &pc);
+                }
                 if let Some(c) = w.campaign.encounter.find_mut(&id) {
-                    theme::section(ui, &c.name.clone());
-                    log = token_health(c, &mut est.amount, &conditions, ui);
+                    let (l, h) = token_health(c, &mut est.amount, &conditions, ui);
+                    log = l;
+                    hurt = h;
                     ui.add_space(4.0);
                     token_picker(st, c, current, &all_tokens, ui);
                     ui.add_space(4.0);
@@ -903,6 +1027,18 @@ fn side_panel(app: &mut DmApp, w: &mut World, ui: &mut egui::Ui, preparing: bool
                 if let Some(text) = log {
                     w.campaign.log(text);
                 }
+                // the optional rules: a save after massive damage, and who flanks it
+                w.check_massive_damage(&id, hurt);
+                if let Some(n) = w.check_concentration(&id, hurt) {
+                    w.campaign.log(format!("{}{n}", w.campaign.encounter.find(&id).map(|c| c.name.clone()).unwrap_or_default()));
+                }
+                crate::ui::encounter::shock_row(ui, w, &id);
+                if let Some(f) = w.flanking().cloned() {
+                    let by = w.flanked_by(&id);
+                    if !by.is_empty() {
+                        ui.label(egui::RichText::new(format!("⚔ Flanked by {}", by.join(" and "))).color(theme::ORANGE)).on_hover_text(format!("{} ({}): they have {}", f.name, f.page, f.gives));
+                    }
+                }
             } else if !w.campaign.encounter.combatants.is_empty() {
                 ui.label(theme::muted("Click a token or a name to set its hit points, mark it dead or give it a condition.").small());
             }
@@ -916,7 +1052,7 @@ fn side_panel(app: &mut DmApp, w: &mut World, ui: &mut egui::Ui, preparing: bool
             ui.horizontal(|ui| {
                 ui.label("Tokens");
                 let style = &mut w.campaign.settings.token_style;
-                egui::ComboBox::from_id_salt("token_style").selected_text(style.label()).show_ui(ui, |ui| {
+                egui::ComboBox::from_id_salt("token_style").selected_text(style.label()).truncate().show_ui(ui, |ui| {
                     for s in TokenStyle::ALL {
                         ui.selectable_value(style, s, s.label());
                     }
@@ -924,6 +1060,16 @@ fn side_panel(app: &mut DmApp, w: &mut World, ui: &mut egui::Ui, preparing: bool
                 .response
                 .on_hover_text("How creatures and characters look on every map of this campaign, for you and the players. One without a picture of that kind uses the other kind, or a drawn figure.");
             });
+
+            let mut models = w.campaign.settings.model_tokens;
+            if ui.checkbox(&mut models, "3D tokens").on_hover_text("A character or creature with a painted 3D model stands on the map as that miniature, for you and the players. Off: its picture or drawn figure").changed() {
+                w.campaign.settings.model_tokens = models;
+                w.touch();
+            }
+            let mut play = !st.anim.no_spells;
+            if ui.checkbox(&mut play, "Show spells going off").on_hover_text("Spells are animated on this screen. The players choose for themselves in their app's Settings").changed() {
+                st.anim.no_spells = !play;
+            }
 
             // sound for this map: dropped files go in the campaign's audio folder
             theme::section(ui, "Sound");
@@ -946,7 +1092,9 @@ fn side_panel(app: &mut DmApp, w: &mut World, ui: &mut egui::Ui, preparing: bool
             ui.label(theme::muted("A copy of this map and its picture in a book's maps folder, for any campaign's 'From a book' list. Creatures and what the party saw stay here.").small());
             ui.horizontal(|ui| {
                 let shown = books.iter().find(|(n, _)| *n == st.to_book).map(|(n, _)| n.clone()).unwrap_or_else(|| books[0].0.clone());
-                egui::ComboBox::from_id_salt("map_to_book").selected_text(shown).width(130.0).show_ui(ui, |ui| {
+                // the Save button goes after it
+                let room = (ui.available_width() - 90.0).max(60.0);
+                theme::short_combo(ui, "map_to_book", shown, room, |ui| {
                     for (i, (name, _)) in books.iter().enumerate() {
                         ui.selectable_value(&mut st.to_book, if i == 0 { String::new() } else { name.clone() }, name);
                     }
@@ -969,8 +1117,115 @@ fn side_panel(app: &mut DmApp, w: &mut World, ui: &mut egui::Ui, preparing: bool
     });
 }
 
+/// To end what someone concentrates on: a caster may stop at any time.
+pub fn drop_button(ui: &mut egui::Ui) -> bool {
+    ui.button("Drop concentration").on_hover_text("Its caster stops concentrating and the spell ends. Allowed at any time, also when it isn't their turn").clicked()
+}
+
+/// The spells going on: those that stay on the map, with whose, how long, and
+/// to move or end them; then whatever else someone concentrates on.
+fn lasting_section(st: &mut MapViewState, w: &mut World, ui: &mut egui::Ui) {
+    let mut held = w.concentrating();
+    held.retain(|(id, ..)| !w.campaign.map.lasting.iter().any(|l| l.concentration && l.by == *id));
+    if held.is_empty() && w.campaign.map.lasting.is_empty() {
+        return;
+    }
+    theme::section(ui, "Spells in effect");
+    let shown = st.cache.as_ref().map(|c| c.3.lasting.clone()).unwrap_or_default();
+    let mut end: Option<u64> = None;
+    let mut lose: Option<String> = None;
+    for l in &w.campaign.map.lasting {
+        let who = w.campaign.encounter.find(&l.by).map(|c| c.name.clone()).unwrap_or_else(|| "caster gone".into());
+        let mut facts = vec![who];
+        facts.push(match l.rounds_left {
+            Some(n) => dnd_core::spellfx::time_left(n),
+            None => "until ended".into(),
+        });
+        if l.concentration {
+            facts.push("concentration".into());
+        }
+        ui.label(egui::RichText::new(&l.name).strong());
+        ui.label(theme::muted(facts.join(" · ")).small());
+        ui.horizontal(|ui| {
+            let moving = st.moving_spell == Some(l.id);
+            if shown.iter().any(|v| v.id == l.id && v.moves) && theme::chip(ui, moving, if moving { "click the map" } else { "Move" }).on_hover_text(if l.follows { "Then click the map to turn it that way" } else { "Then click where it goes" }).clicked() {
+                st.moving_spell = (!moving).then_some(l.id);
+                st.tool = Tool::Select;
+            }
+            if l.concentration {
+                if drop_button(ui) {
+                    end = Some(l.id);
+                }
+            } else if ui.button("End").on_hover_text("Take it off the map").clicked() {
+                end = Some(l.id);
+            }
+        });
+    }
+    for (id, who, spell) in &held {
+        ui.label(egui::RichText::new(if spell.is_empty() { "A spell" } else { spell.as_str() }).strong());
+        ui.label(theme::muted(format!("{who} · concentration")).small());
+        if ui.push_id(id, drop_button).inner {
+            lose = Some(id.clone());
+        }
+    }
+    if let Some(id) = end {
+        let _ = w.end_spell(id, None);
+    }
+    if let Some(id) = lose {
+        let _ = w.end_concentration(&id);
+    }
+    ui.add_space(4.0);
+}
+
+/// The spell the selected token is casting.
+fn cast_section(st: &mut MapViewState, w: &mut World, ui: &mut egui::Ui) {
+    use crate::ui::casting::{panel, Ask};
+    // what it did reaches the table's feed; say it here as well (with Manual,
+    // once the DM has typed in its dice)
+    if let Some(out) = crate::manual::finished("cast") {
+        let by = st.casting.as_ref().map(|c| c.by.clone()).unwrap_or_default();
+        match out {
+            Ok(text) => {
+                st.cast_note = Some((by, text, false));
+                st.casting = None;
+            }
+            Err(e) => st.cast_note = Some((by, e, true)),
+        }
+    }
+    let Some(casting) = &mut st.casting else { return };
+    let by = casting.by.clone();
+    theme::section(ui, &format!("{} casts", w.campaign.encounter.find(&by).map(|c| c.name.as_str()).unwrap_or_default()));
+    let view = st.cache.as_ref().map(|c| c.3.clone()).unwrap_or_default();
+    let ask = theme::card().show(ui, |ui| panel(casting, w, &view, ui)).inner;
+    if let Some((_, text, true)) = &st.cast_note {
+        ui.label(egui::RichText::new(text).small().color(theme::BAD));
+    }
+    match ask {
+        Ask::Nothing => {}
+        Ask::Close => st.casting = None,
+        Ask::Cast => {
+            let caster = w.campaign.encounter.find(&by).map(|c| c.name.clone()).unwrap_or_default();
+            let spell = w.spell_for(&casting.by, &casting.spell).map(|s| s.name).unwrap_or_default();
+            let (mut c, v) = (casting.clone(), view.clone());
+            crate::manual::start(w, "cast", format!("{caster} casts {spell}"), move |w| c.cast(w, &v));
+            if let Some(out) = crate::manual::finished("cast") {
+                match out {
+                    Ok(text) => {
+                        st.cast_note = Some((by, text, false));
+                        st.casting = None;
+                    }
+                    Err(e) => st.cast_note = Some((by, e, true)),
+                }
+            }
+        }
+    }
+    ui.add_space(4.0);
+}
+
 fn undo(st: &mut MapViewState, map: &mut MapState) {
-    if let Some(m) = st.undo.pop() {
+    if let Some(mut m) = st.undo.pop() {
+        // a spell cast since then isn't part of the drawing
+        m.lasting = map.lasting.clone();
         st.redo.push(std::mem::replace(map, m));
     }
 }
@@ -1021,7 +1276,36 @@ fn canvas(app: &mut DmApp, w: &mut World, ui: &mut egui::Ui, status: &mut Option
         undo(st, &mut w.campaign.map);
     }
 
-    if let (Some((fx, fy)), Some((cx, cy))) = (at, cell_at) {
+    // a spell being cast takes the clicks: where it goes, or at whom
+    let cast_spell = st.casting.as_ref().filter(|_| st.tool == Tool::Select && st.editing.is_none()).and_then(|c| w.spell_for(&c.by, &c.spell));
+    if let (Some(c), Some(_), Some((fx, fy))) = (&mut st.casting, &cast_spell, at) {
+        if let Some(a) = &mut c.aiming {
+            if resp.clicked() || primary_drag {
+                a.point(&view, fx, fy);
+            }
+        } else if resp.clicked() {
+            if let Some(t) = token_at(w, (fx.floor() as i32, fy.floor() as i32)) {
+                match c.targets.iter().position(|x| *x == t) {
+                    Some(i) => drop(c.targets.remove(i)),
+                    None => c.targets.push(t),
+                }
+            }
+        }
+    }
+
+    // a spell that stays is being moved: the next click is where to
+    if st.tool != Tool::Select || cast_spell.is_some() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        st.moving_spell = None;
+    }
+    let moving = st.moving_spell;
+    if let (Some(id), Some(to), true) = (moving, at, resp.clicked()) {
+        st.moving_spell = None;
+        if let Err(e) = w.move_spell(id, to, None) {
+            *status = Some((e, true));
+        }
+    }
+
+    if let (Some((fx, fy)), Some((cx, cy)), None, None) = (at, cell_at, &cast_spell, moving) {
         match st.tool {
             Tool::Select => {
                 if primary_down {
@@ -1067,8 +1351,14 @@ fn canvas(app: &mut DmApp, w: &mut World, ui: &mut egui::Ui, status: &mut Option
                         if let Some(c) = w.campaign.encounter.find_mut(&id) {
                             c.visible = !c.visible;
                         }
-                    } else if let Some(p) = w.campaign.map.props.iter_mut().find(|p| (p.x - fx).abs() < 0.5 && (p.y - fy).abs() < 0.5) {
-                        p.hidden = !p.hidden;
+                    } else if let Some(i) = w.campaign.map.props.iter().rposition(|p| (p.x - fx).abs() < 0.5 && (p.y - fy).abs() < 0.5) {
+                        // a trap opens its window; anything else hides or shows
+                        if let Some(open) = crate::ui::trap_window::TrapOpen::new(w, i) {
+                            st.trap_open = Some(open);
+                        } else {
+                            let p = &mut w.campaign.map.props[i];
+                            p.hidden = !p.hidden;
+                        }
                     } else if let Some(m) = w.campaign.map.markers.iter_mut().find(|m| m.x == cx && m.y == cy) {
                         m.hidden = !m.hidden;
                     }
@@ -1154,7 +1444,7 @@ fn canvas(app: &mut DmApp, w: &mut World, ui: &mut egui::Ui, status: &mut Option
                     let map = &mut w.campaign.map;
                     match st.tool {
                         Tool::Light => map.lights.push(Light { x: mx, y: my, bright: st.light_bright, dim: st.light_bright * 2, ..Default::default() }),
-                        Tool::Prop => map.props.push(Prop { kind: st.prop.clone(), x: mx, y: my, rot: st.prop_rot, hidden: st.prop_hidden, note: String::new() }),
+                        Tool::Prop => map.props.push(Prop { kind: st.prop.clone(), x: mx, y: my, rot: st.prop_rot, hidden: st.prop_hidden, trap: std::mem::take(&mut st.prop_trap), ..Default::default() }),
                         Tool::Note => {
                             map.markers.retain(|m| !(m.x == cx && m.y == cy));
                             if !st.note.trim().is_empty() {
@@ -1193,24 +1483,33 @@ fn canvas(app: &mut DmApp, w: &mut World, ui: &mut egui::Ui, status: &mut Option
     // ---- draw
     let held = st.held.as_ref().map(|(id, at, _)| (id.as_str(), *at));
     let highlight: Vec<(i32, i32)> = if preview.is_empty() { highlight_area } else { preview };
-    // the token pictures on the map, loaded once each
-    let token_pictures: std::collections::HashMap<String, egui::TextureId> = view
-        .tokens
-        .iter()
-        .filter(|t| !t.picture.is_empty())
-        .filter_map(|t| w.library.tokens.get(&t.picture).and_then(|tok| st.pictures.get(ui.ctx(), &tok.path)).map(|tex| (t.picture.clone(), tex.id())))
-        .collect();
+    // the pictures on the map, and of the spells going off, loaded once each
+    st.anim.take_spells(&view.effects, time);
+    let art = crate::ui::table_map::load(ui.ctx(), w, &view, &mut st.anim, &mut st.pictures, &mut st.models);
     let opts = DrawOpts {
-        token_pictures: Some(&token_pictures),
-        grid: !st.no_grid,
+        token_pictures: Some(&art.tokens),
+        token_models: Some(&art.models),
+        spell_pictures: Some(&art.spells),
+        grid: !st.no_grid && view.grid,
         selected: selected.as_deref(),
         held,
         highlight: &highlight,
         highlight_color: None,
         solid_fog: st.player_view,
-        picture: w.picture_file(&view.picture).and_then(|p| st.pictures.get(ui.ctx(), &p)).map(|t| t.id()),
+        picture: art.map,
     };
     dnd_mapview::draw(&painter, rect, &cam, &view, &mut st.anim, time, &opts);
+    if let (Some(c), Some(sp)) = (&mut st.casting, &cast_spell) {
+        match &mut c.aiming {
+            Some(a) => a.draw(&painter, rect, &cam, &view, sp, true),
+            None => {
+                for t in c.targets.iter().filter_map(|id| view.tokens.iter().find(|t| t.id == *id)) {
+                    let half = t.size.max(1) as f32 / 2.0;
+                    painter.circle_stroke(cam.to_screen(rect, t.x as f32 + half, t.y as f32 + half), cam.zoom * half * 1.08, egui::Stroke::new(3.0_f32, theme::ORANGE));
+                }
+            }
+        }
+    }
     if let Some([a, b]) = preview_line {
         painter.line_segment([cam.to_screen(rect, a.0, a.1), cam.to_screen(rect, b.0, b.1)], egui::Stroke::new(3.0_f32, theme::ORANGE));
     }

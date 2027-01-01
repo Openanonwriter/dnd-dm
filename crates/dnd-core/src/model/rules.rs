@@ -229,7 +229,7 @@ fn default_sizes() -> BTreeMap<String, u32> {
 fn default_conditions() -> Vec<String> {
     [
         "blinded", "charmed", "deafened", "frightened", "grappled", "incapacitated", "invisible", "paralyzed",
-        "petrified", "poisoned", "prone", "restrained", "stunned", "unconscious", "exhaustion", "concentrating",
+        "petrified", "poisoned", "prone", "restrained", "stunned", "unconscious", "exhaustion", "concentrating", "raging", "reckless", "outlined", "dodging", "turned",
     ]
     .iter()
     .map(|s| s.to_string())
